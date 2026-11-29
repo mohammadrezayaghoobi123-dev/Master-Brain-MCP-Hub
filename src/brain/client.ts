@@ -1,5 +1,6 @@
 // Brain Client — HTTP boundary to Master Brain backend.
 // Endpoint paths MUST match CONTRACTS/api_contract.md.
+import { createHash } from 'node:crypto';
 import type {
   BrainEntry,
   BrainStats,
