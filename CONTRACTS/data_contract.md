@@ -36,7 +36,7 @@ Canonical source: `src/types/index.ts` → `MEMORY_TYPES`.
 
 | Feld | Typ | Pflicht |
 |------|-----|---------|
-| tool | claude-code | codex | cursor | api | manual | auto-memory | yes |
+| tool | enum: `claude-code \| codex \| cursor \| api \| manual \| auto-memory` | yes |
 | session_id | string | no |
 | project | string | no |
 | file | string | no |

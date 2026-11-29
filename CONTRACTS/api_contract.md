@@ -33,7 +33,8 @@
 | 400 | Bad Request |
 | 401 | Unauthorized |
 | 403 | Forbidden |
-| 404 | Not Found |\n| 409 | Idempotency conflict (same key, different request) |
+| 404 | Not Found |
+| 409 | Idempotency conflict (same key, different request) |
 | 429 | Too Many Requests |
 | 500 | Internal Server Error |
 
