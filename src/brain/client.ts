@@ -77,7 +77,7 @@ function canonicalJson(value: unknown): string {
 
 /** Idempotency identity is the complete POST body, not Auto-Memory's content-only dedup hash. */
 function requestIdempotencyKey(entry: unknown): string {
-  return createHash('sha256').update('brain-entry-request-v1\\n').update(canonicalJson(entry)).digest('hex');
+  return createHash('sha256').update('brain-entry-request-v1\n').update(canonicalJson(entry)).digest('hex');
 }
 
 export interface BrainClientConfig {

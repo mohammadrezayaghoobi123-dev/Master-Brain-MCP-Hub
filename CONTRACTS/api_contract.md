@@ -66,7 +66,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
     "tool": "claude-code|codex|cursor|api|manual|auto-memory",
     "session_id": "string (optional)",
     "project": "string (optional)",
-    "file": "string (optional),
+    "file": "string (optional)",
     "user_id": "string (optional)"
   },
   "metadata": {}
@@ -78,7 +78,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 **Hub confirmation rule:** The Hub treats a save as confirmed only when the HTTP status is 200 or 201 **and** the returned body satisfies the complete `BrainEntry` domain contract. A missing, unreadable, malformed, or out-of-contract response after a dispatched write is an ambiguous outcome and remains in local `UNKNOWN` quarantine; it is not automatically retried. This is a client safety rule, not evidence that the deployed Backend has been tested for conformance.
 
 ### Idempotency protocol (required for end-to-end effectively-once behavior)
-- The Hub may send `Idempotency-Key: <SHA-256 content hash>`. The key is a deduplication identifier, not an authorization credential.
+- The Hub sends `Idempotency-Key: <SHA-256 canonical full-request hash>` for POST writes. The key is a deduplication identifier, not an authorization credential.
 - A Backend claiming idempotency support MUST atomically bind a key to the validated request and the durable write result. Key reservation, entry persistence, and replay-result persistence MUST be in one transaction or equivalent atomic mechanism.
 - A repeated key with the same canonical request MUST return the same logical persisted entry/result and MUST NOT create another entry.
 - A repeated key with a different canonical request MUST be rejected with a deterministic conflict (recommended HTTP 409); it MUST NOT silently reuse or overwrite the first result.
@@ -86,7 +86,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 - The Backend MUST return the replayed full `BrainEntry` with status 200 or 201, and the Hub must validate it. A status alone is insufficient.
 - If the Backend cannot provide the above, end-to-end exactly-once is **not guaranteed**. The Hub's current UNKNOWN quarantine avoids automatic retry after ambiguous dispatch but trades availability for duplicate-write safety.
 
-The Hub sends the key when available from `metadata.contentHash`; this current key is a normalized-content hash, not a hash of the full request. Auto-Memory's local dedup policy suppresses identical normalized content across type/source differences, but direct callers MUST NOT reuse a content hash for changed request fields. Backend support remains **unverified** until contract/integration tests run against a specific deployed Backend version. See `CONTRACTS/EXACTLY_ONCE_PROTOCOL.md`.
+The Hub derives the request key from canonical full POST-body JSON using the versioned `brain-entry-request-v1` domain prefix, recursively sorted object keys, and preserved array order. Auto-Memory's local dedup identity remains a separate normalized interaction-content hash and may suppress equivalent interactions across source/type differences. Backend support remains **unverified** until contract/integration tests run against a specific deployed Backend version. See `CONTRACTS/EXACTLY_ONCE_PROTOCOL.md`.
 
 ### GET /api/brain/search
 **Query parameters:**
