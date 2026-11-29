@@ -133,4 +133,5 @@ End-to-end effectively-once persistence requires Backend-side atomic idempotency
 |-------|----------|---------------|
 | 2026-11-08 | Defined real memory domain; added local dedup table | engineering |
 | 2026-11-28 | Corrected local dedup schema, three-state lifecycle, owner rules, transactional operator resolution, and external-audit limitations | project owner (explicit authorization) |
-| 2026-11-29 | Defined local at-most-one-dispatch semantics and conditional Backend idempotency prerequisites; explicitly disclaimed end-to-end exactly-once without Backend proof | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |\n| 2026-11-29 | Separated Backend full-request idempotency key from Auto-Memory interaction-content dedup identity | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |
+| 2026-11-29 | Defined local at-most-one-dispatch semantics and conditional Backend idempotency prerequisites; explicitly disclaimed end-to-end exactly-once without Backend proof | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |
+| 2026-11-29 | Separated Backend full-request idempotency key from Auto-Memory interaction-content dedup identity | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |
