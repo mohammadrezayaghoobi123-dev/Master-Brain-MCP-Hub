@@ -1,0 +1,62 @@
+# Exactly-once / Effectively-once Protocol — Requirements and Verification
+
+**Status:** Specification only; Backend implementation and conformance remain unverified.  
+**Authorized:** AUTH-2026-11-29-01  
+**Scope:** Hub-to-Brain POST persistence.
+
+## Required Backend transaction
+
+The Backend MUST, in a single durable transaction or equivalent atomic operation:
+
+1. Validate request and idempotency key.
+2. Scope the key to the documented tenant/auth principal and endpoint operation.
+3. If key is new, reserve it and persist the BrainEntry plus the canonical replay result.
+4. Commit all three (key, entry, replay result) atomically.
+5. Return the full persisted BrainEntry.
+
+If the transaction aborts, none of the key reservation, entry, or replay-result records may remain. A crash after durable commit but before the response must be recoverable by replaying the same key.
+
+## Replay rules
+
+- Same key + same canonical request: return the same logical persisted BrainEntry; do not create a second entry.
+- Same key + different canonical request: deterministic conflict (HTTP 409 recommended); no mutation.
+- Concurrent same-key requests: exactly one entry may be created; all successful callers receive the same logical entry.
+- Key retention must exceed the maximum client retry and operator reconciliation horizon. If key expiration is possible, it must be explicit and tested; after expiry, replay is not protected.
+- Keys are not credentials. Authorization must be independently enforced.
+- Canonical request comparison must be versioned and deterministic. Include every field whose difference should create a distinct logical write; the Hub's current content-only normalized hash deliberately treats same normalized content as duplicates regardless of type/source.
+
+## Hub behavior and safety invariants
+
+- Persistent SQLite is required in production; in-memory fallback cannot claim cross-process or restart safety.
+- Claim and transition to UNKNOWN must succeed before dispatch. Failure before this point must not dispatch.
+- UNKNOWN is durable, non-expiring, and not retried automatically.
+- A response is confirmed only for HTTP 200/201 and a valid complete BrainEntry.
+- Ambiguous post-dispatch failures remain UNKNOWN.
+- Only an operator with out-of-band evidence may resolve UNKNOWN as stored/not_stored; resolution is audited transactionally.
+- Never claim exactly-once from client tests alone.
+
+## Verification plan (Backend integration tests required)
+
+| Test | Expected |
+|---|---|
+| New key | Exactly one entry + durable replay record |
+| Same key, same payload, sequential replay | Same entry ID; count remains 1 |
+| Same key, same payload, concurrent requests | One entry ID; count remains 1 |
+| Same key, different payload | Conflict; no second entry; original unchanged |
+| Inject failure before commit | No entry and no key/replay record |
+| Inject crash after commit before response | Replay returns committed entry; no duplicate |
+| Restart Backend after commit | Replay remains protected |
+| Expiration/retention boundary | Defined behavior; no silent early expiry |
+| Unauthorized caller | Cannot use another principal's key/result |
+| Canonicalization version change | Explicit compatibility behavior |
+
+## Evidence required before production claim
+
+- Backend repository, deployed version/commit, and environment identity.
+- Test output and CI run IDs for the above cases against that exact version.
+- Database uniqueness/transaction evidence (schema and transaction code review).
+- Retention and key-scope configuration.
+- Concurrency test and crash/restart test.
+- Independent review of Backend implementation and integration tests.
+
+Until these artifacts exist, status is **NOT VERIFIED** and end-to-end exactly-once is **NOT GUARANTEED**. The Hub-only guarantee is limited to local at-most-one active dispatch per content hash under the stated SQLite assumptions plus durable UNKNOWN quarantine.

@@ -1,10 +1,10 @@
 # Data Contract — Memory Domain
 
 > **REGEL:** Keine stillen Änderungen an Typen/Feldern.
-> Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Revision wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
+> Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Revision wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-29 autorisiert; siehe `CONTRACTS/CHANGE_AUTHORIZATION.md`.
 
-**Version:** 1.2.0  
-**Letzte Änderung:** 2026-11-28  
+**Version:** 1.3.0  
+**Letzte Änderung:** 2026-11-29  
 **Scope:** Memory-Domain und lokale Dedup-Persistenz des MCP Hub. Dieser Vertrag beschreibt NICHT das SQLite-/Backend-Speicherschema des externen Brain-Dienstes.
 
 ---
@@ -36,7 +36,7 @@ Canonical source: `src/types/index.ts` → `MEMORY_TYPES`.
 
 | Feld | Typ | Pflicht |
 |------|-----|---------|
-| tool | claude-code \| codex \| cursor \| api \| manual \| auto-memory | yes |
+| tool | claude-code | codex | cursor | api | manual | auto-memory | yes |
 | session_id | string | no |
 | project | string | no |
 | file | string | no |
@@ -108,6 +108,14 @@ free --claim--> pending --markUnknown--> unknown --commit--> committed
 - `add` may add a committed marker only when the key is free or an existing non-UNKNOWN row has expired. It cannot replace live `pending` or any `unknown` row.
 - `status` is read-only: it returns `null` for an expired non-UNKNOWN row without performing a global purge write. `purgeExpired` removes expired non-UNKNOWN rows only.
 
+### Semantics and guarantee boundary
+
+The Hub provides **local at-most-one active dispatch attempt per normalized content hash** among processes sharing the same persistent SQLite database, assuming SQLite integrity, compatible Hub versions, and no manual database edits. After a request may have been dispatched, `UNKNOWN` quarantine blocks automatic retry until an operator reconciles it. This is duplicate-safety behavior, not a complete exactly-once guarantee.
+
+End-to-end effectively-once persistence requires Backend-side atomic idempotency: the key reservation, durable entry write, and replay result must be committed together; same-key/same-request replay must return the same logical entry; same-key/different-request reuse must conflict; key retention must cover the retry/reconciliation horizon. The Backend implementation is outside this repository and is **not verified**. Without it, exactly-once is not guaranteed.
+
+`Idempotency-Key` is not a security credential. Current Hub key is a SHA-256 hash of normalized content; this intentionally deduplicates equivalent whitespace-normalized content and can suppress same-content saves across source/type differences. Do not change key derivation without explicit compatibility review.
+
 ### Operator reconciliation and audit
 
 - Reconciliation is operator-only through the CLI; it is not exposed as an MCP tool.
@@ -117,8 +125,6 @@ free --claim--> pending --markUnknown--> unknown --commit--> committed
 - The audit row records timestamp, 12-character hash prefix, outcome, normalized operator, and optional normalized note. The implementation does not provide cryptographic tamper evidence, external anchoring, or protection against an actor with direct database write access. Those controls require a separate trusted system.
 - Owner tokens and full content hashes are never included in safe operational summaries or CLI listing output.
 
-This local store does **not** guarantee exactly-once writes to the external Brain Backend. Runtime Backend support for `Idempotency-Key`, endpoint identity, and durability must be verified independently.
-
 ---
 
 ## Changelog
@@ -127,3 +133,4 @@ This local store does **not** guarantee exactly-once writes to the external Brai
 |-------|----------|---------------|
 | 2026-11-08 | Defined real memory domain; added local dedup table | engineering |
 | 2026-11-28 | Corrected local dedup schema, three-state lifecycle, owner rules, transactional operator resolution, and external-audit limitations | project owner (explicit authorization) |
+| 2026-11-29 | Defined local at-most-one-dispatch semantics and conditional Backend idempotency prerequisites; explicitly disclaimed end-to-end exactly-once without Backend proof | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |

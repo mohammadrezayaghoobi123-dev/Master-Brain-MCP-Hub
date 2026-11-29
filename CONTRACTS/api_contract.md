@@ -1,11 +1,11 @@
 # API Contract — Master Brain Backend
 
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
-> Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Präzisierung wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
+> Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Revision wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-29 autorisiert; siehe `CONTRACTS/CHANGE_AUTHORIZATION.md`.
 
-**Version:** 1.1.1  
-**Letzte Änderung:** 2026-11-28  
-**Änderungsfreigabe:** project owner (explicit authorization)  
+**Version:** 1.2.0  
+**Letzte Änderung:** 2026-11-29  
+**Änderungsfreigabe:** project owner — explicit authorization recorded in repository  
 **Conformance-Hinweis:** Dieses Dokument definiert die erwartete Hub↔Backend-Schnittstelle. Es beweist nicht, dass ein bestimmter deployed Backend-Endpoint diese Spezifikation erfüllt; dafür ist ein separater, gegen eine identifizierte Backend-Version ausgeführter Contract-Test erforderlich.
 
 ---
@@ -66,7 +66,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
     "tool": "claude-code|codex|cursor|api|manual|auto-memory",
     "session_id": "string (optional)",
     "project": "string (optional)",
-    "file": "string (optional)",
+    "file": "string (optional),
     "user_id": "string (optional)"
   },
   "metadata": {}
@@ -77,14 +77,23 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 
 **Hub confirmation rule:** The Hub treats a save as confirmed only when the HTTP status is 200 or 201 **and** the returned body satisfies the complete `BrainEntry` domain contract. A missing, unreadable, malformed, or out-of-contract response after a dispatched write is an ambiguous outcome and remains in local `UNKNOWN` quarantine; it is not automatically retried. This is a client safety rule, not evidence that the deployed Backend has been tested for conformance.
 
-The Hub sends `Idempotency-Key: <content hash>` when a content hash is available. Backend support for this header is optional/unverified unless the deployed Backend is independently proven to implement it. No end-to-end exactly-once guarantee is made.
+### Idempotency protocol (required for end-to-end effectively-once behavior)
+- The Hub may send `Idempotency-Key: <SHA-256 content hash>`. The key is a deduplication identifier, not an authorization credential.
+- A Backend claiming idempotency support MUST atomically bind a key to the validated request and the durable write result. Key reservation, entry persistence, and replay-result persistence MUST be in one transaction or equivalent atomic mechanism.
+- A repeated key with the same canonical request MUST return the same logical persisted entry/result and MUST NOT create another entry.
+- A repeated key with a different canonical request MUST be rejected with a deterministic conflict (recommended HTTP 409); it MUST NOT silently reuse or overwrite the first result.
+- Key scope and retention MUST be documented and tested. The Backend MUST retain the key for at least the maximum retry/reconciliation horizon; expiring it while a client may retry invalidates the guarantee.
+- The Backend MUST return the replayed full `BrainEntry` with status 200 or 201, and the Hub must validate it. A status alone is insufficient.
+- If the Backend cannot provide the above, end-to-end exactly-once is **not guaranteed**. The Hub's current UNKNOWN quarantine avoids automatic retry after ambiguous dispatch but trades availability for duplicate-write safety.
+
+The Hub sends the key when available. Backend support remains **unverified** until contract/integration tests run against a specific deployed Backend version. See `CONTRACTS/EXACTLY_ONCE_PROTOCOL.md`.
 
 ### GET /api/brain/search
 **Query parameters:**
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
 | q | string | required | search query |
-| mode | semantic\|keyword\|hybrid | hybrid | |
+| mode | semantic|keyword|hybrid | hybrid | |
 | type | MemoryType | — | optional filter |
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
@@ -128,3 +137,4 @@ Each returned entry follows the `BrainEntry` domain contract referenced above.
 |-------|----------|---------------|
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
 | 2026-11-28 | Referenced canonical BrainEntry constraints, specified POST success statuses, and documented the external Backend conformance boundary | project owner (explicit authorization) |
+| 2026-11-29 | Added normative Backend idempotency requirements and clarified that Hub-only safety is not end-to-end exactly-once | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |
