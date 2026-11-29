@@ -87,7 +87,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 - The Backend MUST return the replayed full `BrainEntry` with status 200 or 201, and the Hub must validate it. A status alone is insufficient.
 - If the Backend cannot provide the above, end-to-end exactly-once is **not guaranteed**. The Hub's current UNKNOWN quarantine avoids automatic retry after ambiguous dispatch but trades availability for duplicate-write safety.
 
-The Hub derives the request key from canonical full POST-body JSON using the versioned `brain-entry-request-v1` domain prefix, recursively sorted object keys, and preserved array order. Auto-Memory's local dedup identity remains a separate normalized interaction-content hash and may suppress equivalent interactions across source/type differences. Backend support remains **unverified** until contract/integration tests run against a specific deployed Backend version. See `CONTRACTS/EXACTLY_ONCE_PROTOCOL.md`.
+The Hub first serializes the POST body using JSON wire semantics, then derives the request key from that exact serialized value using the versioned `brain-entry-request-v1` domain prefix, recursively sorted object keys, and preserved array order. Values transformed by `JSON.stringify` (for example, `Date` via `toJSON`) therefore hash according to the bytes' JSON meaning actually sent. Auto-Memory's local dedup identity remains a separate normalized interaction-content hash and may suppress equivalent interactions across source/type differences. Backend support remains **unverified** until contract/integration tests run against a specific deployed Backend version. See `CONTRACTS/EXACTLY_ONCE_PROTOCOL.md`.
 
 ### GET /api/brain/search
 **Query parameters:**
