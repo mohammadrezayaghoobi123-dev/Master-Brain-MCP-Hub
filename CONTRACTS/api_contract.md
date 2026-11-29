@@ -86,14 +86,14 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 - The Backend MUST return the replayed full `BrainEntry` with status 200 or 201, and the Hub must validate it. A status alone is insufficient.
 - If the Backend cannot provide the above, end-to-end exactly-once is **not guaranteed**. The Hub's current UNKNOWN quarantine avoids automatic retry after ambiguous dispatch but trades availability for duplicate-write safety.
 
-The Hub sends the key when available. Backend support remains **unverified** until contract/integration tests run against a specific deployed Backend version. See `CONTRACTS/EXACTLY_ONCE_PROTOCOL.md`.
+The Hub sends the key when available from `metadata.contentHash`; this current key is a normalized-content hash, not a hash of the full request. Auto-Memory's local dedup policy suppresses identical normalized content across type/source differences, but direct callers MUST NOT reuse a content hash for changed request fields. Backend support remains **unverified** until contract/integration tests run against a specific deployed Backend version. See `CONTRACTS/EXACTLY_ONCE_PROTOCOL.md`.
 
 ### GET /api/brain/search
 **Query parameters:**
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
 | q | string | required | search query |
-| mode | semantic|keyword|hybrid | hybrid | |
+| mode | semantic / keyword / hybrid | hybrid | |
 | type | MemoryType | — | optional filter |
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
