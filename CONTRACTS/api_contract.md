@@ -137,4 +137,4 @@ Each returned entry follows the `BrainEntry` domain contract referenced above.
 |-------|----------|---------------|
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
 | 2026-11-28 | Referenced canonical BrainEntry constraints, specified POST success statuses, and documented the external Backend conformance boundary | project owner (explicit authorization) |
-| 2026-11-29 | Added normative Backend idempotency requirements and clarified that Hub-only safety is not end-to-end exactly-once | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |
+| 2026-11-29 | Added normative Backend idempotency requirements and clarified that Hub-only safety is not end-to-end exactly-once | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |\n| 2026-11-29 | Changed Hub Idempotency-Key to versioned canonical full-request SHA-256; separated it from local content dedup | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |

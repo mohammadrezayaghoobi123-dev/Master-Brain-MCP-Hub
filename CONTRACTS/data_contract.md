@@ -114,7 +114,7 @@ The Hub provides **local at-most-one active dispatch attempt per normalized cont
 
 End-to-end effectively-once persistence requires Backend-side atomic idempotency: the key reservation, durable entry write, and replay result must be committed together; same-key/same-request replay must return the same logical entry; same-key/different-request reuse must conflict; key retention must cover the retry/reconciliation horizon. The Backend implementation is outside this repository and is **not verified**. Without it, exactly-once is not guaranteed.
 
-`Idempotency-Key` is not a security credential. Current Hub key is a SHA-256 hash of normalized content; this intentionally deduplicates equivalent whitespace-normalized content and can suppress same-content saves across source/type differences. Do not change key derivation without explicit compatibility review.
+`Idempotency-Key` is not a security credential. The Backend idempotency key is SHA-256 of canonical full POST-body JSON (`brain-entry-request-v1`): object keys are recursively sorted and array order is preserved. Auto-Memory's separate local dedup key is a SHA-256 hash of normalized interaction content; this intentionally deduplicates equivalent normalized content and can suppress same-interaction saves across source/type differences. The two keys have distinct purposes. Canonicalization or local dedup key derivation changes require explicit compatibility review.
 
 ### Operator reconciliation and audit
 
@@ -133,4 +133,4 @@ End-to-end effectively-once persistence requires Backend-side atomic idempotency
 |-------|----------|---------------|
 | 2026-11-08 | Defined real memory domain; added local dedup table | engineering |
 | 2026-11-28 | Corrected local dedup schema, three-state lifecycle, owner rules, transactional operator resolution, and external-audit limitations | project owner (explicit authorization) |
-| 2026-11-29 | Defined local at-most-one-dispatch semantics and conditional Backend idempotency prerequisites; explicitly disclaimed end-to-end exactly-once without Backend proof | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |
+| 2026-11-29 | Defined local at-most-one-dispatch semantics and conditional Backend idempotency prerequisites; explicitly disclaimed end-to-end exactly-once without Backend proof | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |\n| 2026-11-29 | Separated Backend full-request idempotency key from Auto-Memory interaction-content dedup identity | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |

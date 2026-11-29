@@ -65,6 +65,20 @@ function isBrainEntry(value: unknown): value is BrainEntry {
   return true;
 }
 
+/** Stable JSON canonicalization: object keys sorted, array order preserved. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return '[' + value.map((item) => canonicalJson(item)).join(',') + ']';
+  const object = value as Record<string, unknown>;
+  const keys = Object.keys(object).filter((key) => object[key] !== undefined).sort();
+  return '{' + keys.map((key) => JSON.stringify(key) + ':' + canonicalJson(object[key])).join(',') + '}';
+}
+
+/** Idempotency identity is the complete POST body, not Auto-Memory's content-only dedup hash. */
+function requestIdempotencyKey(entry: unknown): string {
+  return createHash('sha256').update('brain-entry-request-v1\\n').update(canonicalJson(entry)).digest('hex');
+}
+
 export interface BrainClientConfig {
   baseUrl: string;
   apiKey?: string;
@@ -168,12 +182,13 @@ export class BrainClient {
   }
 
   async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
-    // Lets an idempotency-aware backend collapse retries of an ambiguous save
-    // (timeout / lost response). Ignored by backends that do not support it.
-    const key = entry.metadata?.contentHash;
+    // Stable full-request key: retries of the exact logical request share a key,
+    // while changes to type/content/tags/source/metadata produce a different key.
+    // Auto-Memory's metadata.contentHash remains a separate local dedup identity.
+    const key = requestIdempotencyKey(entry);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
-      headers: typeof key === 'string' ? { 'Idempotency-Key': key } : undefined,
+      headers: { 'Idempotency-Key': key },
       body: JSON.stringify(entry),
     });
     if (!isBrainEntry(result)) {

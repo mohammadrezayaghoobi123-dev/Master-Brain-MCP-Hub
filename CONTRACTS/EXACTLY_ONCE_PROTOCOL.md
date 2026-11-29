@@ -23,7 +23,7 @@ If the transaction aborts, none of the key reservation, entry, or replay-result 
 - Concurrent same-key requests: exactly one entry may be created; all successful callers receive the same logical entry.
 - Key retention must exceed the maximum client retry and operator reconciliation horizon. If key expiration is possible, it must be explicit and tested; after expiry, replay is not protected.
 - Keys are not credentials. Authorization must be independently enforced.
-- Canonical request comparison must be versioned and deterministic. Include every field whose difference should create a distinct logical write; the Hub's current content-only normalized hash deliberately treats same normalized content as duplicates regardless of type/source.
+- Canonical request comparison must be versioned and deterministic. Include every field whose difference should create a distinct logical write. The Hub sends a SHA-256 idempotency key derived from canonical full POST-body JSON (`brain-entry-request-v1`, recursive object-key sorting, array order preserved). Auto-Memory's local interaction-content dedup key is separate and may suppress equivalent interactions across source/type.
 
 ## Hub behavior and safety invariants
 
