@@ -165,6 +165,26 @@ describe('BrainClient — API calls', () => {
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
   });
 
+  it('derives the key from JSON wire semantics for Date metadata', async () => {
+    const responseEntry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      timestamp: new Date().toISOString(),
+      source: { tool: 'manual' },
+    };
+    mockFetch.mockResolvedValue({ ok: true, status: 201, json: async () => responseEntry });
+    const base = { type: 'decision' as const, content: 'Test content', tags: ['test'], source: { tool: 'manual' } };
+    await client.save({ ...base, metadata: { occurredAt: new Date('2026-11-29T00:00:00.000Z') } });
+    await client.save({ ...base, metadata: { occurredAt: '2026-11-29T00:00:00.000Z' } });
+    const firstCall = mockFetch.mock.calls[0][1];
+    const secondCall = mockFetch.mock.calls[1][1];
+    expect(firstCall.body).toBe(secondCall.body);
+    expect((firstCall.headers as Record<string, string>)['Idempotency-Key'])
+      .toBe((secondCall.headers as Record<string, string>)['Idempotency-Key']);
+  });
+
   it('uses different idempotency keys when the full save request changes', async () => {
     const responseEntry = {
       id: '123e4567-e89b-42d3-a456-426614174000',
