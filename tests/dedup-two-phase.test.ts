@@ -957,14 +957,16 @@ describe('lease validation at the store boundary', () => {
 });
 
 describe('Idempotency-Key header', () => {
-  it('sends the content hash so an idempotency-aware backend can collapse retries', async () => {
+  it('sends a stable full-request key distinct from local content dedup hash', async () => {
     const fetchMock = vi.fn().mockResolvedValue(okResponse());
     global.fetch = fetchMock as unknown as typeof fetch;
     const mw = makeMw(createMemoryDedupStore());
     await mw.processInteraction('req', 'res', SRC);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
-    expect(init.headers['Idempotency-Key']).toBe(HASH);
+    expect(init.headers['Idempotency-Key']).toMatch(/^[a-f0-9]{64}$/);
+    expect(init.headers['Idempotency-Key']).toBe('434658359504dd52ea3fcd660dc3190c06cf45a491b4d1369060730f91c6fc59');
+    expect(init.headers['Idempotency-Key']).not.toBe(HASH);
     mw.close();
   });
 });

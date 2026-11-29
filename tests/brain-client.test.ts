@@ -77,38 +77,8 @@ describe('BrainClient — API calls', () => {
       expect.objectContaining({ method: 'POST' })
     );
     const requestOptions = mockFetch.mock.calls[0][1] as RequestInit;
-    expect(requestOptions.headers).not.toHaveProperty('Idempotency-Key');
+    expect(requestOptions.headers).toMatchObject({ 'Idempotency-Key': expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(result.id).toBe('123e4567-e89b-42d3-a456-426614174000');
-  });
-
-  it('sends Idempotency-Key only when metadata.contentHash is supplied', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      status: 201,
-      json: async () => ({
-        id: '123e4567-e89b-42d3-a456-426614174000',
-        type: 'decision',
-        content: 'Test content',
-        tags: ['test'],
-        timestamp: new Date().toISOString(),
-        source: { tool: 'auto-memory' },
-        metadata: { contentHash: 'a'.repeat(64) },
-      }),
-    });
-
-    await client.save({
-      type: 'decision',
-      content: 'Test content',
-      tags: ['test'],
-      source: { tool: 'auto-memory' },
-      metadata: { contentHash: 'a'.repeat(64) },
-    });
-
-    const requestOptions = mockFetch.mock.calls[0][1] as RequestInit;
-    expect(requestOptions.headers).toMatchObject({
-      Authorization: 'Bearer test-key',
-      'Idempotency-Key': 'a'.repeat(64),
-    });
   });
 
   it.each([
@@ -162,6 +132,123 @@ describe('BrainClient — API calls', () => {
       summary: boundary.summary,
       tags: boundary.tags,
     });
+  });
+
+  it('sends a deterministic full-request Idempotency-Key on saves', async () => {
+    const responseEntry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      timestamp: new Date().toISOString(),
+      source: { tool: 'manual' },
+    };
+    mockFetch.mockResolvedValue({ ok: true, status: 201, json: async () => responseEntry });
+    const firstRequest = {
+      type: 'decision' as const,
+      content: 'Test content',
+      tags: ['test'],
+      source: { tool: 'manual' },
+      metadata: { z: 2, a: 1 },
+    };
+    const secondRequest = {
+      metadata: { a: 1, z: 2 },
+      source: { tool: 'manual' },
+      tags: ['test'],
+      content: 'Test content',
+      type: 'decision' as const,
+    };
+    await client.save(firstRequest);
+    await client.save(secondRequest);
+    const firstHeaders = mockFetch.mock.calls[0][1].headers as Record<string, string>;
+    const secondHeaders = mockFetch.mock.calls[1][1].headers as Record<string, string>;
+    expect(firstHeaders['Idempotency-Key']).toMatch(/^[a-f0-9]{64}$/);
+    expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
+  });
+
+  it('derives the key from JSON wire semantics for Date metadata', async () => {
+    const responseEntry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      timestamp: new Date().toISOString(),
+      source: { tool: 'manual' },
+    };
+    mockFetch.mockResolvedValue({ ok: true, status: 201, json: async () => responseEntry });
+    const base = { type: 'decision' as const, content: 'Test content', tags: ['test'], source: { tool: 'manual' } };
+    await client.save({ ...base, metadata: { occurredAt: new Date('2026-11-29T00:00:00.000Z') } });
+    await client.save({ ...base, metadata: { occurredAt: '2026-11-29T00:00:00.000Z' } });
+    const firstCall = mockFetch.mock.calls[0][1];
+    const secondCall = mockFetch.mock.calls[1][1];
+    expect(firstCall.body).toBe(secondCall.body);
+    expect((firstCall.headers as Record<string, string>)['Idempotency-Key'])
+      .toBe((secondCall.headers as Record<string, string>)['Idempotency-Key']);
+  });
+
+  it('uses different idempotency keys when the full save request changes', async () => {
+    const responseEntry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      timestamp: new Date().toISOString(),
+      source: { tool: 'manual' },
+    };
+    mockFetch.mockResolvedValue({ ok: true, status: 201, json: async () => responseEntry });
+    const base = { type: 'decision' as const, content: 'Test content', tags: ['test'], source: { tool: 'manual' } };
+    await client.save(base);
+    await client.save({ ...base, content: 'Changed content' });
+    const first = (mockFetch.mock.calls[0][1].headers as Record<string, string>)['Idempotency-Key'];
+    const second = (mockFetch.mock.calls[1][1].headers as Record<string, string>)['Idempotency-Key'];
+    expect(first).not.toBe(second);
+  });
+
+
+  it('matches the versioned full-request canonicalization conformance vector', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: 'A',
+        tags: ['x', 'y'],
+        timestamp: '2026-11-29T00:00:00.000Z',
+        source: { tool: 'manual' },
+      }),
+    });
+
+    const request = {
+      type: 'decision' as const,
+      content: 'A',
+      tags: ['x', 'y'],
+      source: { tool: 'manual' },
+    };
+    await client.save(request);
+
+    const init = mockFetch.mock.calls[0][1] as RequestInit;
+    expect(init.body).toBe(JSON.stringify(request));
+    expect((init.headers as Record<string, string>)['Idempotency-Key'])
+      .toBe('15209cbab1cbf5e29197f79d9d6ac073af3873fdbdde5d369e7c3828d1997728');
+  });
+
+  it('preserves array order in full-request idempotency identity', async () => {
+    const responseEntry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: 'A',
+      tags: ['x', 'y'],
+      timestamp: '2026-11-29T00:00:00.000Z',
+      source: { tool: 'manual' },
+    };
+    mockFetch.mockResolvedValue({ ok: true, status: 201, json: async () => responseEntry });
+    const base = { type: 'decision' as const, content: 'A', source: { tool: 'manual' } };
+    await client.save({ ...base, tags: ['x', 'y'] });
+    await client.save({ ...base, tags: ['y', 'x'] });
+    const first = (mockFetch.mock.calls[0][1].headers as Record<string, string>)['Idempotency-Key'];
+    const second = (mockFetch.mock.calls[1][1].headers as Record<string, string>)['Idempotency-Key'];
+    expect(first).not.toBe(second);
   });
 
   it.each([202, 204])('does not treat HTTP %i as a confirmed Brain save', async (status) => {

@@ -3,8 +3,8 @@
 > **RULE:** No silent changes to types or fields.
 > Changes require: `CHANGE AUTHORIZED: ...`
 
-**Version:** 1.4.1  
-**Last updated:** 2026-11-28
+**Version:** 1.4.2  
+**Last updated:** 2026-11-29
 
 ---
 
@@ -109,6 +109,14 @@ SQLite path selection:
 - **`unknown → absent` or `unknown → committed`** may also be performed by the operator-only resolution workflow, after out-of-band verification, using a unique hash prefix. The resolution and its audit row are written in one immediate SQLite transaction.
 - An UNKNOWN row blocks automatic re-claim indefinitely until one of those explicit, owner-checked or operator-mediated resolution paths succeeds. Lease expiry alone is never evidence that the external write did not happen.
 
+### Semantics and guarantee boundary
+
+The Hub provides **local at-most-one active dispatch attempt per normalized content hash** among processes sharing the same persistent SQLite database, assuming SQLite integrity, compatible Hub versions, and no manual database edits. After a request may have been dispatched, `UNKNOWN` quarantine blocks automatic retry until an operator reconciles it. This is duplicate-safety behavior, not a complete exactly-once guarantee.
+
+End-to-end effectively-once persistence requires Backend-side atomic idempotency: the key reservation, durable entry write, and replay result must be committed together; same-key/same-request replay must return the same logical entry; same-key/different-request reuse must conflict; key retention must cover the retry/reconciliation horizon. The Backend implementation is outside this repository and is **not verified**. Without it, exactly-once is not guaranteed.
+
+`Idempotency-Key` is not a security credential. The Backend idempotency key is SHA-256 of canonical full POST-body JSON (`brain-entry-request-v1`): object keys are recursively sorted and array order is preserved. Auto-Memory's separate local dedup key is a SHA-256 hash of normalized interaction content; this intentionally deduplicates equivalent normalized content and can suppress same-interaction saves across source/type differences. The two keys have distinct purposes. Canonicalization or local dedup key derivation changes require explicit compatibility review.
+
 ### Operator resolution and audit
 
 The operator CLI supports listing quarantined rows, resolving one uniquely identified UNKNOWN row as `not_stored` or `stored`, and listing resolution history. It is a local CLI operation, **not an MCP tool**.
@@ -135,3 +143,4 @@ This store is **not** the Brain database; it coordinates duplicate auto-saves on
 | 2026-11-23 | Aligned schema and operator-resolution contract with PR20, including per-entry in-flight deadlines and legacy-row handling | explicit user authorization |
 | 2026-11-28 | Reconciled BrainEntry tag requirements, migration atomicity, bounded SQLite contention, and the P11 operator safeguards with the integrated Hub implementation | project owner (whole-project integration instruction) |
 | 2026-11-28 | Removed duplicated SQLite path/backend boundary sections and corrected the busy-timeout scope to match the implementation | project owner (whole-project integration instruction) |
+| 2026-11-29 | Defined Backend full-request idempotency identity separately from local Auto-Memory dedup; documented Hub guarantee boundary and Backend proof requirements | project owner (AUTH-2026-11-29-01) |

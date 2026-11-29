@@ -1,5 +1,6 @@
 // Brain Client — HTTP boundary to Master Brain backend.
 // Endpoint paths MUST match CONTRACTS/api_contract.md.
+import { createHash } from 'node:crypto';
 import type {
   BrainEntry,
   BrainStats,
@@ -63,6 +64,23 @@ function isBrainEntry(value: unknown): value is BrainEntry {
   if (value.summary !== undefined && (typeof value.summary !== 'string' || value.summary.length > 200)) return false;
   if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
   return true;
+}
+
+/** Stable JSON canonicalization: object keys sorted, array order preserved. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return '[' + value.map((item) => canonicalJson(item)).join(',') + ']';
+  const object = value as Record<string, unknown>;
+  const keys = Object.keys(object).filter((key) => object[key] !== undefined).sort();
+  return '{' + keys.map((key) => JSON.stringify(key) + ':' + canonicalJson(object[key])).join(',') + '}';
+}
+
+/** Idempotency identity is the exact JSON wire body, not Auto-Memory's content-only dedup hash. */
+function requestIdempotencyKey(serializedBody: string): string {
+  // Hash the same JSON value that is sent over HTTP. This honors JSON.stringify
+  // semantics such as Date#toJSON and prevents distinct wire bodies sharing a key.
+  const wireValue: unknown = JSON.parse(serializedBody);
+  return createHash('sha256').update('brain-entry-request-v1\n').update(canonicalJson(wireValue)).digest('hex');
 }
 
 export interface BrainClientConfig {
@@ -168,13 +186,15 @@ export class BrainClient {
   }
 
   async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
-    // Lets an idempotency-aware backend collapse retries of an ambiguous save
-    // (timeout / lost response). Ignored by backends that do not support it.
-    const key = entry.metadata?.contentHash;
+    // Stable full-request key: retries of the exact logical request share a key,
+    // while changes to type/content/tags/source/metadata produce a different key.
+    // Auto-Memory's metadata.contentHash remains a separate local dedup identity.
+    const body = JSON.stringify(entry);
+    const key = requestIdempotencyKey(body);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
-      headers: typeof key === 'string' ? { 'Idempotency-Key': key } : undefined,
-      body: JSON.stringify(entry),
+      headers: { 'Idempotency-Key': key },
+      body,
     });
     if (!isBrainEntry(result)) {
       throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid BrainEntry response', {
