@@ -1,7 +1,7 @@
 # ADR-001 — Runtime Contract Authority and Snapshot Lock
 
 Status: ACCEPTED FOR WP-01 BASELINE; Runtime-fork adoption remains DISPUTED  
-Date: 2026-12-01; evidence refreshed 2026-12-01
+Date: 2026-12-01; live evidence addendum 2026-12-02
 
 ## Context
 
@@ -13,17 +13,17 @@ The Hub PR29 authorization record AUTH-2026-11-29-01 authorizes the specified Hu
 
 ## Updated integration evidence
 
-The earlier PR35 body and PR30 body cited Backend candidate SHA 68d59c... and Hub test head 14dbb6.... That evidence was superseded.
+The 2026-12-01 PR35 head 224a80d8a65e1e4142451dc1fcd37bba060d6b06 and run 46731803407 are now HISTORICAL. The current observed state as of 2026-12-02 is:
+- Official Runtime reference remains Activi-AI/Master_Brain at e3a238ce0dc56a0556cbbad84f9c25a196c3d8b8; read-only.
+- Backend fork PR #1 head: 45b120ab5040656cddafb445c34086d8164b4111.
+- Hub PR #30 head: 37b49a144e2308e00aa92dc3d205bed90ea19ab0.
+- Hub PR #35 synchronized head: 2cdd0c883b157214b985ddcb256264f0dc4f615d.
+- Git compare confirms PR35 is 17 commits ahead / 0 behind PR30 head 37b49a... with that exact merge base. PR35's two-parent synchronization commit preserves prior head 224a80... as its second parent.
+- E2E run 46735554180 succeeded. Job 142958327978 checked out Backend SHA 45b120..., verified the immutable checkout, initialized disposable PostgreSQL 16, started the candidate Runtime, and ran one real Hub-client integration test. The test reports 1/1 passed and covers concurrent replay, conflict, post-commit response loss, process restart durability, reads, auth and delete.
+- Hub CI run 46735554257 succeeded on the synchronized PR35 head.
+- PR30 normal Hub CI run 46735287905 succeeded on head 37b49a....
 
-The latest observed state is:
-- Backend PR #1 head: 45b120ab5040656cddafb445c34086d8164b4111.
-- Hub PR #35 head: 224a80d8a65e1e4142451dc1fcd37bba060d6b06.
-- PR35 workflow file at that head pins Backend SHA 45b120... and verifies the checkout.
-- Integration run 46731803407 succeeded; its job log records the exact Backend SHA and one real Hub-client integration test passed against disposable PostgreSQL 16.
-- Hub CI run 46731803434 succeeded on Node 22/24/26 with typecheck, unit tests, build, and dependency audit.
-- PR35 and PR30 descriptions have been corrected to these evidence references.
-
-This establishes candidate-to-candidate integration for those exact commits and the disposable CI environment. It does not change the official read-only Runtime authority, prove a deployed Backend, or authorize Backend mutation.
+This establishes candidate-to-candidate integration for those exact Hub/Backend commits in disposable CI only. It does not prove a deployed Backend, cross-surface legacy-to-canonical data visibility, a live database migration, or Production readiness. PR metadata still reports an older base SHA 3897cc...; the branch compare and the child synchronization commit establish the current 37b49a... parent. Re-check the PR base metadata and branch refs immediately before any future merge.
 
 ## Decision
 
@@ -32,7 +32,7 @@ This establishes candidate-to-candidate integration for those exact commits and 
 3. Executable Runtime source prevails over Swagger. Every discrepancy must be recorded.
 4. No Hub-facing path, field, type, status, auth behavior, or capability may be inferred from naming convention or a candidate fork.
 5. The user fork remains a separate candidate until an explicit, recorded decision adopts it as a successor Runtime reference and resolves the separate-store architecture.
-6. The current candidate E2E proof is valid only for Backend SHA 45b120... and Hub PR35 SHA 224a80... in disposable CI.
+6. The current candidate E2E proof is valid only for Backend SHA 45b120... and Hub PR35 SHA 2cdd0c883b157214b985ddcb256264f0dc4f615d in disposable CI; the prior 224a80... / 46731803407 evidence is historical.
 7. All work in this documentation package is confined to the Hub repository. No upstream Runtime, fork Runtime, staging, production, or database mutation is permitted.
 
 ## Consequences

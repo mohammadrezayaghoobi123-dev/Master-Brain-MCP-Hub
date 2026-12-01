@@ -15,7 +15,7 @@ Scope: documentation only
 - API route/type/body/response behavior extracted from executable infra/src/index.js and infra/init.sql.
 - Hub-main vs Runtime discrepancy register.
 - Explicit separation of official upstream snapshot and the evolving user-fork Runtime candidate.
-- Refreshed GitHub evidence: PR35 now tests Backend PR1 head 45b120... at Hub head 224a80...; integration run 46731803407 passed one real-client test on disposable PostgreSQL 16.
+- Current GitHub evidence: PR35 head 2cdd0c883b157214b985ddcb256264f0dc4f615d tests Backend PR1 head 45b120ab5040656cddafb445c34086d8164b4111; E2E run 46735554180 (job 142958327978) passed 1 real-client test on disposable PostgreSQL 16. Hub CI run 46735554257 passed. Previous head 224a80... / run 46731803407 is historical.
 
 ## Acceptance
 
@@ -29,6 +29,7 @@ Scope: documentation only
 | Snapshot SHA and hashes recorded | PASS |
 | Runtime discrepancies recorded | PASS |
 | PR35 evidence corrected to exact current candidate SHA | PASS |
+| Project-wide live PR census and current OpenClaw read-only probes recorded | PASS | docs/operations/PROJECT_WIDE_LIVE_AUDIT_2026-12-02.md |
 | Implementation code changed | NO |
 | Upstream Runtime changed | NO |
 | Database / staging / production changed | NO |
@@ -37,7 +38,7 @@ Scope: documentation only
 
 1. The forked Backend candidate and original upstream Runtime have different contracts. Adoption of the fork as successor authority remains DISPUTED.
 2. Hub main implements the /api/brain/* contract and is not conformant to the official upstream /memory/* snapshot.
-3. PR35's current integration workflow pins Backend PR1 head 45b120... and Hub PR35 head 224a80...; that proof is valid only for the exact candidate and disposable CI environment.
+3. PR35's current integration workflow pins Backend PR1 head 45b120... and Hub PR35 head 2cdd0c883b157214b985ddcb256264f0dc4f615d; run 46735554180 passed 1 real-client test on disposable PostgreSQL 16. The earlier 224a80... / 46731803407 run is historical.
 4. PR29 authorization AUTH-2026-11-29-01 covers the specified Hub PR5/idempotency work and explicitly excludes external Backend mutation; it does not, by itself, adopt the fork as canonical.
 5. The candidate maintains separate memory and brain_entries tables without observed cross-surface synchronization. Unified visibility remains unresolved.
 6. PR29, PR30, PR35, and Backend PR1 remain Draft and have no submitted review records at the last observed review query.

@@ -13,7 +13,7 @@ Hub baseline: e6f7d0828ab1fd8c23f2bcb01f7d585a36453d66
 - Recorded the memory table schema, indexes, seed behavior, PostgreSQL and Compose topology.
 - Compared Hub MemoryType and BrainEntry fields against the upstream Runtime type/row shape.
 - Classified common, Hub-only, and Runtime-only type labels; no automatic coercion authorized.
-- Recorded candidate-fork data-store separation and refreshed PR35 exact-head integration evidence.
+- Recorded candidate-fork data-store separation and refreshed PR35 exact-head integration evidence. Current PR35 head is 2cdd0...; the E2E job checked out Backend 45b120... and passed 1 real-client test against disposable PostgreSQL 16. The earlier 224a80... integration run 46731803407 is historical.
 - Recorded the explicit limitation of AUTH-2026-11-29-01: Hub-side idempotency scope only; external Backend mutation excluded.
 
 ## Acceptance matrix
@@ -27,7 +27,7 @@ Hub baseline: e6f7d0828ab1fd8c23f2bcb01f7d585a36453d66
 | Runtime topology and version metadata | PASS | infra/docker-compose.yml lines 1-45; package.json |
 | Hub type/field lattice | PASS | DOMAIN_TYPE_LATTICE.md |
 | Unsupported/lossy mappings recorded | PASS | DOMAIN_TYPE_LATTICE.md and discrepancy register |
-| Candidate E2E exact-head evidence refreshed | PASS | PR35 head 224a80...; Backend pin 45b120...; run 46731803407 |
+| Candidate E2E exact-head evidence refreshed | PASS | PR35 head 2cdd0...; Backend pin 45b120...; E2E run 46735554180 / job 142958327978; Hub CI 46735554257 |
 | Live deployment conformance | UNKNOWN | No live endpoint identity or probe |
 | Production DB conformance | UNKNOWN | No production DB inspection |
 | Cross-surface data convergence in candidate | NOT_RUN / UNKNOWN | Current E2E tests canonical API only |

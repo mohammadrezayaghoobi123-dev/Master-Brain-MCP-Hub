@@ -95,7 +95,7 @@ A future ACL/Transport may proceed only after the Runtime target is chosen and t
 
 Backend PR #1 at 45b120... adds a separate canonical BrainEntry surface with the Hub's 9-type enum, UUID identifiers, summary/source/metadata, and idempotency. It retains the old memory table and /memory/* routes. The inspected SQL/source uses brain_entries for /api/brain/* and memory for /memory/*, with no cross-table synchronization observed.
 
-The current PR35 E2E run 46731803407 proves the Hub BrainClient can use the canonical candidate API against disposable PostgreSQL 16 for the scenarios in that test. It does not prove legacy-to-canonical visibility or migrate existing legacy rows. The fork candidate remains separate from the official read-only Runtime authority.
+The current PR35 head is 2cdd0c883b157214b985ddcb256264f0dc4f615d. E2E run 46735554180 (job 142958327978) checked out Backend 45b120ab5040656cddafb445c34086d8164b4111, verified that exact SHA, and passed 1 real Hub BrainClient integration test against disposable PostgreSQL 16. Hub CI run 46735554257 also passed. The previous PR35 head 224a80... and run 46731803407 are HISTORICAL. This E2E evidence covers the canonical candidate API path only; it does not prove legacy-to-canonical visibility or migrate legacy rows. The fork candidate remains separate from the official read-only Runtime authority.
 
 ## 5. Domain decision required before implementation
 
