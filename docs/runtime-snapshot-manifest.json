@@ -1,0 +1,106 @@
+{
+  "manifest_version": 1,
+  "snapshot_id": "MB-RUNTIME-ACTIVI-AI-20261201-01",
+  "repository": "https://github.com/Activi-AI/Master_Brain",
+  "ref": "refs/heads/main",
+  "commit": "e3a238ce0dc56a0556cbbad84f9c25a196c3d8b8",
+  "captured_at": "2026-12-01",
+  "immutability": "This snapshot is fixed for this execution; do not float it when upstream advances.",
+  "runtime": {
+    "name": "brain-api",
+    "version": "1.0.0",
+    "node_package_dependencies": {
+      "express": "^4.18.2",
+      "pg": "^8.11.3"
+    },
+    "database_image": "postgres:16-alpine",
+    "container_port": 8080
+  },
+  "primary_files": [
+    {
+      "path": "infra/src/index.js",
+      "bytes": 8648,
+      "sha256": "5042f3d9b7c382345fc00954b05b05952d720bdf0a950c893b14c6d22622af9f",
+      "git_blob": "a71179201b7f37dc997f26fd5522e0dcdf378f95",
+      "authority": "executable source"
+    },
+    {
+      "path": "infra/init.sql",
+      "bytes": 760,
+      "sha256": "2697fbf4818533218e4a31ff0b93a2a5d7a0c4e22b322dd45466006416d449d0",
+      "git_blob": "5986259ca4c9078406868814a381504b4fc96fa2",
+      "authority": "database schema"
+    },
+    {
+      "path": "infra/docker-compose.yml",
+      "bytes": 1083,
+      "sha256": "5663f1f5b1fe0464c946dd94a067a871f4d9d00e675a75ead902e6391d5ee3c1",
+      "git_blob": "5a6cb44658e36b783c6d01e919e59de8948233d1",
+      "authority": "runtime composition"
+    },
+    {
+      "path": "infra/src/swagger.json",
+      "bytes": 11590,
+      "sha256": "e7c825e2798e52a848438eccc9b10fa040ab086794f99e175c6a2a65e0a2e3c0",
+      "git_blob": "2fa9a2f51b7b9c3f835e17a49038098a83af9005",
+      "authority": "secondary documentation; executable source prevails"
+    },
+    {
+      "path": "infra/package.json",
+      "bytes": 308,
+      "sha256": "4e437c3a11107027ca3d69d74b7831fe7ec742efacef3a4ead589a7b664bd974",
+      "git_blob": "3a8a11f2f2eae2dba18561c40b1458bfc0909df7",
+      "authority": "runtime package metadata"
+    }
+  ],
+  "runtime_contract_summary": {
+    "health": "GET /health",
+    "append": "POST /memory/append",
+    "recent": "GET /memory/recent",
+    "search": "GET /memory/search",
+    "stats": "GET /memory/stats",
+    "memory_types": [
+      "policy",
+      "decision",
+      "learning",
+      "code",
+      "error",
+      "fix",
+      "note",
+      "task"
+    ],
+    "idempotency": "NOT IMPLEMENTED IN THIS SNAPSHOT",
+    "delete": "NOT IMPLEMENTED IN THIS SNAPSHOT",
+    "semantic_search": "NOT IMPLEMENTED IN THIS SNAPSHOT"
+  },
+  "database": {
+    "engine": "PostgreSQL 16",
+    "table": "memory",
+    "primary_key": "id SERIAL",
+    "columns": [
+      "id",
+      "type",
+      "content",
+      "tags",
+      "refs",
+      "created_at",
+      "updated_at"
+    ],
+    "indexes": [
+      "idx_memory_tags (GIN)",
+      "idx_memory_type",
+      "idx_memory_created_at (DESC)"
+    ],
+    "seed_behavior": "init.sql contains an unconditional policy INSERT; do not rerun manually against an existing volume without a separate idempotency assessment."
+  },
+  "evidence_boundary": {
+    "source_bytes_retrieved": true,
+    "git_blob_ids_recorded": true,
+    "sha256_recorded": true,
+    "live_deployment_identity": "UNKNOWN",
+    "live_health": "NOT_TESTED",
+    "production_database_schema": "NOT_INSPECTED",
+    "production_conformance": "UNKNOWN",
+    "staging_or_production_mutation": "NONE"
+  }
+}
