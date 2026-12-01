@@ -172,6 +172,21 @@ The previous PR6 merge commit 32b97679... has a tree identical to PR17 head. The
 5. Obtain independent review and verify required branch protections/release gates.
 6. Only then consider a bounded merge sequence; no main merge or deployment is implied by this ledger.
 
+
+## 9. Local OpenClaw operational state (2026-12-01)
+
+A read-only local host audit was completed after the PR/Runtime checks:
+- OpenClaw 2026.11.13, Node 24.23.0; Windows Scheduled Task observed Running.
+- HTTP /healthz, /startupz, /readyz all returned HTTP 200; response bodies included ok=true, status=started, ready=true, coreReady=true, and failing=[].
+- Authenticated/local CLI RPC openclaw gateway health --port 18789 --timeout 10000 --json returned exit 0 and ok=true when run with the actual user profile/state/config context.
+- 16 plugins loaded; 0 plugin errors; 0 unavailable plugins; model runtime not degraded; child runtime available.
+- Event loop not degraded; the latest detail probe showed p99 delay 0 ms and max 11.77 ms.
+- Local model and 9Router /v1/models endpoints returned HTTP 200. Tailscale reported Running/Online and the Serve listener was present.
+- The Gateway still reports 7 retained recent crash/heartbeat records. A historical 2026-12-01 stability bundle records one worker timeout, 8 main-thread stalls, and a 129-second sessions.projection phase before Gateway loop and final resource cleanup failed. The inner cleanup cause remains UNKNOWN; current RPC and HTTP readiness are PASS.
+- One failed session delivery remains in the queue, oldest failure timestamp 2026-11-16T07:57:32.294Z. It was not retried, read, deleted, or replayed; delivery outcome is UNKNOWN and needs operator reconciliation.
+- Control UI remains configured disabled. This audit did not test a remote iPhone connection or a complete chat/model turn.
+- No OpenClaw configuration, task, process, queue, credential, or data mutation was performed. Full evidence is in docs/operations/OPENCLAW_LOCAL_RUNTIME_AUDIT_2026-12-01.md.
+
 Disposition: PROJECT INTEGRATION = HOLD / NO-GO FOR MERGE OR RELEASE.  
 Completed in this pass: PR graph reconciliation, PR30 SQLite lock regression repair with red/green CI, PR35 forward-only child synchronization and E2E verification, PR descriptions refreshed.  
 Still open: independent review, canonical Runtime decision, unified data store strategy, production readiness, protected release process.

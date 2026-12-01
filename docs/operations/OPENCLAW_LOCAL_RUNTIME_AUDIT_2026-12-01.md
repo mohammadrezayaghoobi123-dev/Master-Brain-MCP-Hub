@@ -67,7 +67,7 @@ These results prove model-catalog and listener availability only. They do not pr
 
 ## 5. Historical crash and startup evidence
 
-The Gateway health snapshot retained 7 recent crash/heartbeat records. One record identifies a worker task timeout; a later record shows a stale heartbeat before the current listener was established.
+The Gateway health snapshot retained 7 recent crash/heartbeat records. One record identifies a worker task timeout; another record marks an earlier process as heartbeat-stale. A separate Node listener is currently accepting HTTP traffic on 18789.
 
 A stability bundle generated at 2026-12-01T17:32:19.376Z records:
 - OpenClaw 2026.11.13, Node 24.23.0.
