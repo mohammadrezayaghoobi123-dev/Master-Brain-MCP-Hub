@@ -1,10 +1,10 @@
 # WP-01 Closeout — Architecture and Runtime Snapshot
 
-Work package: WP-01
-Repository: mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub
-Base SHA: e6f7d0828ab1fd8c23f2bcb01f7d585a36453d66
-Branch: docs/wp01-runtime-snapshot-20261201
-Runtime snapshot: Activi-AI/Master_Brain@e3a238ce0dc56a0556cbbad84f9c25a196c3d8b8
+Work package: WP-01  
+Repository: mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub  
+Base SHA: e6f7d0828ab1fd8c23f2bcb01f7d585a36453d66  
+Branch: docs/wp01-runtime-snapshot-20261201  
+Runtime snapshot: Activi-AI/Master_Brain@e3a238ce0dc56a0556cbbad84f9c25a196c3d8b8  
 Scope: documentation only
 
 ## Evidence captured
@@ -15,6 +15,7 @@ Scope: documentation only
 - API route/type/body/response behavior extracted from executable infra/src/index.js and infra/init.sql.
 - Hub-main vs Runtime discrepancy register.
 - Explicit separation of official upstream snapshot and the evolving user-fork Runtime candidate.
+- Refreshed GitHub evidence: PR35 now tests Backend PR1 head 45b120... at Hub head 224a80...; integration run 46731803407 passed one real-client test on disposable PostgreSQL 16.
 
 ## Acceptance
 
@@ -27,6 +28,7 @@ Scope: documentation only
 | SLO values honestly left NOT MEASURED / NOT SET | PASS |
 | Snapshot SHA and hashes recorded | PASS |
 | Runtime discrepancies recorded | PASS |
+| PR35 evidence corrected to exact current candidate SHA | PASS |
 | Implementation code changed | NO |
 | Upstream Runtime changed | NO |
 | Database / staging / production changed | NO |
@@ -34,17 +36,16 @@ Scope: documentation only
 ## Open decisions and blockers
 
 1. The forked Backend candidate and original upstream Runtime have different contracts. Adoption of the fork as successor authority remains DISPUTED.
-2. Hub main currently implements the legacy /api/brain/* contract and is not conformant to the official Runtime snapshot.
-3. PR #35 E2E is pinned to Backend candidate SHA 68d59c..., while PR #1 currently points at 45b120...; the E2E proof must be refreshed against an explicitly adopted exact candidate.
-4. PR29, PR30, PR35, and Backend PR1 are Draft and have no submitted review records as observed on 2026-12-01.
-5. SLOs, live deployment identity, production DB state, and production conformance remain UNKNOWN/NOT MEASURED.
-6. The current fork candidate separates legacy memory and canonical BrainEntry data into the memory and brain_entries tables; cross-surface visibility is not implemented in the inspected source.
-7. Candidate hybrid search is lexical/full-text retrieval; semantic mode returns 501. No vector/embedding search is established.
-8. The PR #35 E2E evidence pins 68d59c..., while current PR #1 head is 45b120...; the current head remains untested by that exact E2E run.
+2. Hub main implements the /api/brain/* contract and is not conformant to the official upstream /memory/* snapshot.
+3. PR35's current integration workflow pins Backend PR1 head 45b120... and Hub PR35 head 224a80...; that proof is valid only for the exact candidate and disposable CI environment.
+4. PR29 authorization AUTH-2026-11-29-01 covers the specified Hub PR5/idempotency work and explicitly excludes external Backend mutation; it does not, by itself, adopt the fork as canonical.
+5. The candidate maintains separate memory and brain_entries tables without observed cross-surface synchronization. Unified visibility remains unresolved.
+6. PR29, PR30, PR35, and Backend PR1 remain Draft and have no submitted review records at the last observed review query.
+7. SLOs, live deployment identity, production DB state, and production conformance remain UNKNOWN/NOT MEASURED.
 
 ## Progression
 
-WP-01 documentation acceptance is independent of Runtime adoption. WP-02 may begin only with the pinned upstream snapshot above and must keep the fork-candidate decision explicit. No Hub transport/tool code change is included in WP-01.
+WP-01 documentation acceptance is independent of Runtime adoption. WP-02 source contract extraction and domain lattice are recorded separately. WP-03 must not start Runtime-facing implementation until the target authority and non-lossy compatibility policy are accepted.
 
-Review status: SELF-AUDIT ONLY — no independent reviewer evidence
+Review status: SELF-AUDIT ONLY — no independent reviewer evidence  
 Merge / Deployment: NOT PERFORMED
