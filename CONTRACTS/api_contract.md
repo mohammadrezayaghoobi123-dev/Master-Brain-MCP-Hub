@@ -14,7 +14,7 @@
 
 ### Request Format
 - Content-Type: `application/json`
-- Auth: `Authorization: Bearer <token>` (optional if network-trusted)
+- Auth: `Authorization: Bearer <token>` is required for every Brain data endpoint. Only `/api/brain/health` is unauthenticated.
 
 ### Error Format
 ```json
@@ -55,7 +55,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 ```
 
 ### POST /api/brain/entries
-**Auth:** Bearer recommended  
+**Auth:** Bearer required  
 **Request:**
 ```json
 {
@@ -90,6 +90,9 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 The Hub first serializes the POST body using JSON wire semantics, then derives the request key from that exact serialized value using the versioned `brain-entry-request-v1` domain prefix, recursively sorted object keys, and preserved array order. Values transformed by `JSON.stringify` (for example, `Date` via `toJSON`) therefore hash according to the bytes' JSON meaning actually sent. Auto-Memory's local dedup identity remains a separate normalized interaction-content hash and may suppress equivalent interactions across source/type differences. Backend support remains **unverified** until contract/integration tests run against a specific deployed Backend version. See `CONTRACTS/EXACTLY_ONCE_PROTOCOL.md`.
 
 ### GET /api/brain/search
+**Auth:** Bearer required  
+**Runtime semantics:** `keyword` uses substring matching; `hybrid` combines substring, PostgreSQL full-text, and tag matching. This is lexical retrieval, not embedding-based semantic search. `semantic` returns HTTP 501 with `SEMANTIC_SEARCH_UNAVAILABLE` until a semantic retrieval backend is implemented.
+
 **Query parameters:**
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
@@ -111,6 +114,8 @@ The Hub first serializes the POST body using JSON wire semantics, then derives t
 Each returned entry follows the `BrainEntry` domain contract referenced above.
 
 ### GET /api/brain/stats
+**Auth:** Bearer required  
+`lastUpdated` is `null` when the canonical BrainEntry store has no rows.  
 **Response 200:**
 ```json
 {
@@ -140,3 +145,10 @@ Each returned entry follows the `BrainEntry` domain contract referenced above.
 | 2026-11-28 | Referenced canonical BrainEntry constraints, specified POST success statuses, and documented the external Backend conformance boundary | project owner (explicit authorization) |
 | 2026-11-29 | Added normative Backend idempotency requirements and clarified that Hub-only safety is not end-to-end exactly-once | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |
 | 2026-11-29 | Changed Hub Idempotency-Key to versioned canonical full-request SHA-256; separated it from local content dedup | project owner (explicit authorization; recorded in CHANGE_AUTHORIZATION.md) |
+
+
+## Runtime adapter implementation status
+
+A candidate adapter implementing these paths and the transactional idempotency protocol is present in the Draft PR for mohammadrezayaghoobi123-dev/Master_Brain, branch fix/runtime-hardening-20261201, commit 995e39732f2d2edb0aa17de314cf66719e8ce135. It adds a separate brain_entries table and /api/brain/* routes while retaining the legacy /memory/* API.
+
+This is source-level candidate evidence only. Until the exact commit's Runtime Build and Contract CI succeeds and the PR is independently reviewed, merged, and deployed to an identified backend environment, deployed-backend conformance remains NOT VERIFIED. No staging or production deployment is implied.
