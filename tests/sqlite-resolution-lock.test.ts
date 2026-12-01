@@ -43,7 +43,7 @@ describe('SQLite operator resolution under writer contention', () => {
       "    process.stdout.write('RESULT:' + JSON.stringify(result) + '\\n');",
       '  } finally { store.close(); }',
       '}',
-    ].join('\\n');
+    ].join('\n');
 
     const child = spawn(
       process.execPath,
@@ -65,10 +65,11 @@ describe('SQLite operator resolution under writer contention', () => {
       resolveResult = resolve;
       rejectResult = reject;
     });
+    void result.catch(() => undefined);
 
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       stdout += chunk;
-      const lines = stdout.split('\\n');
+      const lines = stdout.split('\n');
       if (lines.includes('READY')) resolveReady();
       const resultLine = lines.find((line) => line.startsWith('RESULT:'));
       if (resultLine) resolveResult(JSON.parse(resultLine.slice('RESULT:'.length)) as { ok: boolean; reason?: string });
@@ -80,7 +81,7 @@ describe('SQLite operator resolution under writer contention', () => {
         const error = new Error('resolution worker failed (' + code + '): ' + stderr);
         rejectReady(error);
         rejectResult(error);
-      } else if (!stdout.split('\\n').some((line) => line.startsWith('RESULT:'))) {
+      } else if (!stdout.split('\n').some((line) => line.startsWith('RESULT:'))) {
         rejectResult(new Error('resolution worker exited without a result: ' + stdout));
       }
     });
@@ -96,7 +97,7 @@ describe('SQLite operator resolution under writer contention', () => {
     try {
       await ready;
       blocker.exec('BEGIN IMMEDIATE');
-      child.stdin.write('GO\\n');
+      child.stdin.write('GO\n');
       releaseTimer = setTimeout(() => {
         blocker.exec('COMMIT');
         blocker.close();
