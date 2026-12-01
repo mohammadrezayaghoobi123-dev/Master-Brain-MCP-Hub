@@ -136,8 +136,9 @@ The fix is limited to explicit operator resolution; it does not change ordinary 
 ## 6. Review and governance gate
 
 - GitHub PR listing returned 21 open PRs on 2026-12-01; all were Draft.
-- Reviews API shows PR1 and PR2 have APPROVED records from connected alternate account mohammad2006yahooa; this is not treated as independent third-party approval.
-- The Reviews API returned no review submissions for PR4, PR6, PR18, PR19, PR25, PR26, PR29, PR30 or PR35. Other branches in the open inventory were not all re-queried for reviews in this pass.
+- All 21 open PRs were queried through the Reviews API in this pass.
+- Only PR1 and PR2 had APPROVED review submissions. Both approvals were authored by connected alternate account mohammad2006yahooa; because this is the owner's linked second account, neither is counted as independent third-party review.
+- The other 19 open PRs (PR3, PR4, PR6, PR9–PR11, PR18–PR21, PR23–PR30 and PR35) had no review submissions.
 - No independent reviewer evidence exists for the active PR30/PR35 chain.
 - No merge, default-branch protection change, release, migration or deployment is authorized by this ledger.
 - Commit signing is not established by the GitHub API for the docs/candidate commits in this execution.
