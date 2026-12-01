@@ -511,8 +511,8 @@ class SqliteDedupStore implements DedupStore {
               ? this.db.prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'unknown'").run(hash)
               : this.db
                   .prepare(
-                    \`UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL
-                     WHERE hash = ? AND state = 'unknown'\`
+                    "UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL " +
+                    "WHERE hash = ? AND state = 'unknown'"
                   )
                   .run(ttlExpiry, hash);
           if (changed.changes !== 1) {
@@ -537,7 +537,7 @@ class SqliteDedupStore implements DedupStore {
         throw error;
       }
     } finally {
-      this.db.pragma(\`busy_timeout = \${previousBusyTimeout}\`);
+      this.db.pragma('busy_timeout = ' + previousBusyTimeout);
     }
   }
 
