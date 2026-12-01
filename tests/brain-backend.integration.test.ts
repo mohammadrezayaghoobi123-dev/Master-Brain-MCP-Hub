@@ -157,6 +157,34 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       await waitForBackend(backendProcess);
 
       expect(await unauthenticatedClient.health()).toMatchObject({ ok: true });
+
+      const allowedOrigin = await originalFetch(`${baseUrl}/api/brain/health`, {
+        headers: { Origin: 'https://app.example' },
+      });
+      expect(allowedOrigin.headers.get('access-control-allow-origin')).toBe('https://app.example');
+      await allowedOrigin.body?.cancel();
+
+      const deniedOrigin = await originalFetch(`${baseUrl}/api/brain/health`, {
+        headers: { Origin: 'https://untrusted.example' },
+      });
+      expect(deniedOrigin.headers.get('access-control-allow-origin')).toBeNull();
+      await deniedOrigin.body?.cancel();
+
+      const preflight = await originalFetch(`${baseUrl}/api/brain/health`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://admin.example',
+          'Access-Control-Request-Method': 'DELETE',
+          'Access-Control-Request-Headers': 'authorization,content-type',
+        },
+      });
+      const allowedMethods = preflight.headers.get('access-control-allow-methods') ?? '';
+      expect(allowedMethods).toContain('GET');
+      expect(allowedMethods).toContain('POST');
+      expect(allowedMethods).toContain('DELETE');
+      expect(allowedMethods).not.toContain('PUT');
+      await preflight.body?.cancel();
+
       await expect(invalidCredentialClient.recent()).rejects.toMatchObject({
         code: 'BRAIN_HTTP_ERROR',
       });
