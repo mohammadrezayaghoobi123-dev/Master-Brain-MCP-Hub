@@ -35,10 +35,11 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      BACKEND_API_TOKEN: ci-hub-backend-integration-token-only
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
+      BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend/infra
+      BRAIN_BACKEND_DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
     steps:
       - name: Checkout Hub revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,44 +76,5 @@ jobs:
         run: |
           psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/init.sql
 
-      - name: Start pinned Backend and run real Hub client integration test
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd backend/infra
-          NODE_ENV=production API_TOKEN="$BACKEND_API_TOKEN" DATABASE_URL="$DATABASE_URL" PORT=8080 \
-            node src/index.js > "$RUNNER_TEMP/brain-api.log" 2>&1 &
-          backend_pid=$!
-
-          cleanup() {
-            result=$?
-            trap - EXIT
-            if [ "$result" -ne 0 ]; then
-              cat "$RUNNER_TEMP/brain-api.log"
-            fi
-            kill "$backend_pid" 2>/dev/null || true
-            wait "$backend_pid" 2>/dev/null || true
-            exit "$result"
-          }
-          trap cleanup EXIT
-
-          ready=0
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8080/api/brain/health >/dev/null; then
-              ready=1
-              break
-            fi
-            if ! kill -0 "$backend_pid" 2>/dev/null; then
-              echo "Pinned Backend exited before becoming healthy" >&2
-              exit 1
-            fi
-            sleep 2
-          done
-
-          if [ "$ready" -ne 1 ]; then
-            echo "Pinned Backend did not become healthy" >&2
-            exit 1
-          fi
-
-          cd "$GITHUB_WORKSPACE"
-          npm exec -- vitest run tests/brain-backend.integration.test.ts
+      - name: Run real Hub integration including Backend process restart
+        run: npm exec -- vitest run tests/brain-backend.integration.test.ts
