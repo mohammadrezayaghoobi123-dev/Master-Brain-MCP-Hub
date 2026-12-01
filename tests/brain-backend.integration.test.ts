@@ -76,7 +76,7 @@ async function stopBackend(child: ChildProcess | undefined): Promise<void> {
 }
 
 describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brain Backend', () => {
-  it('proves concurrent replay, payload conflict, durable process restart, reads, auth, and delete', async () => {
+  it('proves concurrent replay, conflict, post-commit response loss, restart durability, reads, auth, and delete', async () => {
     const baseUrl = integrationUrl!;
     const token = integrationToken!;
     const endpoint = `${baseUrl.replace(/\/$/, '')}/api/brain/entries`;
@@ -90,20 +90,33 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
 
     const originalFetch = globalThis.fetch;
     let observedIdempotencyKey: string | undefined;
+    let dropNextPostResponse = false;
     globalThis.fetch = async (input, init) => {
       const requestUrl = typeof input === 'string'
         ? input
         : input instanceof URL
           ? input.href
           : input.url;
-      if (requestUrl === endpoint && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+      const isBrainPost = requestUrl === endpoint && (init?.method ?? 'GET').toUpperCase() === 'POST';
+      if (isBrainPost) {
         observedIdempotencyKey = new Headers(init?.headers).get('Idempotency-Key') ?? undefined;
       }
-      return originalFetch(input, init);
+
+      const response = await originalFetch(input, init);
+      if (isBrainPost && dropNextPostResponse) {
+        // The Backend has already returned its committed response to this transport boundary.
+        // Drop it before BrainClient sees it to emulate a post-commit connection reset.
+        dropNextPostResponse = false;
+        await response.body?.cancel();
+        const lostResponse = new TypeError('Simulated response loss after Backend commit');
+        Object.defineProperty(lostResponse, 'cause', { value: { code: 'ECONNRESET' } });
+        throw lostResponse;
+      }
+      return response;
     };
 
     let backendProcess: ChildProcess | undefined;
-    let persistedId: string | undefined;
+    const persistedIds = new Set<string>();
     try {
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
@@ -127,7 +140,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
         client.save(request),
         client.save(request),
       ]);
-      persistedId = first.id;
+      persistedIds.add(first.id);
       expect(concurrentReplay).toEqual(first);
       expect(observedIdempotencyKey).toMatch(/^[a-f0-9]{64}$/);
 
@@ -150,6 +163,20 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       expect(conflict.status).toBe(409);
       await conflict.body?.cancel();
 
+      const lostResponseMarker = `${uniqueMarker}-lost-response`;
+      const lostResponseRequest = { ...request, content: lostResponseMarker };
+      dropNextPostResponse = true;
+      await expect(client.save(lostResponseRequest)).rejects.toMatchObject({
+        code: 'BRAIN_UNREACHABLE',
+      });
+      expect(dropNextPostResponse).toBe(false);
+
+      const committedDespiteLostResponse = (await client.recent(50))
+        .filter((entry) => entry.content === lostResponseMarker);
+      expect(committedDespiteLostResponse).toHaveLength(1);
+      const lostResponseEntry = committedDespiteLostResponse[0];
+      persistedIds.add(lostResponseEntry.id);
+
       const recent = await client.recent(50);
       expect(recent.filter((entry) => entry.content === uniqueMarker)).toHaveLength(1);
       expect(recent.some((entry) => entry.id === first.id)).toBe(true);
@@ -158,24 +185,27 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       expect(search.entries.some((entry) => entry.id === first.id)).toBe(true);
 
       const stats = await client.stats();
-      expect(stats.totalEntries).toBeGreaterThanOrEqual(1);
-      expect(stats.entriesBySource.manual).toBeGreaterThanOrEqual(1);
+      expect(stats.totalEntries).toBeGreaterThanOrEqual(2);
+      expect(stats.entriesBySource.manual).toBeGreaterThanOrEqual(2);
 
-      // Verify the durable receipt survives a clean Backend process restart.
+      // Verify a lost post-commit response can be recovered after Backend process restart.
       await stopBackend(backendProcess);
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
-      const replayAfterRestart = await client.save(request);
-      expect(replayAfterRestart).toEqual(first);
+      const replayAfterRestart = await client.save(lostResponseRequest);
+      expect(replayAfterRestart).toEqual(lostResponseEntry);
 
-      await client.delete(first.id);
-      persistedId = undefined;
+      for (const id of persistedIds) {
+        await client.delete(id);
+      }
+      const deletedIds = new Set(persistedIds);
+      persistedIds.clear();
       const afterDelete = await client.recent(50);
-      expect(afterDelete.some((entry) => entry.id === first.id)).toBe(false);
+      expect(afterDelete.some((entry) => deletedIds.has(entry.id))).toBe(false);
     } finally {
       globalThis.fetch = originalFetch;
-      if (persistedId && backendProcess && backendProcess.exitCode === null && backendProcess.signalCode === null) {
-        await client.delete(persistedId).catch(() => undefined);
+      for (const id of persistedIds) {
+        await client.delete(id).catch(() => undefined);
       }
       await stopBackend(backendProcess);
     }
