@@ -95,7 +95,7 @@ describe('AutoMemoryMiddleware concurrent deduplication', () => {
       ok: true,
       status: 201,
       json: async () => ({
-        id: 'entry-1',
+        id: '123e4567-e89b-42d3-a456-426614174000',
         type: 'decision',
         content: 'A durable decision',
         tags: ['decision'],
@@ -155,7 +155,7 @@ describe('AutoMemoryMiddleware concurrent session limits', () => {
       ok: true,
       status: 201,
       json: async () => ({
-        id: 'entry-1',
+        id: '123e4567-e89b-42d3-a456-426614174000',
         type: 'decision',
         content: 'One allowed session entry',
         tags: ['test'],
@@ -211,7 +211,7 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
       ok: true,
       status: 201,
       json: async () => ({
-        id: 'entry-retry',
+        id: '123e4567-e89b-42d3-a456-426614174000',
         type: 'decision',
         content: analysis.summary,
         tags: analysis.tags,
@@ -258,7 +258,7 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
         ok: true,
         status: 201,
         json: async () => ({
-          id: 'entry-retry',
+          id: '123e4567-e89b-42d3-a456-426614174000',
           type: 'decision',
           content: analysis.summary,
           tags: analysis.tags,
@@ -278,8 +278,8 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
         session_id: 'save-recovery-session',
       })).resolves.toMatchObject({
         saved: false,
-        reason: 'duplicate_in_flight',
-        retryable: true,
+        reason: 'outcome_unknown',
+        retryable: false,
       });
 
       expect(analyze).toHaveBeenCalledTimes(1);
@@ -288,6 +288,25 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
     } finally {
       mw.close();
       _resetBrainClientForTests();
+    }
+  });
+});
+
+describe('Auto-Memory UNKNOWN observability', () => {
+  it('exposes unknown claim count and oldest timestamp without exposing owner tokens', () => {
+    const dedup = memoryDedup();
+    const owner = dedup.claim('observability-hash', 5)!;
+    dedup.markUnknown('observability-hash', owner);
+    const mw = new AutoMemoryMiddleware({ enabled: true }, dedup);
+    try {
+      const status = mw.getStatus();
+      expect(status.unknownClaims.count).toBe(1);
+      expect(status.unknownClaims.oldestAt).toEqual(expect.any(Number));
+      expect(status.unknownClaims.oldestAt).toBeLessThanOrEqual(Date.now());
+      expect(status.effectiveLeaseMs).toBeGreaterThan(0);
+      expect(JSON.stringify(status)).not.toContain(owner);
+    } finally {
+      mw.close();
     }
   });
 });
@@ -375,8 +394,9 @@ describe('AutoMemoryMiddleware concurrent session limits', () => {
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
+      status: 201,
       json: async () => ({
-        id: 'entry-1',
+        id: '123e4567-e89b-42d3-a456-426614174000',
         type: 'decision',
         content: 'A durable decision',
         tags: ['test'],
@@ -414,11 +434,12 @@ describe('AutoMemoryMiddleware concurrent session limits', () => {
 
 
 describe('AutoMemoryMiddleware durable-save recovery', () => {
-  it('promotes its own claim through owner-aware recovery when commit throws after a durable save', async () => {
+  it('retains UNKNOWN when local commit fails after a confirmed durable save', async () => {
     const dedup = memoryDedup();
     const commit = vi.spyOn(dedup, 'commit').mockImplementation(() => {
       throw new Error('temporary dedup store failure');
     });
+    const add = vi.spyOn(dedup, 'add');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const mw = new AutoMemoryMiddleware(
       { enabled: true, minConfidence: 0.7, maxEntriesPerSession: 2 },
@@ -437,7 +458,7 @@ describe('AutoMemoryMiddleware durable-save recovery', () => {
       ok: true,
       status: 201,
       json: async () => ({
-        id: 'entry-durable',
+        id: '123e4567-e89b-42d3-a456-426614174000',
         type: 'decision',
         content: analysis.summary,
         tags: analysis.tags,
@@ -452,17 +473,178 @@ describe('AutoMemoryMiddleware durable-save recovery', () => {
         session_id: 'durable-save-session',
       })).resolves.toMatchObject({ saved: true });
 
+      const hash = contentHash('durable request\n---\ndurable response');
       expect(commit).toHaveBeenCalledTimes(1);
-      expect(dedup.status(contentHash('durable request\n---\ndurable response'))).toBe('committed');
+      expect(add).not.toHaveBeenCalled();
+      expect(dedup.status(hash)).toBe('unknown');
       expect(mw.getStatus().sessionCounts['durable-save-session']).toBe(1);
       await expect(mw.processInteraction('durable request', 'durable response', {
         tool: 'manual',
         session_id: 'durable-save-session',
-      })).resolves.toMatchObject({ saved: false, reason: 'duplicate' });
+      })).resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
       expect(global.fetch).toHaveBeenCalledTimes(1);
     } finally {
       mw.close();
       _resetBrainClientForTests();
     }
   });
+});
+
+describe('pre-dispatch transport recovery', () => {
+  const analysis = {
+    isImportant: true,
+    type: 'decision' as const,
+    summary: 'Retry after a proven pre-dispatch failure',
+    tags: ['pre-dispatch'],
+    confidence: 1,
+  };
+
+  it('releases UNKNOWN only for a transport error proving no connection was established', async () => {
+    const dedup = memoryDedup();
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+
+    const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    const fetchFailure = Object.assign(new TypeError('fetch failed'), { cause: refused });
+    global.fetch = vi.fn()
+      .mockRejectedValueOnce(fetchFailure)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          id: '123e4567-e89b-42d3-a456-426614174000',
+          type: 'decision',
+          content: analysis.summary,
+          tags: analysis.tags,
+          timestamp: new Date().toISOString(),
+          source: { tool: 'manual' },
+        }),
+      }) as unknown as typeof fetch;
+
+    try {
+      await expect(mw.processInteraction('pre-dispatch req', 'res', { tool: 'manual' }))
+        .rejects.toMatchObject({
+          code: 'BRAIN_UNREACHABLE',
+          details: { networkCode: 'ECONNREFUSED', requestDisposition: 'not_dispatched' },
+        });
+      expect(dedup.status(contentHash('pre-dispatch req\n---\nres'))).toBeNull();
+
+      await expect(mw.processInteraction('pre-dispatch req', 'res', { tool: 'manual' }))
+        .resolves.toMatchObject({ saved: true });
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+
+  it('reverts the matching UNKNOWN claim after EAI_AGAIN and allows one successful retry', async () => {
+    const dedup = memoryDedup();
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+
+    const dnsFailure = Object.assign(new Error('temporary name resolution failure'), {
+      code: 'EAI_AGAIN',
+    });
+    const fetchFailure = Object.assign(new TypeError('fetch failed'), { cause: dnsFailure });
+    const savedEntry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: analysis.summary,
+      tags: analysis.tags,
+      timestamp: new Date().toISOString(),
+      source: { tool: 'manual' },
+    };
+    global.fetch = vi.fn()
+      .mockRejectedValueOnce(fetchFailure)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => savedEntry,
+      }) as unknown as typeof fetch;
+
+    const hash = contentHash('eai-again request\n---\nresponse');
+    try {
+      await expect(mw.processInteraction('eai-again request', 'response', { tool: 'manual' }))
+        .rejects.toMatchObject({
+          code: 'BRAIN_UNREACHABLE',
+          details: { networkCode: 'EAI_AGAIN', requestDisposition: 'not_dispatched' },
+        });
+      expect(dedup.status(hash)).toBeNull();
+
+      await expect(mw.processInteraction('eai-again request', 'response', { tool: 'manual' }))
+        .resolves.toMatchObject({ saved: true });
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(dedup.status(hash)).toBe('committed');
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+
+  it('does not reopen retry after ECONNRESET because dispatch may already have happened', async () => {
+    const dedup = memoryDedup();
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+
+    const reset = Object.assign(new Error('connection reset'), { code: 'ECONNRESET' });
+    global.fetch = vi.fn().mockRejectedValue(
+      Object.assign(new TypeError('fetch failed'), { cause: reset })
+    ) as unknown as typeof fetch;
+
+    try {
+      await expect(mw.processInteraction('ambiguous reset req', 'res', { tool: 'manual' }))
+        .rejects.toMatchObject({ code: 'BRAIN_UNREACHABLE' });
+      expect(dedup.status(contentHash('ambiguous reset req\n---\nres'))).toBe('unknown');
+      await expect(mw.processInteraction('ambiguous reset req', 'res', { tool: 'manual' }))
+        .resolves.toMatchObject({ reason: 'outcome_unknown', retryable: false });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+});
+
+describe('Auto-Memory producer contract', () => {
+  it.each([[], [' '], ['\t']])(
+    'does not dispatch a Brain POST when model tags are invalid (%#)',
+    async (tags) => {
+      const mw = new AutoMemoryMiddleware(
+        { enabled: true, minConfidence: 0.7 },
+        memoryDedup()
+      );
+      const create = vi.fn().mockResolvedValue({
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            isImportant: true,
+            type: 'decision',
+            summary: 'A durable decision with invalid tags',
+            tags,
+            confidence: 1,
+          }),
+        }],
+      });
+      vi.spyOn(mw as any, 'getAnthropic').mockReturnValue({ messages: { create } });
+      const fetchMock = vi.fn();
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      try {
+        await expect(mw.processInteraction('invalid-tags request', 'response', {
+          tool: 'manual',
+        })).resolves.toMatchObject({
+          saved: false,
+          reason: 'below_threshold',
+        });
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(fetchMock).not.toHaveBeenCalled();
+      } finally {
+        mw.close();
+      }
+    }
+  );
 });

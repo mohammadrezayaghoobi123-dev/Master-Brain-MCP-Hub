@@ -113,12 +113,32 @@ Dedup: SHA-256 of normalized request+response, TTL `deduplicationWindowMinutes`.
 
 ## Persistence and failure semantics
 
-- SQLite is the durable deduplication backend. Set `DEDUP_DB_PATH` or `DATA_DIR` to a writable persistent location; the default database path is `.data/auto-memory-dedup.sqlite` under the working directory.
-- In `NODE_ENV=production`, SQLite is mandatory. If SQLite cannot be loaded, initialized, migrated, or opened, startup fails rather than silently falling back to process-local memory. `requireSqlite: false` cannot disable this production rule.
+- SQLite is the durable deduplication backend. In production, set `DEDUP_DB_PATH` to an absolute database-file path or `DATA_DIR` to an absolute persistent directory. A cwd-dependent default is rejected in production so separate MCP processes cannot silently select different databases.
+- SQLite's synchronous busy-lock wait is capped at 100 ms (instead of better-sqlite3's 5 s default). Under contention, the operation fails closed with `SQLITE_BUSY`; it does not dispatch a Brain write when the required dedup state transition cannot be confirmed.
+- Do not run mixed-version Hub writers against the same dedup database during upgrades. Drain/stop all old Hub processes before starting the new version: migrations are atomic, but old binaries do not implement the `pending → unknown → committed` safety protocol.
+- In `NODE_ENV=production`, SQLite and an explicit absolute persistent path are mandatory. If SQLite cannot be loaded, initialized, migrated, or opened, startup fails rather than silently falling back to process-local memory. `requireSqlite: false` cannot disable this production rule.
 - Outside production, an in-memory fallback may be used when SQLite is unavailable unless `DEDUP_REQUIRE_SQLITE=1` (or `true`) is set. Memory fallback does not survive process restarts and does not coordinate across processes; it is not suitable for production.
-- Deduplication uses a short-lived `pending` claim followed by a `committed` state after the backend save is acknowledged. Once save success is confirmed, that durable fact takes precedence over a successor lease created after expiry; this prevents a later failed successor from erasing evidence of the earlier save. An ambiguous save outcome (timeout, connection loss, unreadable success response, or any HTTP error) keeps the pending claim until its lease expires. This avoids an immediate duplicate retry but may delay a legitimate retry.
-- Every Brain save sends `Idempotency-Key: <content hash>` so an idempotency-aware backend can collapse retries of an ambiguous save; backends that ignore the header get no such protection. `duplicate_in_flight` (`retryable: true`) means a live claim exists: a retry succeeds only after that claim is released or its lease expires (about two minutes by default).
-- The backend contract currently does not guarantee server-side idempotency keys or that any HTTP error proves no write occurred. Therefore this client does **not** claim end-to-end exactly-once persistence. A retry after lease expiry can still duplicate a write if the backend committed the first request but its response was lost.
+- Deduplication uses the durable state sequence `pending → unknown → committed`. `pending` is a pre-dispatch reservation and expires after its effective lease. Immediately before the Brain POST, the matching owner must persist `unknown`; if that transition fails, no POST is sent. A confirmed Brain save is promoted to `committed` for the configured deduplication window.
+- Every five minutes, the Hub checks aggregate UNKNOWN quarantine state and writes an `ALERT` to stderr when there are at least 10 quarantined writes or the oldest is at least 60 minutes old. The alert contains count and oldest age only (no hash/token); connect stderr to the deployment's log monitor for external notification. Repeated identical alerts are suppressed until the count/oldest record changes or quarantine clears.
+- UNKNOWN is non-expiring and blocks automatic retries. It is reverted only when the HTTP client can positively identify a connection-establishment failure that proves no HTTP request was dispatched (`ECONNREFUSED`, `ENOTFOUND`, or `EAI_AGAIN`) and the same owner still holds the row. Timeouts, connection resets, all HTTP error statuses (including 4xx/429), and malformed/unreadable 2xx bodies remain UNKNOWN because the backend may already have processed the request. An unresolved UNKNOWN blocks that content indefinitely until an operator resolves it with the CLI below. Each time a write is left in UNKNOWN the Hub logs `write left in UNKNOWN quarantine (hash <12-char prefix>)`.
+- Every Brain save sends `Idempotency-Key: <content hash>` so an idempotency-aware backend can collapse retries of an ambiguous save; backends that ignore the header get no such protection. `duplicate_in_flight` (`retryable: true`) means a live PENDING claim exists: a retry can proceed after that claim is released or its lease expires (about two minutes by default).
+- Confirmed `committed` deduplication is windowed, not permanent: after `deduplicationWindowMinutes` expires, the same content hash can be saved again. The backend contract currently does not guarantee server-side idempotency keys or that any HTTP error proves no write occurred. Therefore this client does **not** claim end-to-end exactly-once persistence; a retry after the deduplication window can still duplicate a write if the backend committed the first request.
+
+## Resolving quarantined (UNKNOWN) writes
+
+Quarantine is lifted only by an operator, through a CLI that needs file access to the dedup database. It is deliberately **not** an MCP tool, so an AI client cannot lift it. Build first (`npm run build`), with the same `DEDUP_DB_PATH`/`DATA_DIR` the Hub uses:
+
+```
+npm run dedup:admin -- list                                  # quarantined hash prefixes, oldest first
+npm run dedup:admin -- resolve <prefix> --outcome not_stored # dry run; add --yes to apply
+npm run dedup:admin -- resolve <prefix> --outcome stored --yes --note "found in backend"
+npm run dedup:admin -- audit                                 # application-level audit records
+```
+
+- Check the backend first. Entries carry `metadata.contentHash`; look for one starting with the prefix. `not_stored` makes the content claimable again (a retry will write it); `stored` records it as committed for the dedup window. Resolving the wrong way causes a lost memory or a duplicate, and the Hub cannot verify your claim. `not_stored` must not be selected merely because the 10-minute guard elapsed.
+- Resolution is one atomic transaction with an application-level audit record on exactly one row identified by a unique 8-64 hex prefix. It never touches pending or committed rows. The CLI enforces a fixed 10-minute minimum age; this is only a delay, **not proof** that an in-flight request has completed. The operator must independently verify the backend and account for delayed/in-flight processing before choosing an outcome. The age guard cannot be lowered through the CLI.
+- The audit table is append-only through the application interface, but it is not tamper-proof against a process or operator with direct write access to the SQLite file. Do not treat it as an independently anchored or immutable audit log.
+- Whether the backend can actually answer "was this stored?" (and honors `Idempotency-Key`) is UNVERIFIED; this tool only makes the operator's decision possible and auditable.
 
 ## Environment
 
