@@ -35,7 +35,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      BACKEND_COMMIT: 4031b5f5da87d0143899227a5dabbf0dd9ff051a
+      BACKEND_COMMIT: c5770ac19799c685db8b232515477cffd91eb169
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/Master_Brain
-          ref: 4031b5f5da87d0143899227a5dabbf0dd9ff051a
+          ref: c5770ac19799c685db8b232515477cffd91eb169
           path: backend
           persist-credentials: false
 
