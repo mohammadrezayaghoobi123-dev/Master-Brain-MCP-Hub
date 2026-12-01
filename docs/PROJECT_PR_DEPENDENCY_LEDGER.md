@@ -93,6 +93,7 @@ PR28 → PR30 (implements canonical full-request key/protocol on PR28 stack) →
 - PR35 is a child of PR30. Current child synchronization commit 2cdd0c... has two parents: current PR30 head 37b49a... and prior PR35 head 224a80.... This retains previous child history and brings the parent fix forward without force-push/rebase.
 - GitHub compare from PR30 head 37b49a... to PR35 head 2cdd0... is ahead 17 / behind 0, with merge base equal to exact PR30 head.
 - PR35 CI merge-ref log confirms GitHub tested the child commit merged into current parent head 37b49a....
+- The normalized PR metadata endpoint still reported its original base_sha 3897cc... at the last query, despite the base branch ref being 37b49a.... The actual branch compare is ahead 17 / behind 0 with merge base 37b49a..., and the run's merge-ref log confirms 37b49a... as the tested parent. Treat the branch refs/merge-ref evidence as current and re-check the PR base metadata immediately before any merge.
 
 ## 4. Root-cause fix delivered on PR30
 
@@ -150,9 +151,9 @@ The fix is limited to explicit operator resolution; it does not change ordinary 
  
 ### PR6 security disposition
 
-PR6 remains open/Draft as a historical integration branch. Its exact-head CI run 46617693580 passed all three Node quality jobs but failed the moderate+ dependency audit because package-lock resolves cross-spawn 7.0.6. The audit log identifies critical advisory GHSA-ghv9-86vm-4v8m. PR6's body was updated to disclose that failure and its stale 11-commit comparison claim was corrected to the current 108-commit comparison.
+PR6 remains Open/Draft as a historical integration branch. Its previous head 32b97679... failed moderate+ dependency audit run 46617693580 because cross-spawn 7.0.6 triggered critical advisory GHSA-ghv9-86vm-4v8m. The current head 31edc658... changes only package-lock.json, replacing the vulnerable cross-spawn entry with 7.1.2; package.json and all other package-lock package entries are unchanged. Exact-head run 46737364760 passed all four jobs: Node 22/24/26 Typecheck, tests and Build, plus moderate+ dependency audit.
 
-The PR6 head is a merge commit whose resulting tree is identical to PR17 head. The newer PR25/PR30 integration path therefore carries the same source tree plus later changes, with the dependency lock upgraded to 7.1.0 in PR25 and 7.1.2 in PR30. Do not merge PR6 independently; keep the security-fixed downstream line as the only current integration candidate for this stack.
+The previous PR6 merge commit 32b97679... has a tree identical to PR17 head. The current PR6 head is one forward dependency-fix commit beyond that tree. PR25 separately carries cross-spawn 7.1.0; active PR30 carries 7.1.2. Do not merge PR6 independently of the later stack until the project owner chooses the integration path; its critical dependency finding is now remediated on the current PR6 head.
 
 ## 7. Runtime authority and data convergence remain blockers
 
