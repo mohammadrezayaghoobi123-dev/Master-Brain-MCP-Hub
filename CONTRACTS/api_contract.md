@@ -149,6 +149,8 @@ Each returned entry follows the `BrainEntry` domain contract referenced above.
 
 ## Runtime adapter implementation status
 
-A candidate adapter implementing these paths and the transactional idempotency protocol is present in the Draft PR for mohammadrezayaghoobi123-dev/Master_Brain, branch fix/runtime-hardening-20261201, commit 995e39732f2d2edb0aa17de314cf66719e8ce135. It adds a separate brain_entries table and /api/brain/* routes while retaining the legacy /memory/* API.
+A candidate adapter implementing these paths and the transactional idempotency protocol is present in the Draft PR for mohammadrezayaghoobi123-dev/Master_Brain, branch fix/runtime-hardening-20261201, validated source commit a8718d4ca865a6932264dc64f7cd750bb0cd1cbe.
 
-This is source-level candidate evidence only. Until the exact commit's Runtime Build and Contract CI succeeds and the PR is independently reviewed, merged, and deployed to an identified backend environment, deployed-backend conformance remains NOT VERIFIED. No staging or production deployment is implied.
+GitHub Actions Runtime Build and Contract CI run 46670817987 completed successfully on that exact commit. The run applied the fresh PostgreSQL 16 schema and additive migrations, ran the runtime/auth/contract tests (13 passed, 0 failed, 0 skipped), ran the production dependency audit, built the container, and passed the container health smoke test.
+
+This is candidate-branch evidence, not deployed-backend conformance. The Backend PR remains Draft/Open and has no independent review or merge. No staging/production database was migrated and no deployment was performed. Deployed-backend conformance remains NOT VERIFIED pending independent review, merge, deployment to an identified environment, and verification against that deployed version.
