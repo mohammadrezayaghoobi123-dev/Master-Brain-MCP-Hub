@@ -26,7 +26,7 @@ All entries below were observed Open/Draft in the GitHub PR listing on 2026-12-0
 | 2 | fix/atomic-auto-memory-dedup-2026-11-09 | PR1 branch | 83c1e25805749cef371cae72804b804a83dcbefd | Draft | Two-phase dedup stacked on PR1 |
 | 3 | fix/better-sqlite3-node26-2026-11-12 | PR1 branch | ba86969b2e27770c833b3356aded156df9b4dede | Draft | Older SQLite/Node compatibility sibling; non-mergeable at last observation |
 | 4 | integration/atomic-sqlite-pr1-pr2-pr3-2026-11-12 | PR1 branch at older base | f0da50814659fcea3c2d58119345082bea4a9745 | Draft | Older combined branch; diverged from PR6 |
-| 6 | integration/pr1-pr2-pr3-pr4-aligned-2026-11-13 | PR2 branch | 32b97679bed9ff4fe883d42b4b5e522c318fe208 | Draft | Aligned integration line; later included in PR17 |
+| 6 | integration/pr1-pr2-pr3-pr4-aligned-2026-11-13 | PR2 branch | 31edc658cd9a62f90124ff0d86f870fb7dba619f | Draft | PR17 integrated; critical cross-spawn audit issue patched; current CI green |
 | 9 | fix/unknown-state-hard-lease-2026-11-13 | PR4 regression branch | 9ef5c49a959b96c7d389be84bc21feb01a7dcb02 | Draft | Old alternate UNKNOWN/lease line; non-mergeable at last observation |
 | 10 | fix/pr5-redirect-predispatch-2026-11-14 | PR4 regression branch | d2e89274deacfb5586b5845f74e66776e65fcf5a | Draft | Redirect guard; same old PR4 base |
 | 11 | feat/pr5-operator-unknown-resolution-2026-11-14 | PR4 regression branch | 6a791508515473558cb06cb25c417b9dcdcd8ddc | Draft | Operator UNKNOWN resolution; later PR19/alternate path |
@@ -56,12 +56,15 @@ PR4 is a separate older combined branch; PR6 ports the relevant PR3/PR4 work ont
 PR17 is a two-parent integration PR into PR6; it integrates the PR5 + PR12–PR16 safety stack into the PR6 branch.
 
 - PR1 HEAD → PR2 HEAD compare: 22 ahead / 0 behind.
-- PR2 HEAD → current PR6 HEAD compare: 108 ahead / 0 behind.
-- PR6 current head 32b97679bed9ff4fe883d42b4b5e522c318fe208 is a merge commit with parents 5b20166fff75102c547cb17fba3c85a64f112683 and PR17 head 11cc197bf68099133a330ef380e529139373de93.
-- The PR6 merge commit tree 08d41c07320a3326436733c22c34d10e768bd0bb is identical to PR17 head tree 08d41c07320a3326436733c22c34d10e768bd0bb. PR17 was merged into the PR6 integration branch only; it was not merged into main.
+- PR2 HEAD → current PR6 HEAD compare: 109 ahead / 0 behind.
+- The prior PR6 head 32b97679bed9ff4fe883d42b4b5e522c318fe208 is a two-parent merge commit with parents 5b20166fff75102c547cb17fba3c85a64f112683 and PR17 head 11cc197bf68099133a330ef380e529139373de93.
+- That merge commit tree 08d41c07320a3326436733c22c34d10e768bd0bb is identical to PR17 head tree 08d41c07320a3326436733c22c34d10e768bd0bb. PR17 was merged into the PR6 integration branch only; it was not merged into main.
+- Current PR6 head is 31edc658cd9a62f90124ff0d86f870fb7dba619f, a one-file forward commit that updates only package-lock.json.
 - PR4 HEAD vs PR6 HEAD compare is divergent (PR4 side 24 unique commits, PR6 side 131 commits in the comparison). PR4 remains an older alternate integration branch. Do not merge PR4 separately or treat it as a clean parent of PR6.
 - PR9, PR10 and PR11 are based on the old PR4 regression branch. PR19 is based on PR11. They are an alternate/historical branch family, not automatically part of PR17's integrated safety stack.
-- PR6's current-head workflow run 46617693580 has Node 22/24/26 Typecheck, tests and Build passing, but its dependency-audit job fails on one critical cross-spawn 7.0.6 advisory (GHSA-ghv9-86vm-4v8m). This historical branch is not a safe standalone merge candidate. PR25 later moved its lockfile to cross-spawn 7.1.0; active PR30 uses 7.1.2.
+- Previous PR6 head 32b97679... failed dependency audit in run 46617693580 because cross-spawn 7.0.6 triggered critical advisory GHSA-ghv9-86vm-4v8m.
+- The current PR6 commit 31edc658... updates only the package-lock entry for cross-spawn from 7.0.6 to 7.1.2. package.json is unchanged; structural comparison found no other package-lock package entry difference from the already-tested PR30 lockfile.
+- Current PR6 run 46737364760: all four jobs passed (Node 22/24/26 Typecheck, tests, Build; moderate+ dependency audit).
 
 ### B. PR17 → PR24 safety/contract line
 
@@ -117,7 +120,7 @@ The fix is limited to explicit operator resolution; it does not change ordinary 
 
 | PR / branch head | Workflow run | Result | Scope |
 |---|---:|---|---|
-| PR6 32b976... | 46617693580 | PARTIAL / FAIL | Node 22/24/26 Typecheck, tests and Build passed; dependency audit failed on critical cross-spawn 7.0.6 GHSA-ghv9-86vm-4v8m |
+| PR6 31edc6... | 46737364760 | PASS | Node 22/24/26 Typecheck, tests, Build and moderate+ dependency audit |
 | PR30 37b49a... | 46735287905 | PASS | Node 22/24/26 Typecheck, 302 tests each, Build; dependency audit |
 | PR35 2cdd0... | 46735554257 | PASS | Hub CI on synchronized child |
 | PR35 2cdd0... | 46735554180 | PASS | Real Hub BrainClient against Backend SHA 45b120..., disposable PostgreSQL 16; 1 integration test passed |
@@ -138,7 +141,8 @@ The fix is limited to explicit operator resolution; it does not change ordinary 
 - GitHub PR listing returned 21 open PRs on 2026-12-01; all were Draft.
 - All 21 open PRs were queried through the Reviews API in this pass.
 - Only PR1 and PR2 had APPROVED review submissions. Both approvals were authored by connected alternate account mohammad2006yahooa; because this is the owner's linked second account, neither is counted as independent third-party review.
-- The other 19 open PRs (PR3, PR4, PR6, PR9–PR11, PR18–PR21, PR23–PR30 and PR35) had no review submissions.
+- PR6 has one COMMENTED review from the primary owner account; it is not an approval.
+- The other 18 open PRs (PR3, PR4, PR9–PR11, PR18–PR21, PR23–PR30 and PR35) had no review submissions.
 - No independent reviewer evidence exists for the active PR30/PR35 chain.
 - No merge, default-branch protection change, release, migration or deployment is authorized by this ledger.
 - Commit signing is not established by the GitHub API for the docs/candidate commits in this execution.
