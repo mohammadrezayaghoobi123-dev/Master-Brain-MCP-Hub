@@ -474,62 +474,70 @@ class SqliteDedupStore implements DedupStore {
       options.outcome === 'stored'
         ? expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now)
         : null;
-    // One immediate (write-locked) transaction: lookup, state change and audit row commit together.
-    this.db.exec('BEGIN IMMEDIATE');
+
+    // Keep ordinary DB operations on the short default busy timeout. Operator resolution is a
+    // multi-statement atomic transaction, so allow a bounded 1s wait for a competing writer.
+    const previousBusyTimeout = this.db.pragma('busy_timeout', { simple: true }) as number;
+    this.db.pragma('busy_timeout = 1000');
     try {
-      const rows = this.db
-        .prepare(
-          "SELECT hash, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND substr(hash, 1, ?) = ? LIMIT 2"
-        )
-        .all(prefix.length, prefix) as Array<{
-        hash: string;
-        unknownSince: number | null;
-        resolveNotBefore: number | null;
-      }>;
-      let result: ResolveUnknownResult;
-      if (rows.length === 0) result = { ok: false, reason: 'not_found' };
-      else if (rows.length > 1) result = { ok: false, reason: 'ambiguous' };
-      else if (
-        resolveBlock(rows[0].unknownSince, rows[0].resolveNotBefore ?? null, now, options.minAgeMs) !== null
-      ) {
-        result = {
-          ok: false,
-          reason: resolveBlock(rows[0].unknownSince, rows[0].resolveNotBefore ?? null, now, options.minAgeMs) as
-            | 'too_recent'
-            | 'in_flight'
-            | 'missing_timestamp',
-        };
-      } else {
-        const { hash } = rows[0];
-        const changed =
-          ttlExpiry === null
-            ? this.db.prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'unknown'").run(hash)
-            : this.db
-                .prepare(
-                  `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL
-                   WHERE hash = ? AND state = 'unknown'`
-                )
-                .run(ttlExpiry, hash);
-        if (changed.changes !== 1) {
-          result = { ok: false, reason: 'not_found' };
-        } else {
-          this.db
-            .prepare(
-              'INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)'
-            )
-            .run(now, hash.slice(0, 12), options.outcome, normalizeOperator(options.operator), normalizeNote(options.note));
-          result = { ok: true, hashPrefix: hash.slice(0, 12), outcome: options.outcome };
-        }
-      }
-      this.db.exec('COMMIT');
-      return result;
-    } catch (error) {
+      this.db.exec('BEGIN IMMEDIATE');
       try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        // Preserve the original failure.
+        const rows = this.db
+          .prepare(
+            "SELECT hash, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND substr(hash, 1, ?) = ? LIMIT 2"
+          )
+          .all(prefix.length, prefix) as Array<{
+          hash: string;
+          unknownSince: number | null;
+          resolveNotBefore: number | null;
+        }>;
+        let result: ResolveUnknownResult;
+        if (rows.length === 0) result = { ok: false, reason: 'not_found' };
+        else if (rows.length > 1) result = { ok: false, reason: 'ambiguous' };
+        else if (
+          resolveBlock(rows[0].unknownSince, rows[0].resolveNotBefore ?? null, now, options.minAgeMs) !== null
+        ) {
+          result = {
+            ok: false,
+            reason: resolveBlock(rows[0].unknownSince, rows[0].resolveNotBefore ?? null, now, options.minAgeMs) as
+              | 'too_recent'
+              | 'in_flight'
+              | 'missing_timestamp',
+          };
+        } else {
+          const { hash } = rows[0];
+          const changed =
+            ttlExpiry === null
+              ? this.db.prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'unknown'").run(hash)
+              : this.db
+                  .prepare(
+                    "UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL " +
+                    "WHERE hash = ? AND state = 'unknown'"
+                  )
+                  .run(ttlExpiry, hash);
+          if (changed.changes !== 1) {
+            result = { ok: false, reason: 'not_found' };
+          } else {
+            this.db
+              .prepare(
+                'INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)'
+              )
+              .run(now, hash.slice(0, 12), options.outcome, normalizeOperator(options.operator), normalizeNote(options.note));
+            result = { ok: true, hashPrefix: hash.slice(0, 12), outcome: options.outcome };
+          }
+        }
+        this.db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        try {
+          this.db.exec('ROLLBACK');
+        } catch {
+          // Preserve the original failure.
+        }
+        throw error;
       }
-      throw error;
+    } finally {
+      this.db.pragma('busy_timeout = ' + previousBusyTimeout);
     }
   }
 

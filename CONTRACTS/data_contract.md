@@ -3,8 +3,8 @@
 > **RULE:** No silent changes to types or fields.
 > Changes require: `CHANGE AUTHORIZED: ...`
 
-**Version:** 1.4.2  
-**Last updated:** 2026-11-29
+**Version:** 1.4.3  
+**Last updated:** 2026-12-01
 
 ---
 
@@ -87,7 +87,8 @@ SQLite path selection:
 ### Migration and SQLite contention policy
 
 - Additive schema and index migrations run inside one `BEGIN IMMEDIATE` / `COMMIT` transaction. If any DDL step fails, the migration attempts `ROLLBACK`, closes the native SQLite handle, and rethrows the original error; partial schema upgrades are not accepted.
-- The `better-sqlite3` busy timeout is bounded at **100 ms** to avoid a multi-second synchronous event-loop stall. `SQLITE_BUSY` is surfaced as an operation failure; the Hub fails closed and does not dispatch a Brain POST unless the pending-to-UNKNOWN transition has been confirmed.
+- The default `better-sqlite3` busy timeout is bounded at **100 ms** to avoid a multi-second synchronous event-loop stall. `SQLITE_BUSY` is surfaced as an operation failure; the Hub fails closed and does not dispatch a Brain POST unless the pending-to-UNKNOWN transition has been confirmed.
+- The operator-only `resolveUnknown` transaction temporarily raises the connection `busy_timeout` to **1000 ms** to tolerate a short competing writer while it performs the multi-statement state change and audit insert. The prior timeout is restored in a `finally` block on success or error. This exception is limited to explicit operator resolution and does not change ordinary claim or dispatch behavior.
 - A lock timeout is not evidence that an external Brain write was absent. Dispatched or otherwise ambiguous writes remain in UNKNOWN; no automatic retry or exactly-once claim follows from the local SQLite state machine.
 
 
@@ -144,3 +145,4 @@ This store is **not** the Brain database; it coordinates duplicate auto-saves on
 | 2026-11-28 | Reconciled BrainEntry tag requirements, migration atomicity, bounded SQLite contention, and the P11 operator safeguards with the integrated Hub implementation | project owner (whole-project integration instruction) |
 | 2026-11-28 | Removed duplicated SQLite path/backend boundary sections and corrected the busy-timeout scope to match the implementation | project owner (whole-project integration instruction) |
 | 2026-11-29 | Defined Backend full-request idempotency identity separately from local Auto-Memory dedup; documented Hub guarantee boundary and Backend proof requirements | project owner (AUTH-2026-11-29-01) |
+| 2026-12-01 | Bound operator-only SQLite UNKNOWN resolution wait to 1 second and restored the previous busy timeout after the atomic audit transaction | project owner (whole-project engineering repair instruction) |
