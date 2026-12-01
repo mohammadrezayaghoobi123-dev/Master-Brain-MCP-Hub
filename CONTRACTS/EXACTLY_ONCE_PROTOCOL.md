@@ -1,6 +1,6 @@
 # Exactly-once / Effectively-once Protocol — Requirements and Verification
 
-**Status:** Specification only; Backend implementation and conformance remain unverified.  
+**Status:** Normative protocol specification with candidate Backend implementation and PostgreSQL CI evidence; deployed-backend conformance remains unverified.  
 **Authorized:** AUTH-2026-11-29-01  
 **Scope:** Hub-to-Brain POST persistence.
 
@@ -52,6 +52,17 @@ The algorithm is intentionally defined over the parsed JSON wire value, not the 
 - Ambiguous post-dispatch failures remain UNKNOWN.
 - Only an operator with out-of-band evidence may resolve UNKNOWN as stored/not_stored; resolution is audited transactionally.
 - Never claim exactly-once from client tests alone.
+
+## Candidate Backend implementation evidence
+
+A candidate implementation of the canonical contract is present in Draft PR #1 in repository mohammadrezayaghoobi123-dev/Master_Brain, branch fix/runtime-hardening-20261201, source commit a8718d4ca865a6932264dc64f7cd750bb0cd1cbe.
+
+- Runtime Build and Contract CI run 46670817987 completed successfully on that exact commit.
+- CI applied a disposable PostgreSQL 16 schema and both additive migrations, then passed 13 tests with 0 failures and 0 skipped tests.
+- The contract integration test exercised concurrent same-key writes (one row and one replay), same-key/different-request conflict, full BrainEntry response shape, recent/search/stats reads, delete, and explicit 501 handling for unsupported semantic search.
+- The same workflow completed the production dependency audit, built the container, and passed the container health smoke test.
+
+Evidence boundary: this is a Draft branch against a disposable CI database. It does not prove that the branch has been independently reviewed, merged, deployed, or configured in any live Backend environment. The current adapter is a single-service-token design with a global idempotency-key namespace; multi-tenant key scoping is not implemented. A process-crash/restart-after-commit test and a live deployed-version conformance test remain outstanding. Therefore end-to-end effectively-once persistence is still NOT VERIFIED for a deployed environment.
 
 ## Verification plan (Backend integration tests required)
 
