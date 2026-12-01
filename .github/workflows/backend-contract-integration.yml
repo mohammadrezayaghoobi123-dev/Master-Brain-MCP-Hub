@@ -1,0 +1,118 @@
+name: Hub to pinned Backend integration
+
+on:
+  push:
+    branches:
+      - integration/hub-backend-e2e-20261201
+  pull_request:
+    branches:
+      - integration/pr28-full-request-idempotency-2026-11-29
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-backend-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-contract:
+    name: Real Hub client against pinned Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: brain
+          POSTGRES_PASSWORD: brain_test_password
+          POSTGRES_DB: brain_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U brain -d brain_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      BACKEND_API_TOKEN: ci-hub-backend-integration-token-only
+      DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
+      BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned Backend candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/Master_Brain
+          ref: a8718d4ca865a6932264dc64f7cd750bb0cd1cbe
+          path: backend
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Install locked Hub and Backend dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend/infra --no-audit --no-fund
+
+      - name: Initialize isolated PostgreSQL schema
+        env:
+          PGPASSWORD: brain_test_password
+        run: |
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/init.sql
+
+      - name: Start pinned Backend and run real Hub client integration test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/infra
+          NODE_ENV=production API_TOKEN="$BACKEND_API_TOKEN" DATABASE_URL="$DATABASE_URL" PORT=8080 \
+            node src/index.js > "$RUNNER_TEMP/brain-api.log" 2>&1 &
+          backend_pid=$!
+
+          cleanup() {
+            result=$?
+            trap - EXIT
+            if [ "$result" -ne 0 ]; then
+              cat "$RUNNER_TEMP/brain-api.log"
+            fi
+            kill "$backend_pid" 2>/dev/null || true
+            wait "$backend_pid" 2>/dev/null || true
+            exit "$result"
+          }
+          trap cleanup EXIT
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/api/brain/health >/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              echo "Pinned Backend exited before becoming healthy" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" -ne 1 ]; then
+            echo "Pinned Backend did not become healthy" >&2
+            exit 1
+          fi
+
+          cd "$GITHUB_WORKSPACE"
+          npm exec -- vitest run tests/brain-backend.integration.test.ts
