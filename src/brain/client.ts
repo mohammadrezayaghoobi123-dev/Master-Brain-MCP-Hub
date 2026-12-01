@@ -256,7 +256,7 @@ let brainClient: BrainClient | null = null;
 
 export function getBrainClient(): BrainClient {
   if (!brainClient) {
-    const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:3001';
+    const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:8080';
     const apiKey = process.env.BRAIN_API_KEY || undefined;
     const timeoutMs = parsePositiveSafeIntegerEnv('BRAIN_TIMEOUT_MS', DEFAULT_BRAIN_TIMEOUT_MS);
     brainClient = new BrainClient({ baseUrl, apiKey, timeoutMs });
