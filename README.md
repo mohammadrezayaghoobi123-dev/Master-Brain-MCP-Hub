@@ -8,7 +8,7 @@
 
 ## Features
 
-- **Brain tools** — search / save / stats / recent / health against the Brain API
+- **Brain tools** — keyword / hybrid search, save, stats, recent, and health against the authenticated Brain API
 - **Explicit Auto-Memory** — `brain_observe` runs Haiku importance analysis and persists high-confidence items
 - **Structured errors** — stable `{ code, message, details? }` on every failure path
 - **Zod validation** at the MCP tool boundary
@@ -39,9 +39,9 @@
 ```bash
 git clone <your-fork-or-upstream>
 cd Master-Brain-MCP-Hub
-npm install
+npm ci
 cp .env.example .env
-# set BRAIN_API_URL, ANTHROPIC_API_KEY
+# set BRAIN_API_URL and BRAIN_API_KEY; set ANTHROPIC_API_KEY when Auto-Memory is enabled
 npm run build
 npm start
 ```
@@ -55,7 +55,8 @@ npm start
     "command": "node",
     "args": ["/absolute/path/to/Master-Brain-MCP-Hub/dist/index.js"],
     "env": {
-      "BRAIN_API_URL": "http://localhost:3001",
+      "BRAIN_API_URL": "http://localhost:8080",
+      "BRAIN_API_KEY": "replace-with-the-Master_Brain-BRAIN_API_TOKEN",
       "ANTHROPIC_API_KEY": "sk-ant-xxxxx"
     }
   }
@@ -68,7 +69,7 @@ Do **not** embed production hostnames or secrets in tracked files.
 
 | Tool | Description |
 |------|-------------|
-| `brain_search` | Hybrid / semantic / keyword search |
+| `brain_search` | Keyword / lexical-hybrid search (semantic mode is unavailable in the current runtime) |
 | `brain_save` | Manual persistence |
 | `brain_stats` | Aggregate statistics |
 | `brain_recent` | Latest entries |
@@ -147,7 +148,7 @@ See `.env.example`. Critical variables:
 | Variable | Purpose |
 |----------|---------|
 | `BRAIN_API_URL` | Backend base URL |
-| `BRAIN_API_KEY` | Optional bearer token |
+| `BRAIN_API_KEY` | Required Bearer token; must match the backend `BRAIN_API_TOKEN` |
 | `ANTHROPIC_API_KEY` | Required if Auto-Memory enabled |
 | `AUTO_MEMORY_ENABLED` | `true` / `false` |
 | `AUTO_MEMORY_MIN_CONFIDENCE` | `0.0`–`1.0` |
@@ -170,11 +171,11 @@ npm run build
 
 ## Honest limitations
 
-1. This repo is the **MCP edge**, not the Brain storage/embedding engine.
+1. This repo is the **MCP edge**, not the Brain storage/embedding engine. The current backend candidate exposes keyword and lexical-hybrid retrieval; it does not provide embedding-based semantic search.
 2. Auto-Memory is **not** ambient; without `brain_observe` (or equivalent) nothing is analysed.
 3. Importance classification quality is model-dependent; no published precision/recall yet — treat thresholds as policy, not science, until evaluated on labeled data.
 4. `auto_memory_config` changes are process-local only.
-5. SQLite deduplication protects this client from many concurrent/retry duplicates, but it cannot guarantee exactly-once persistence without a backend idempotency contract and implementation.
+5. SQLite deduplication protects this client from many concurrent/retry duplicates, but it cannot guarantee exactly-once persistence without a backend idempotency contract and implementation. A candidate `/api/brain/*` adapter is under Draft PR in `Master_Brain` and its PostgreSQL contract CI passed on commit `a8718d4ca865a6932264dc64f7cd750bb0cd1cbe` (13 tests, 0 failures). The candidate is not yet independently reviewed, merged, or deployed; deployed conformance remains unverified.
 
 ## License
 
