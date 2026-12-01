@@ -474,9 +474,13 @@ class SqliteDedupStore implements DedupStore {
       options.outcome === 'stored'
         ? expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now)
         : null;
-    // One immediate (write-locked) transaction: lookup, state change and audit row commit together.
-    this.db.exec('BEGIN IMMEDIATE');
+    // Keep ordinary DB operations on the short default busy timeout. Operator resolution is a
+    // multi-statement atomic transaction, so allow a bounded 1s wait for a competing writer.
+    const previousBusyTimeout = this.db.pragma('busy_timeout', { simple: true }) as number;
+    this.db.pragma('busy_timeout = 1000');
     try {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
       const rows = this.db
         .prepare(
           "SELECT hash, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND substr(hash, 1, ?) = ? LIMIT 2"
@@ -530,6 +534,9 @@ class SqliteDedupStore implements DedupStore {
         // Preserve the original failure.
       }
       throw error;
+      }
+    } finally {
+      this.db.pragma(`busy_timeout = ${previousBusyTimeout}`);
     }
   }
 
