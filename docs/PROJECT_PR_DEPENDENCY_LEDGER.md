@@ -50,18 +50,18 @@ PR5 and PR12–PR17 are not in the open inventory; PR17 is a closed integration 
 
 ### A. Initial runtime/SQLite safety stack
 
-main → PR1 (CI/dependency baseline)  
-PR1 → PR2 (two-phase dedup)  
-PR1 → PR3 (older SQLite/Node 26 compatibility sibling; alternate)  
-PR2 → PR6 (aligned integration; ports PR3/PR4 work)  
-PR6 → PR17 (PR5 + PR12–PR16 safety stack)
+main → PR1 (CI/dependency baseline) → PR2 (two-phase dedup) → PR6 (aligned integration branch).
+PR1 also has PR3 as an older SQLite/Node 26 compatibility sibling.
+PR4 is a separate older combined branch; PR6 ports the relevant PR3/PR4 work onto PR2's newer dependency/CI baseline.
+PR17 is a two-parent integration PR into PR6; it integrates the PR5 + PR12–PR16 safety stack into the PR6 branch.
 
 - PR1 HEAD → PR2 HEAD compare: 22 ahead / 0 behind.
-- PR2 HEAD → PR6 HEAD compare: 108 ahead / 0 behind.
-- PR6 recorded base is PR2 HEAD; PR6 is the aligned integration line.
-- PR4 HEAD vs PR6 HEAD compare: divergent (PR4 side 24 unique commits, PR6 side 131 commits in the comparison); PR6 description says it ports PR4 behavior onto PR2's newer dependency/CI baseline.
-- PR4 is therefore an older alternate integration branch. Do not merge PR4 separately or treat it as a clean parent of PR6.
+- PR2 HEAD → current PR6 HEAD compare: 108 ahead / 0 behind.
+- PR6 current head 32b97679bed9ff4fe883d42b4b5e522c318fe208 is a merge commit with parents 5b20166fff75102c547cb17fba3c85a64f112683 and PR17 head 11cc197bf68099133a330ef380e529139373de93.
+- The PR6 merge commit tree 08d41c07320a3326436733c22c34d10e768bd0bb is identical to PR17 head tree 08d41c07320a3326436733c22c34d10e768bd0bb. PR17 was merged into the PR6 integration branch only; it was not merged into main.
+- PR4 HEAD vs PR6 HEAD compare is divergent (PR4 side 24 unique commits, PR6 side 131 commits in the comparison). PR4 remains an older alternate integration branch. Do not merge PR4 separately or treat it as a clean parent of PR6.
 - PR9, PR10 and PR11 are based on the old PR4 regression branch. PR19 is based on PR11. They are an alternate/historical branch family, not automatically part of PR17's integrated safety stack.
+- PR6's current-head workflow run 46617693580 has Node 22/24/26 Typecheck, tests and Build passing, but its dependency-audit job fails on one critical cross-spawn 7.0.6 advisory (GHSA-ghv9-86vm-4v8m). This historical branch is not a safe standalone merge candidate. PR25 later moved its lockfile to cross-spawn 7.1.0; active PR30 uses 7.1.2.
 
 ### B. PR17 → PR24 safety/contract line
 
@@ -117,6 +117,7 @@ The fix is limited to explicit operator resolution; it does not change ordinary 
 
 | PR / branch head | Workflow run | Result | Scope |
 |---|---:|---|---|
+| PR6 32b976... | 46617693580 | PARTIAL / FAIL | Node 22/24/26 Typecheck, tests and Build passed; dependency audit failed on critical cross-spawn 7.0.6 GHSA-ghv9-86vm-4v8m |
 | PR30 37b49a... | 46735287905 | PASS | Node 22/24/26 Typecheck, 302 tests each, Build; dependency audit |
 | PR35 2cdd0... | 46735554257 | PASS | Hub CI on synchronized child |
 | PR35 2cdd0... | 46735554180 | PASS | Real Hub BrainClient against Backend SHA 45b120..., disposable PostgreSQL 16; 1 integration test passed |
@@ -140,6 +141,13 @@ The fix is limited to explicit operator resolution; it does not change ordinary 
 - No independent reviewer evidence exists for the active PR30/PR35 chain.
 - No merge, default-branch protection change, release, migration or deployment is authorized by this ledger.
 - Commit signing is not established by the GitHub API for the docs/candidate commits in this execution.
+
+ 
+### PR6 security disposition
+
+PR6 remains open/Draft as a historical integration branch. Its exact-head CI run 46617693580 passed all three Node quality jobs but failed the moderate+ dependency audit because package-lock resolves cross-spawn 7.0.6. The audit log identifies critical advisory GHSA-ghv9-86vm-4v8m. PR6's body was updated to disclose that failure and its stale 11-commit comparison claim was corrected to the current 108-commit comparison.
+
+The PR6 head is a merge commit whose resulting tree is identical to PR17 head. The newer PR25/PR30 integration path therefore carries the same source tree plus later changes, with the dependency lock upgraded to 7.1.0 in PR25 and 7.1.2 in PR30. Do not merge PR6 independently; keep the security-fixed downstream line as the only current integration candidate for this stack.
 
 ## 7. Runtime authority and data convergence remain blockers
 
