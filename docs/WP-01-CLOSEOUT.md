@@ -38,6 +38,9 @@ Scope: documentation only
 3. PR #35 E2E is pinned to Backend candidate SHA 68d59c..., while PR #1 currently points at 45b120...; the E2E proof must be refreshed against an explicitly adopted exact candidate.
 4. PR29, PR30, PR35, and Backend PR1 are Draft and have no submitted review records as observed on 2026-12-01.
 5. SLOs, live deployment identity, production DB state, and production conformance remain UNKNOWN/NOT MEASURED.
+6. The current fork candidate separates legacy memory and canonical BrainEntry data into the memory and brain_entries tables; cross-surface visibility is not implemented in the inspected source.
+7. Candidate hybrid search is lexical/full-text retrieval; semantic mode returns 501. No vector/embedding search is established.
+8. The PR #35 E2E evidence pins 68d59c..., while current PR #1 head is 45b120...; the current head remains untested by that exact E2E run.
 
 ## Progression
 

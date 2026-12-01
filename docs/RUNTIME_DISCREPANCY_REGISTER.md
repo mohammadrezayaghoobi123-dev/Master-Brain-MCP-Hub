@@ -27,6 +27,10 @@ Status vocabulary: CONFIRMED, DISPUTED, UNKNOWN, NOT_RUN, BLOCKED
 | RD-020 | Fork Runtime candidate | Hub PR #35 tests Backend candidate SHA 68d59c...; Backend PR #1 currently at 45b120... | Candidate differs from official upstream snapshot | DISPUTED | Explicitly decide whether/when fork is adopted as successor; rerun E2E on exact latest pin |
 | RD-021 | Live target | PR body references production server URL in Swagger | No deployment identity/ownership was verified in this WP | UNKNOWN | Do not run live probes or writes until target is pinned and authorized |
 
+| RD-022 | Data-store boundary | Hub canonical client uses /api/brain/* | Candidate stores canonical BrainEntry in brain_entries while legacy /memory/* reads/writes memory; no synchronization or cross-read path was observed | CONFIRMED implementation split; unified-visibility requirement UNKNOWN | Define canonical store, migration/dual-write/read bridge, and reconciliation before adoption |
+| RD-023 | Candidate E2E pin | PR #35 integration workflow pins Backend SHA 68d59c046c8fb5e6084fdc415ebc52de413d7581 | Current Backend PR #1 head is 45b120ab5040656cddafb445c34086d8164b4111 | CONFIRMED stale evidence relative to current head | Rerun PR #35 against the exact adopted candidate SHA |
+| RD-024 | Search semantics | Hub advertises semantic and hybrid modes; default mode is hybrid | Candidate hybrid uses ILIKE, PostgreSQL full-text and tag matching; semantic explicitly returns HTTP 501; no vector/embedding retrieval was found in the inspected handler | CONFIRMED | Describe hybrid as lexical/full-text unless a separately evaluated semantic engine is approved |
+
 ## Global rule
 
 A green CI run proves only the tested code and environment at the exact commit. It does not waive contract discrepancies, prove a deployed service, or authorize a migration/merge/release.
