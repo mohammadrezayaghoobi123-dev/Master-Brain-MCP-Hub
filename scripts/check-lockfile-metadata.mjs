@@ -21,6 +21,14 @@ if (!root) {
 }
 
 const errors = [];
+for (const [name, version] of Object.entries(manifest.overrides ?? {})) {
+  const resolved = Object.entries(lock.packages ?? {}).filter(
+    ([path]) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`),
+  );
+  if (resolved.length === 0 || resolved.some(([, entry]) => entry.version !== version)) {
+    errors.push(`override ${name}@${version} is not applied to every lockfile entry`);
+  }
+}
 for (const key of [
   "name",
   "version",
