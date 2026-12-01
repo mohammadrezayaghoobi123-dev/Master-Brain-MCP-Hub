@@ -49,29 +49,64 @@ async function waitForBackend(child: ChildProcess): Promise<void> {
 }
 
 async function stopBackend(child: ChildProcess | undefined): Promise<void> {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  if (!child) return;
 
-  const exited = await new Promise<boolean>((resolve) => {
-    const finish = (value: boolean) => {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    if (child.exitCode !== 0 || child.signalCode !== null) {
+      throw new Error(
+        `Backend did not exit cleanly (code=${child.exitCode}, signal=${child.signalCode})`,
+      );
+    }
+    return;
+  }
+
+  const exitResult = await new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  } | null>((resolve, reject) => {
+    let settled = false;
+    const finish = (result: { code: number | null; signal: NodeJS.Signals | null } | null) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      resolve(value);
+      child.removeListener('error', onError);
+      child.removeListener('exit', onExit);
+      resolve(result);
     };
-    const timer = setTimeout(() => finish(false), 5_000);
-    child.once('exit', () => finish(true));
-    child.once('error', () => finish(true));
-    child.kill('SIGTERM');
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => finish({ code, signal });
+    const onError = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.removeListener('exit', onExit);
+      reject(error);
+    };
+    const timer = setTimeout(() => finish(null), 5_000);
+
+    child.once('exit', onExit);
+    child.once('error', onError);
+    const signalSent = child.kill('SIGTERM');
+    if (!signalSent && (child.exitCode !== null || child.signalCode !== null)) {
+      finish({ code: child.exitCode, signal: child.signalCode });
+    }
   });
 
-  if (!exited) {
+  if (exitResult === null) {
     child.kill('SIGKILL');
     await new Promise<void>((resolve) => {
       if (child.exitCode !== null || child.signalCode !== null) {
         resolve();
       } else {
         child.once('exit', () => resolve());
-        child.once('error', () => resolve());
       }
     });
+    throw new Error('Backend did not gracefully exit after SIGTERM; it had to be force-killed');
+  }
+
+  if (exitResult.code !== 0 || exitResult.signal !== null) {
+    throw new Error(
+      `Backend did not exit cleanly after SIGTERM (code=${exitResult.code}, signal=${exitResult.signal})`,
+    );
   }
 }
 
