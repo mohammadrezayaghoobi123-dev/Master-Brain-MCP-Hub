@@ -216,6 +216,22 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       const sequentialReplay = await client.save(request);
       expect(sequentialReplay).toEqual(first);
 
+      // The published contract does not require Idempotency-Key. The Backend
+      // must continue accepting a conforming POST without this optional extension.
+      const noHeaderPayload = { ...request, content: `${uniqueMarker}-without-idempotency-header` };
+      const noHeaderResponse = await originalFetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(noHeaderPayload),
+      });
+      expect(noHeaderResponse.status).toBe(201);
+      const noHeaderEntry = await noHeaderResponse.json() as { id: string; content: string };
+      expect(noHeaderEntry.content).toBe(noHeaderPayload.content);
+      persistedIds.add(noHeaderEntry.id);
+
       if (!observedIdempotencyKey) {
         throw new Error('BrainClient did not send an Idempotency-Key');
       }
