@@ -443,6 +443,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult {
+    assertResolveOptions(options);
     const prefix = normalizePrefix(hashPrefix);
     if (!prefix) return { ok: false, reason: 'invalid_prefix' };
     const now = options.now ?? Date.now();
