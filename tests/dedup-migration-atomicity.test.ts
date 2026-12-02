@@ -13,7 +13,7 @@ const RealDatabase = require('better-sqlite3') as new (
   exec(sql: string): void;
   prepare(sql: string): {
     all(...params: unknown[]): unknown[];
-    run(...params: unknown[]): unknown;
+    run(...params: unknown[]): { changes: number };
   };
   close(): void;
 };
@@ -51,6 +51,10 @@ function expectLegacyStatePreserved(dbPath: string): void {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'unknown_resolutions'"
     ).all();
     expect(auditTable).toHaveLength(0);
+
+    const triggers = verify.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>;
+    expect(triggers.map((trigger) => trigger.name)).not.toContain('protect_unknown_expiry_update');
+    expect(triggers.map((trigger) => trigger.name)).not.toContain('protect_unknown_delete');
   } finally {
     verify.close();
   }
