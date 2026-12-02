@@ -152,6 +152,29 @@ export class BrainClient {
         });
       }
 
+      if (method === 'DELETE') {
+        // The API contract permits an empty 200 body for DELETE. Consume it
+        // without JSON parsing; when a representation is supplied, require
+        // the documented { ok: true } acknowledgement.
+        const body = await response.text();
+        if (body.trim().length === 0) return undefined as T;
+
+        let acknowledgement: unknown;
+        try {
+          acknowledgement = JSON.parse(body);
+        } catch {
+          throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned a malformed DELETE response', {
+            endpoint,
+          });
+        }
+        if (!isRecord(acknowledgement) || acknowledgement.ok !== true) {
+          throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid DELETE response', {
+            endpoint,
+          });
+        }
+        return undefined as T;
+      }
+
       return (await response.json()) as T;
     } catch (error) {
       if (error instanceof AppError) throw error;
