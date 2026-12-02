@@ -39,27 +39,32 @@ function isValidIsoTimestamp(value: string): boolean {
   return day >= 1 && day <= maximumDay && Number.isFinite(Date.parse(value));
 }
 
-/** Validate the full documented BrainEntry before treating POST as confirmed. */
-function isBrainEntry(value: unknown): value is BrainEntry {
-  if (!isRecord(value)) return false;
-  if (typeof value.id !== 'string' || value.id.trim().length === 0) return false;
-  if (typeof value.type !== 'string' || !MEMORY_TYPES.includes(value.type as MemoryType)) return false;
-  if (typeof value.content !== 'string' || value.content.length > 10_000) return false;
+/** Return only a field-level reason; never include response values in diagnostics. */
+function brainEntryValidationIssue(value: unknown): string | undefined {
+  if (!isRecord(value)) return 'response_not_object';
+  if (typeof value.id !== 'string' || value.id.trim().length === 0) return 'invalid_id';
+  if (typeof value.type !== 'string' || !MEMORY_TYPES.includes(value.type as MemoryType)) return 'unsupported_type';
+  if (typeof value.content !== 'string' || value.content.length > 10_000) return 'invalid_content';
   if (
     !Array.isArray(value.tags) ||
     value.tags.length < 1 ||
     value.tags.length > 10 ||
     !value.tags.every((tag) => typeof tag === 'string' && tag.trim().length > 0)
-  ) return false;
-  if (!isRecord(value.source) || typeof value.source.tool !== 'string') return false;
-  if (!MEMORY_SOURCE_TOOLS.has(value.source.tool)) return false;
+  ) return 'invalid_tags';
+  if (!isRecord(value.source) || typeof value.source.tool !== 'string') return 'invalid_source';
+  if (!MEMORY_SOURCE_TOOLS.has(value.source.tool)) return 'unsupported_source_tool';
   for (const key of ['session_id', 'project', 'file', 'user_id']) {
-    if (value.source[key] !== undefined && typeof value.source[key] !== 'string') return false;
+    if (value.source[key] !== undefined && typeof value.source[key] !== 'string') return `invalid_source_${key}`;
   }
-  if (typeof value.timestamp !== 'string' || !isValidIsoTimestamp(value.timestamp)) return false;
-  if (value.summary !== undefined && (typeof value.summary !== 'string' || value.summary.length > 200)) return false;
-  if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
-  return true;
+  if (typeof value.timestamp !== 'string' || !isValidIsoTimestamp(value.timestamp)) return 'invalid_timestamp';
+  if (value.summary !== undefined && (typeof value.summary !== 'string' || value.summary.length > 200)) return 'invalid_summary';
+  if (value.metadata !== undefined && !isRecord(value.metadata)) return 'invalid_metadata';
+  return undefined;
+}
+
+/** Validate the full documented BrainEntry before treating POST as confirmed. */
+function isBrainEntry(value: unknown): value is BrainEntry {
+  return brainEntryValidationIssue(value) === undefined;
 }
 
 function getNetworkCauseCode(error: unknown): string | undefined {
@@ -215,9 +220,11 @@ export class BrainClient {
       method: 'POST',
       body: JSON.stringify(entry),
     });
-    if (!isBrainEntry(result)) {
+    const validationIssue = brainEntryValidationIssue(result);
+    if (validationIssue !== undefined) {
       throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid BrainEntry response', {
         endpoint: '/api/brain/entries',
+        validationIssue,
       });
     }
     return result;
