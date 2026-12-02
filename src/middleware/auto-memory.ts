@@ -18,6 +18,14 @@ import { getBrainClient } from '../brain/client.js';
 import { contentHash } from '../lib/hash.js';
 import { createDedupStore, type DedupStore } from '../lib/dedup-store.js';
 import { AppError } from '../lib/errors.js';
+import {
+  DEFAULT_ANALYSIS_TIMEOUT_MS,
+  DEFAULT_BRAIN_TIMEOUT_MS,
+  deriveEffectiveLeaseMs,
+  leaseMinutesToMs,
+  parsePositiveSafeIntegerEnv,
+  assertPositiveSafeIntegerMs,
+} from '../lib/time-budget.js';
 
 const analysisSchema = z.object({
   isImportant: z.boolean(),
@@ -28,31 +36,72 @@ const analysisSchema = z.object({
   context: z.string().max(500).optional(),
 });
 
+function validateTimeConfig(config: AutoMemoryConfig, brainTimeoutMs: number): void {
+  assertPositiveSafeIntegerMs(config.analysisTimeoutMs, 'analysisTimeoutMs');
+  leaseMinutesToMs(config.claimLeaseMinutes, 'claimLeaseMinutes');
+  leaseMinutesToMs(config.deduplicationWindowMinutes, 'deduplicationWindowMinutes');
+  deriveEffectiveLeaseMs(config.claimLeaseMinutes, config.analysisTimeoutMs, brainTimeoutMs);
+}
+
+const UNKNOWN_ALERT_COUNT_THRESHOLD = 10;
+const UNKNOWN_ALERT_AGE_MS = 60 * 60_000;
+
 const DEFAULT_CONFIG: AutoMemoryConfig = {
   enabled: true,
   minConfidence: 0.7,
   excludeTypes: [],
   maxEntriesPerSession: 50,
   deduplicationWindowMinutes: 30,
+  claimLeaseMinutes: 2,
+  analysisTimeoutMs: DEFAULT_ANALYSIS_TIMEOUT_MS,
   analysisModel: process.env.AUTO_MEMORY_MODEL || 'claude-3-5-haiku-20241022',
 };
 
 export class AutoMemoryMiddleware {
   private config: AutoMemoryConfig;
+  private readonly brainTimeoutMs: number;
   private anthropic: Anthropic | null = null;
   private readonly sessionEntries = new Map<string, number>();
+  // Reserve session capacity before the first await so concurrent interactions
+  // cannot all pass the same stale persisted-count check.
+  private readonly sessionReservations = new Map<string, number>();
   private readonly dedup: DedupStore;
   private purgeTimer: ReturnType<typeof setInterval> | null = null;
+  private lastUnknownAlertKey: string | null = null;
 
   constructor(config: Partial<AutoMemoryConfig> = {}, dedup?: DedupStore) {
-    this.config = { ...DEFAULT_CONFIG, ...config };
+    const candidate = { ...DEFAULT_CONFIG, ...config };
+    this.brainTimeoutMs = parsePositiveSafeIntegerEnv('BRAIN_TIMEOUT_MS', DEFAULT_BRAIN_TIMEOUT_MS);
+    validateTimeConfig(candidate, this.brainTimeoutMs);
+    this.config = candidate;
     this.dedup = dedup ?? createDedupStore();
 
     this.purgeTimer = setInterval(() => {
       try {
         this.dedup.purgeExpired();
+        const unknown = this.dedup.unknownStats();
+        if (unknown.count === 0) {
+          this.lastUnknownAlertKey = null;
+          return;
+        }
+
+        const oldestAgeMs =
+          unknown.oldestAt === null ? null : Math.max(0, Date.now() - unknown.oldestAt);
+        const alertDue =
+          unknown.count >= UNKNOWN_ALERT_COUNT_THRESHOLD ||
+          oldestAgeMs === null ||
+          oldestAgeMs >= UNKNOWN_ALERT_AGE_MS;
+        if (!alertDue) return;
+
+        const signature = `${unknown.count}:${unknown.oldestAt}`;
+        if (signature === this.lastUnknownAlertKey) return;
+        const oldestAge = oldestAgeMs === null ? 'unknown' : `${Math.floor(oldestAgeMs / 60_000)}m`;
+        console.error(
+          `[AutoMemory] ALERT: ${unknown.count} UNKNOWN write(s) remain quarantined; oldest age ${oldestAge}. Check dedup-admin list and verify backend outcome before resolving.`
+        );
+        this.lastUnknownAlertKey = signature;
       } catch {
-        /* non-fatal */
+        /* non-fatal: monitoring must never change write-safety behavior */
       }
     }, 5 * 60_000);
     if (typeof this.purgeTimer === 'object' && 'unref' in this.purgeTimer) {
@@ -77,69 +126,179 @@ export class AutoMemoryMiddleware {
     request: string,
     response: string,
     source: MemorySource
-  ): Promise<{ saved: boolean; entry?: AnalysisResult; reason?: string }> {
+  ): Promise<{ saved: boolean; entry?: AnalysisResult; reason?: string; retryable?: boolean }> {
     if (!this.config.enabled) {
       return { saved: false, reason: 'disabled' };
     }
 
     const sessionKey = source.session_id || 'default';
     const count = this.sessionEntries.get(sessionKey) || 0;
-    if (count >= this.config.maxEntriesPerSession) {
+    const reserved = this.sessionReservations.get(sessionKey) || 0;
+    if (count + reserved >= this.config.maxEntriesPerSession) {
       return { saved: false, reason: 'session_rate_limit' };
     }
 
+    // This reservation is synchronous and therefore atomic within this
+    // middleware instance, including across async analysis/save boundaries.
+    this.sessionReservations.set(sessionKey, reserved + 1);
     const hash = contentHash(request + '\n---\n' + response);
-    if (this.dedup.has(hash)) {
-      return { saved: false, reason: 'duplicate' };
-    }
+    let reservationToken: string | null = null;
+    let persisted = false;
+    // Once dispatch may begin, the claim is durably quarantined as UNKNOWN and
+    // is never released or expired automatically.
+    let keepClaim = false;
 
-    let analysis: AnalysisResult;
     try {
-      analysis = await this.analyzeImportance(request, response);
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-      throw new AppError(
-        'ANALYSIS_FAILED',
-        error instanceof Error ? error.message : 'Analysis failed'
-      );
+      reservationToken = this.dedup.claim(hash, this.effectiveLeaseMinutes());
+      if (reservationToken === null) {
+        const state = this.dedup.status(hash);
+        if (state === 'committed') return { saved: false, reason: 'duplicate' };
+        if (state === 'unknown') {
+          return { saved: false, reason: 'outcome_unknown', retryable: false };
+        }
+        return { saved: false, reason: 'duplicate_in_flight', retryable: true };
+      }
+
+      let analysis: AnalysisResult;
+      try {
+        analysis = await this.analyzeImportance(request, response);
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw new AppError(
+          'ANALYSIS_FAILED',
+          error instanceof Error ? error.message : 'Analysis failed'
+        );
+      }
+
+      if (!analysis.isImportant || analysis.confidence < this.config.minConfidence) {
+        return { saved: false, reason: 'below_threshold', entry: analysis };
+      }
+
+      if (this.config.excludeTypes.includes(analysis.type)) {
+        return { saved: false, reason: 'excluded_type', entry: analysis };
+      }
+
+      const brain = getBrainClient();
+      // Establish durable quarantine before invoking the external side effect.
+      // If ownership was lost or the transition cannot be confirmed, fail closed:
+      // no Brain request is dispatched.
+      if (!this.dedup.markUnknown(hash, reservationToken)) {
+        return { saved: false, reason: 'claim_lost', retryable: false };
+      }
+      keepClaim = true;
+      try {
+        await brain.save({
+          type: analysis.type,
+          content: analysis.summary,
+          tags: analysis.tags,
+          source: { ...source, tool: source.tool === 'manual' ? 'manual' : 'auto-memory' },
+          metadata: {
+            confidence: analysis.confidence,
+            originalRequest: request.substring(0, 500),
+            context: analysis.context,
+            contentHash: hash,
+          },
+        });
+      } catch (error) {
+        // Re-open the retry path only when the HTTP client can prove no connection
+        // was established. Timeouts, resets, HTTP errors and malformed 2xx bodies
+        // remain quarantined because the backend may already have committed.
+        const details = error instanceof AppError ? error.details : undefined;
+        if (details?.requestDisposition === 'not_dispatched') {
+          try {
+            const reverted = this.dedup.revertUnknown(hash, reservationToken);
+            if (reverted) {
+              keepClaim = false;
+            } else {
+              this.logDedupError(
+                'revert-unknown',
+                new Error('Pre-dispatch failure could not revert the matching UNKNOWN owner row')
+              );
+            }
+          } catch (revertError) {
+            // Preserve the original network failure and retain UNKNOWN on local-store failure.
+            this.logDedupError('revert-unknown', revertError);
+          }
+        }
+        if (keepClaim) {
+          // Operators reconcile quarantined writes by hash prefix (never the full hash or token).
+          console.error(
+            `[AutoMemory] write left in UNKNOWN quarantine (hash ${hash.slice(0, 12)}); ` +
+              'verify against the backend, then resolve with: npm run dedup:admin -- list'
+          );
+        }
+        throw error;
+      }
+
+      // The brain save is durable at this point: promote the claim to committed
+      // and account for the entry even if the dedup store misbehaves.
+      persisted = true;
+      const currentCount = this.sessionEntries.get(sessionKey) || 0;
+      this.sessionEntries.set(sessionKey, currentCount + 1);
+      try {
+        const committed = this.dedup.commit(
+          hash,
+          reservationToken,
+          this.config.deduplicationWindowMinutes
+        );
+        if (!committed) {
+          this.logDedupError(
+            'commit',
+            new Error('Confirmed Brain save could not commit the matching UNKNOWN owner row')
+          );
+        }
+      } catch (err) {
+        // Keep UNKNOWN if local durable finalization fails. Never use an
+        // owner-blind UPSERT to overwrite another claim or erase quarantine.
+        this.logDedupError('commit', err);
+      }
+      return { saved: true, entry: analysis };
+    } finally {
+      const currentReserved = this.sessionReservations.get(sessionKey) || 0;
+      if (currentReserved <= 1) this.sessionReservations.delete(sessionKey);
+      else this.sessionReservations.set(sessionKey, currentReserved - 1);
+
+      if (reservationToken !== null && !persisted && !keepClaim) {
+        try {
+          this.dedup.release(hash, reservationToken);
+        } catch (err) {
+          // Preserve the original analysis/save outcome; the reservation expires with its lease.
+          this.logDedupError('release', err);
+        }
+      }
     }
+  }
 
-    if (!analysis.isImportant || analysis.confidence < this.config.minConfidence) {
-      return { saved: false, reason: 'below_threshold', entry: analysis };
-    }
+  /**
+   * The lease must outlive the worst-case processing time (analysis + brain save);
+   * otherwise a claim could expire mid-flight and let a second interaction duplicate it.
+   */
+  private effectiveLeaseMinutes(): number {
+    return deriveEffectiveLeaseMs(
+      this.config.claimLeaseMinutes,
+      this.config.analysisTimeoutMs,
+      this.brainTimeoutMs
+    ) / 60_000;
+  }
 
-    if (this.config.excludeTypes.includes(analysis.type)) {
-      return { saved: false, reason: 'excluded_type', entry: analysis };
-    }
-
-    const brain = getBrainClient();
-    await brain.save({
-      type: analysis.type,
-      content: analysis.summary,
-      tags: analysis.tags,
-      source: { ...source, tool: source.tool === 'manual' ? 'manual' : 'auto-memory' },
-      metadata: {
-        confidence: analysis.confidence,
-        originalRequest: request.substring(0, 500),
-        context: analysis.context,
-        contentHash: hash,
-      },
-    });
-
-    this.sessionEntries.set(sessionKey, count + 1);
-    this.dedup.add(hash, this.config.deduplicationWindowMinutes);
-
-    return { saved: true, entry: analysis };
+  private logDedupError(op: string, err: unknown): void {
+    console.error(
+      `[AutoMemory] dedup ${op} failed (non-fatal):`,
+      err instanceof Error ? err.message : err
+    );
   }
 
   private async analyzeImportance(request: string, response: string): Promise<AnalysisResult> {
     const prompt = `Analysiere diese AI-Interaktion und bestimme ob sie fuer langfristiges Wissen gespeichert werden sollte.\n\nREQUEST:\n${request.substring(0, 2000)}\n\nRESPONSE:\n${response.substring(0, 3000)}\n\nAntworte NUR mit validem JSON in diesem Format:\n{\n  "isImportant": boolean,\n  "type": "decision" | "fix" | "learning" | "pattern" | "preference" | "config" | "error" | "context" | "conversation",\n  "summary": "Kurze Zusammenfassung (max 200 Zeichen)",\n  "tags": ["tag1", "tag2", "tag3"],\n  "confidence": 0.0-1.0,\n  "context": "Optional: Warum ist das wichtig?"\n}\n\nRegeln:\n- isImportant=true NUR wenn: Entscheidung, Bug-Fix, Learning, Pattern, Preference, Config\n- isImportant=false fuer Smalltalk und einfache Fragen\n- confidence: 0.9+ sehr wichtig, 0.7-0.9 wichtig, <0.7 nicht speichern\n- tags: max 5, lowercase`;
 
-    const message = await this.getAnthropic().messages.create({
-      model: this.config.analysisModel,
-      max_tokens: 500,
-      messages: [{ role: 'user', content: prompt }],
-    });
+    const message = await this.getAnthropic().messages.create(
+      {
+        model: this.config.analysisModel,
+        max_tokens: 500,
+        messages: [{ role: 'user', content: prompt }],
+      },
+      { timeout: this.config.analysisTimeoutMs, maxRetries: 0 }
+    );
 
     const block = message.content[0];
     if (!block || block.type !== 'text') {
@@ -194,24 +353,38 @@ export class AutoMemoryMiddleware {
   }
 
   updateConfig(config: Partial<AutoMemoryConfig>): void {
+    const candidate = { ...this.config, ...config };
     if (config.minConfidence !== undefined) {
-      config.minConfidence = Math.min(1, Math.max(0, Number(config.minConfidence)));
+      candidate.minConfidence = Math.min(1, Math.max(0, Number(config.minConfidence)));
     }
     if (config.maxEntriesPerSession !== undefined) {
-      config.maxEntriesPerSession = Math.max(1, Math.floor(Number(config.maxEntriesPerSession)));
+      candidate.maxEntriesPerSession = Math.max(1, Math.floor(Number(config.maxEntriesPerSession)));
     }
-    this.config = { ...this.config, ...config };
+    // Validate the complete candidate before replacing live configuration.
+    // A rejected update leaves both the current config and caller object intact.
+    validateTimeConfig(candidate, this.brainTimeoutMs);
+    this.config = candidate;
   }
 
   getStatus(): {
     config: AutoMemoryConfig;
     sessionCounts: Record<string, number>;
     dedupSize: number;
+    dedupBackend: 'sqlite' | 'memory';
+    unknownClaims: { count: number; oldestAt: number | null };
+    effectiveLeaseMs: number;
   } {
     return {
       config: { ...this.config },
       sessionCounts: Object.fromEntries(this.sessionEntries),
       dedupSize: this.dedup.size(),
+      dedupBackend: this.dedup.backend,
+      unknownClaims: this.dedup.unknownStats(),
+      effectiveLeaseMs: deriveEffectiveLeaseMs(
+        this.config.claimLeaseMinutes,
+        this.config.analysisTimeoutMs,
+        this.brainTimeoutMs
+      ),
     };
   }
 
