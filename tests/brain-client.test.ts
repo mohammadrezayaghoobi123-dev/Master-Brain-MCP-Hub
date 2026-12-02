@@ -51,6 +51,22 @@ describe('BrainClient — API calls', () => {
     expect(result.query).toBe('test');
   });
 
+  it.each([201, 202, 204, 206])(
+    'rejects undocumented successful GET status %i even with a JSON body',
+    async (status) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status,
+        json: async () => ({ totalEntries: 0, entriesByType: {}, entriesBySource: {}, storageSize: '0 B' }),
+      });
+
+      await expect(client.stats()).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status },
+      });
+    }
+  );
+
   it.each([200, 201])('accepts documented successful save status %i', async (status) => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
