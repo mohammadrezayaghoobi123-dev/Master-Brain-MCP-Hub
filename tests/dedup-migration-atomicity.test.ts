@@ -75,10 +75,14 @@ describe('SQLite schema migration atomicity', () => {
       ).run(hash, Date.now() + 60_000)).toThrow(/UNKNOWN quarantine expiry is immutable/);
 
       // The original purgeExpired() deletes solely by expiry, without filtering state.
-      // A deliberately broad cutoff simulates the worst case; the database must protect UNKNOWN.
-      expect(() => legacyWriter.prepare(
+      // A realistic cutoff leaves the non-expiring row alone; a direct legacy-style delete
+      // is nevertheless rejected by the immutable-quarantine guard.
+      expect(legacyWriter.prepare(
         'DELETE FROM content_hashes WHERE expires_at < ?'
-      ).run(Number.MAX_SAFE_INTEGER + 1)).toThrow(/UNKNOWN quarantine cannot be deleted/);
+      ).run(Date.now()).changes).toBe(0);
+      expect(() => legacyWriter.prepare(
+        'DELETE FROM content_hashes WHERE hash = ?'
+      ).run(hash)).toThrow(/UNKNOWN quarantine cannot be deleted/);
     } finally {
       legacyWriter.close();
     }

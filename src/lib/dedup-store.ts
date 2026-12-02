@@ -315,6 +315,27 @@ class SqliteDedupStore implements DedupStore {
           note TEXT
         );
       `);
+      // Enforce UNKNOWN's non-expiring quarantine at the database boundary too.
+      // Legacy writers only know (hash, expires_at): their expiry-only UPSERT
+      // must not weaken quarantine, and legacy unscoped purges must not erase it.
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS protect_unknown_expiry_update
+        BEFORE UPDATE OF expires_at ON content_hashes
+        WHEN OLD.state = 'unknown'
+          AND NEW.state = 'unknown'
+          AND NEW.expires_at != OLD.expires_at
+        BEGIN
+          SELECT RAISE(ABORT, 'UNKNOWN quarantine expiry is immutable');
+        END;
+      `);
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS protect_unknown_delete
+        BEFORE DELETE ON content_hashes
+        WHEN OLD.state = 'unknown'
+        BEGIN
+          SELECT RAISE(ABORT, 'UNKNOWN quarantine cannot be deleted');
+        END;
+      `);
       this.db.exec('COMMIT');
     } catch (error) {
       // If any DDL step fails, restore the pre-migration schema before closing.
@@ -383,10 +404,36 @@ class SqliteDedupStore implements DedupStore {
   }
 
   revertUnknown(hash: string, token: string): boolean {
-    const result = this.db
-      .prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'unknown' AND owner = ?")
-      .run(hash, token);
-    return result.changes === 1;
+    // Preserve the database-level UNKNOWN delete guard for legacy clients.
+    // The owner-aware recovery path first transitions inside one write transaction;
+    // only the transaction-local marker is deletable, and rollback restores UNKNOWN.
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const changed = this.db
+        .prepare(
+          "UPDATE content_hashes SET state = 'owner_reverted' WHERE hash = ? AND state = 'unknown' AND owner = ?"
+        )
+        .run(hash, token);
+      if (changed.changes !== 1) {
+        this.db.exec('COMMIT');
+        return false;
+      }
+      const removed = this.db
+        .prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'owner_reverted' AND owner = ?")
+        .run(hash, token);
+      if (removed.changes !== 1) {
+        throw new Error('[DedupStore] owner recovery could not remove its transitioned UNKNOWN row');
+      }
+      this.db.exec('COMMIT');
+      return true;
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // Preserve the original failure.
+      }
+      throw error;
+    }
   }
 
   commit(hash: string, token: string, ttlMinutes: number): boolean {
@@ -469,7 +516,9 @@ class SqliteDedupStore implements DedupStore {
         const { hash } = rows[0];
         const changed =
           ttlExpiry === null
-            ? this.db.prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'unknown'").run(hash)
+            ? this.db
+                .prepare("UPDATE content_hashes SET state = 'operator_resolved' WHERE hash = ? AND state = 'unknown'")
+                .run(hash)
             : this.db
                 .prepare(
                   `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL
@@ -479,6 +528,14 @@ class SqliteDedupStore implements DedupStore {
         if (changed.changes !== 1) {
           result = { ok: false, reason: 'not_found' };
         } else {
+          if (ttlExpiry === null) {
+            const removed = this.db
+              .prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'operator_resolved'")
+              .run(hash);
+            if (removed.changes !== 1) {
+              throw new Error('[DedupStore] operator resolution could not remove its transitioned UNKNOWN row');
+            }
+          }
           this.db
             .prepare(
               'INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)'
