@@ -216,6 +216,15 @@ describe('BrainClient — API calls', () => {
       source: { tool: 'claude-code' },
     },
     {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      timestamp: '2026-02-31T12:00:00.000Z',
+      source: { tool: 'claude-code' },
+    },
+
+    {
       id: 'not-a-uuid',
       type: 'decision',
       content: 'Test content',
