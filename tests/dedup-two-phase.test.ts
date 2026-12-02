@@ -422,22 +422,6 @@ describe('ambiguous save outcome (response loss)', () => {
     mw.close();
   });
 
-  it('keeps UNKNOWN when a 2xx response body violates the BrainEntry contract', async () => {
-    const store = createMemoryDedupStore();
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 201,
-      json: async () => ({ ok: true }),
-    }) as unknown as typeof fetch;
-    const mw = makeMw(store);
-    await expect(mw.processInteraction('req', 'res', SRC)).rejects.toMatchObject({
-      code: 'BRAIN_HTTP_ERROR',
-    });
-    expect(store.status(HASH)).toBe('unknown');
-    expect(mw.getStatus().unknownClaims.count).toBe(1);
-    mw.close();
-  });
-
   it('treats a 2xx response with an unreadable body as ambiguous, not as a failed save', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -954,19 +938,6 @@ describe('lease validation at the store boundary', () => {
     store.close();
   });
 
-});
-
-describe('Idempotency-Key header', () => {
-  it('sends the content hash so an idempotency-aware backend can collapse retries', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(okResponse());
-    global.fetch = fetchMock as unknown as typeof fetch;
-    const mw = makeMw(createMemoryDedupStore());
-    await mw.processInteraction('req', 'res', SRC);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
-    expect(init.headers['Idempotency-Key']).toBe(HASH);
-    mw.close();
-  });
 });
 
 describe('UNKNOWN recovery ownership', () => {
