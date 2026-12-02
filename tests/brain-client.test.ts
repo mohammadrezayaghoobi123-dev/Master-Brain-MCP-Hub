@@ -79,6 +79,31 @@ describe('BrainClient — API calls', () => {
     expect(result.id).toBe('123e4567-e89b-42d3-a456-426614174000');
   });
 
+  it('accepts the documented JSON acknowledgement for DELETE', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ ok: true }),
+    });
+
+    await expect(client.delete('entry-id')).resolves.toBeUndefined();
+  });
+
+  it.each(['{malformed', JSON.stringify({ ok: false })])(
+    'rejects a non-contractual DELETE response body: %s',
+    async (body) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => body,
+      });
+
+      await expect(client.delete('entry-id')).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+      });
+    }
+  );
+
   it('accepts a contractually valid empty 200 response for DELETE', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
