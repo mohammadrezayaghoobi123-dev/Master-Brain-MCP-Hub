@@ -35,6 +35,7 @@ describe('BrainClient — API calls', () => {
   it('calls search with auth header', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
+      status: 200,
       json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
     });
 
@@ -382,6 +383,7 @@ describe('BrainClient timeout validation', () => {
     }) as typeof setTimeout);
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
+      status: 200,
       json: async () => ({ totalEntries: 0 }),
     }) as unknown as typeof fetch;
 
