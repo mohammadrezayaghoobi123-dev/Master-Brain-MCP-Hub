@@ -143,7 +143,9 @@ export class BrainClient {
       const acceptedStatus =
         method === 'POST'
           ? response.status === 200 || response.status === 201
-          : response.ok;
+          : method === 'DELETE'
+            ? response.status === 200
+            : response.ok;
 
       if (!acceptedStatus) {
         let body: Record<string, unknown> = {};
