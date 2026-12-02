@@ -198,6 +198,7 @@ class MemoryDedupStore implements DedupStore {
   }
 
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult {
+    assertResolveOptions(options);
     const prefix = normalizePrefix(hashPrefix);
     if (!prefix) return { ok: false, reason: 'invalid_prefix' };
     const matches = [...this.entries.entries()].filter(
@@ -528,6 +529,27 @@ class SqliteDedupStore implements DedupStore {
 
   close(): void {
     this.db.close();
+  }
+}
+
+function assertResolveOptions(options: ResolveUnknownOptions): void {
+  if (!options || typeof options !== 'object') {
+    throw new TypeError('[DedupStore] resolve options must be an object');
+  }
+  if (options.outcome !== 'not_stored' && options.outcome !== 'stored') {
+    throw new RangeError('[DedupStore] outcome must be not_stored or stored');
+  }
+  if (!Number.isSafeInteger(options.minAgeMs) || options.minAgeMs < 0) {
+    throw new RangeError('[DedupStore] minAgeMs must be a non-negative safe integer');
+  }
+  if (options.now !== undefined && !Number.isSafeInteger(options.now)) {
+    throw new RangeError('[DedupStore] now must be a safe integer timestamp');
+  }
+  if (typeof options.operator !== 'string') {
+    throw new TypeError('[DedupStore] operator must be a string');
+  }
+  if (options.note !== undefined && typeof options.note !== 'string') {
+    throw new TypeError('[DedupStore] note must be a string when supplied');
   }
 }
 
