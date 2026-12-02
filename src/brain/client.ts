@@ -51,7 +51,18 @@ export class BrainClient {
         signal: controller.signal,
       });
 
-      if (!response.ok) {
+      const method = (options.method ?? 'GET').toUpperCase();
+      // The published API contract documents 200 for reads/deletes and
+      // 200/201 for creates. Fetch's response.ok is intentionally broader
+      // (202/204/206), which must not be interpreted as a committed Brain write.
+      const acceptedStatus =
+        method === 'POST'
+          ? response.status === 200 || response.status === 201
+          : method === 'GET' || method === 'DELETE'
+            ? response.status === 200
+            : response.ok;
+
+      if (!acceptedStatus) {
         let body: Record<string, unknown> = {};
         try {
           body = (await response.json()) as Record<string, unknown>;
@@ -70,6 +81,32 @@ export class BrainClient {
           status: response.status,
           endpoint,
         });
+      }
+
+      if (method === 'DELETE') {
+        // Contract: HTTP 200 with either an empty body or { ok: true }.
+        const body = await response.text();
+        if (body.trim().length === 0) return undefined as T;
+
+        let acknowledgement: unknown;
+        try {
+          acknowledgement = JSON.parse(body);
+        } catch {
+          throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned a malformed DELETE response', {
+            endpoint,
+          });
+        }
+        if (
+          typeof acknowledgement !== 'object' ||
+          acknowledgement === null ||
+          Array.isArray(acknowledgement) ||
+          (acknowledgement as Record<string, unknown>).ok !== true
+        ) {
+          throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid DELETE response', {
+            endpoint,
+          });
+        }
+        return undefined as T;
       }
 
       return (await response.json()) as T;
