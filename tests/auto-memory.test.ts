@@ -115,7 +115,7 @@ describe('AutoMemoryMiddleware analysis tag boundary', () => {
       await expect(middleware.processInteraction(request, response, { tool: 'manual' }))
         .resolves.toMatchObject({ saved: false, reason: 'below_threshold' });
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(dedup.has((await import('../src/lib/hash.js')).contentHash(request + '\\n---\\n' + response))).toBe(false);
+      expect(dedup.has((await import('../src/lib/hash.js')).contentHash(request + '\n---\n' + response))).toBe(false);
     } finally {
       global.fetch = originalFetch;
       middleware.close();
