@@ -79,6 +79,21 @@ describe('BrainClient — API calls', () => {
     expect(result.id).toBe('123e4567-e89b-42d3-a456-426614174000');
   });
 
+  it('accepts a contractually valid empty 200 response for DELETE', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => '',
+      json: async () => { throw new SyntaxError('Unexpected end of JSON input'); },
+    });
+
+    await expect(client.delete('entry-id')).resolves.toBeUndefined();
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://localhost:3001/api/brain/entries/entry-id',
+      expect.objectContaining({ method: 'DELETE' })
+    );
+  });
+
   it.each([
     {
       name: 'minimum documented lengths',
