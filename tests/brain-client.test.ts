@@ -262,21 +262,18 @@ describe('BrainClient — API calls', () => {
       })
     );
 
-    await expect(client.save({
+    const error = await client.save({
       type: 'decision',
       content: 'Test content',
       tags: ['test'],
       source: { tool: 'claude-code' },
-    })).rejects.toMatchObject({
+    }).catch((value: unknown) => value);
+
+    expect(error).toMatchObject({
       code: 'BRAIN_UNREACHABLE',
       details: { networkCode: 'ETIMEDOUT' },
     });
-    await expect(client.save({
-      type: 'decision',
-      content: 'Test content',
-      tags: ['test'],
-      source: { tool: 'claude-code' },
-    })).rejects.toBeDefined();
+    expect((error as AppError).details).not.toHaveProperty('requestDisposition');
   });
 
   it('throws AppError BRAIN_HTTP_ERROR on 500', async () => {
