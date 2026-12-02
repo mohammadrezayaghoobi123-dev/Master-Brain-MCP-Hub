@@ -163,6 +163,10 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       await waitForBackend(backendProcess);
 
       expect(await unauthenticatedClient.health()).toMatchObject({ ok: true });
+      // Health is public, but protected Brain operations must reject a missing token.
+      await expect(unauthenticatedClient.recent()).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+      });
 
       const allowedOrigin = await originalFetch(`${baseUrl}/api/brain/health`, {
         headers: { Origin: 'https://app.example' },
