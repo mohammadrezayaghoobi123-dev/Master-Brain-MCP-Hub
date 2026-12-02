@@ -97,6 +97,32 @@ for (const backend of backends) {
       expect(store.claim(hex(11), 5)).toBeNull();
     });
 
+    it('rejects invalid runtime resolution options without changing UNKNOWN or writing audit', () => {
+      quarantine(store, hex(22));
+
+      expect(() => store.resolveUnknown(hex(22), {
+        outcome: 'erase',
+        operator: 'operator',
+        minAgeMs: 0,
+      } as never)).toThrow(/outcome must be not_stored or stored/);
+
+      expect(() => store.resolveUnknown(hex(22), {
+        outcome: 'not_stored',
+        operator: 'operator',
+        minAgeMs: -1,
+      })).toThrow(/minAgeMs must be a non-negative safe integer/);
+
+      expect(() => store.resolveUnknown(hex(22), {
+        outcome: 'not_stored',
+        operator: 'operator',
+        minAgeMs: 0,
+        now: Number.NaN,
+      })).toThrow(/now must be a safe integer timestamp/);
+
+      expect(store.status(hex(22))).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    });
+
     it('never touches pending or committed rows', () => {
       const pendingToken = store.claim(hex(20), 5) as string;
       const committedToken = quarantine(store, hex(21));
