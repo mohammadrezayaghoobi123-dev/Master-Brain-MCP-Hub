@@ -1,5 +1,6 @@
 // Brain Client — HTTP boundary to Master Brain backend.
 // Endpoint paths MUST match CONTRACTS/api_contract.md.
+import { createHash } from 'node:crypto';
 import type {
   BrainEntry,
   BrainStats,
@@ -11,6 +12,26 @@ import { AppError } from '../lib/errors.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Match the Backend's canonical JSON algorithm so retries reuse one receiver-side receipt. */
+function canonicalJson(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function brainEntryIdempotencyKey(serializedBody: string): string {
+  const parsed = JSON.parse(serializedBody) as unknown;
+  return createHash('sha256')
+    .update('brain-entry-request-v1\n')
+    .update(canonicalJson(parsed))
+    .digest('hex');
 }
 
 // Traverse only the bounded Fetch/Undici error graph. AggregateError.errors is
@@ -211,9 +232,15 @@ export class BrainClient {
   }
 
   async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
+    const body = JSON.stringify(entry);
+    if (body === undefined) {
+      throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
+    }
+    const idempotencyKey = brainEntryIdempotencyKey(body);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
-      body: JSON.stringify(entry),
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body,
     });
     if (!isBrainEntry(result)) {
       throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid BrainEntry response', {
