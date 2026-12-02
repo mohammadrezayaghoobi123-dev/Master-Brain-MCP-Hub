@@ -104,6 +104,23 @@ describe('BrainClient — API calls', () => {
     }
   );
 
+  it.each([201, 202, 204])(
+    'does not confirm DELETE from undocumented successful status %i',
+    async (status) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status,
+        text: async () => '',
+        json: async () => { throw new SyntaxError('No JSON body'); },
+      });
+
+      await expect(client.delete('entry-id')).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status },
+      });
+    }
+  );
+
   it('accepts a contractually valid empty 200 response for DELETE', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
