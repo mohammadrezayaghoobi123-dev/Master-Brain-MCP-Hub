@@ -278,6 +278,86 @@ describe('operator resolution — SQLite durability', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('persists the per-write in-flight deadline across a SQLite restart', () => {
+    const path = join(dir, 'dedup.sqlite');
+    const now = 1_700_000_000_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    let first: DedupStore | undefined;
+    let reopened: DedupStore | undefined;
+    try {
+      first = createDedupStore(path, { requireSqlite: true });
+      const hash = hex(94);
+      const token = first.claim(hash, 5);
+      expect(token).not.toBeNull();
+      expect((first as any).markUnknown(hash, token, 90_000)).toBe(true);
+      first.close();
+      first = undefined;
+
+      reopened = createDedupStore(path, { requireSqlite: true });
+      expect(reopened.resolveUnknown(hash, {
+        outcome: 'not_stored',
+        operator: 'ops',
+        minAgeMs: 0,
+        now: now + 89_999,
+      })).toEqual({ ok: false, reason: 'in_flight' });
+      expect(reopened.status(hash)).toBe('unknown');
+      expect(reopened.resolveUnknown(hash, {
+        outcome: 'not_stored',
+        operator: 'ops',
+        minAgeMs: 0,
+        now: now + 90_000,
+      })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12) });
+    } finally {
+      first?.close();
+      reopened?.close();
+      clock.mockRestore();
+    }
+  });
+
+  it('additively opens a pre-deadline SQLite schema and keeps legacy UNKNOWN rows resolvable only after the supplied minimum age', () => {
+    const path = join(dir, 'legacy-dedup.sqlite');
+    const Database = require('better-sqlite3') as new (filename: string) => {
+      exec(sql: string): void;
+      close(): void;
+    };
+    const legacy = new Database(path);
+    const hash = hex(95);
+    const unknownSince = 1_700_000_000_000;
+    try {
+      legacy.exec(`
+        CREATE TABLE content_hashes (
+          hash TEXT PRIMARY KEY,
+          expires_at INTEGER NOT NULL,
+          state TEXT NOT NULL DEFAULT 'committed',
+          owner TEXT,
+          unknown_since INTEGER
+        );
+        INSERT INTO content_hashes(hash, expires_at, state, owner, unknown_since)
+        VALUES ('${hash}', ${Number.MAX_SAFE_INTEGER}, 'unknown', 'legacy-owner', ${unknownSince});
+      `);
+    } finally {
+      legacy.close();
+    }
+
+    const migrated = createDedupStore(path, { requireSqlite: true });
+    try {
+      expect(migrated.resolveUnknown(hash, {
+        outcome: 'not_stored',
+        operator: 'ops',
+        minAgeMs: 1_000,
+        now: unknownSince + 999,
+      })).toEqual({ ok: false, reason: 'too_recent' });
+      expect(migrated.resolveUnknown(hash, {
+        outcome: 'not_stored',
+        operator: 'ops',
+        minAgeMs: 1_000,
+        now: unknownSince + 1_000,
+      })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12) });
+    } finally {
+      migrated.close();
+    }
+  });
+
   it('survives a restart: unresolved UNKNOWN stays quarantined, resolutions and audit persist', () => {
     const path = join(dir, 'dedup.sqlite');
     let store = createDedupStore(path, { requireSqlite: true });
@@ -541,6 +621,27 @@ describe('dedup-admin CLI', () => {
     expect(store.status(hash)).toBe('unknown');
     expect(store.listResolutions()).toHaveLength(0);
     expect(out.join('\\n')).toContain('Dry run only');
+  });
+
+  it('uses the configured Brain timeout as a conservative floor for legacy UNKNOWN rows', () => {
+    const savedTimeout = process.env.BRAIN_TIMEOUT_MS;
+    process.env.BRAIN_TIMEOUT_MS = String(30 * MIN);
+    try {
+      const hash = hex(106);
+      quarantine(store, hash);
+      const unknownSince = store.listUnknown().find((row) => row.hashPrefix === hash.slice(0, 12))?.unknownSince as number;
+      const args = ['resolve', hash.slice(0, 12), '--outcome', 'not_stored', '--yes'];
+
+      expect(runCli(args, { store, io, operator: 'ops', now: unknownSince + 20 * MIN })).toBe(EXIT_REFUSED);
+      expect(err.join('\n')).toContain('61-minute safety age');
+      expect(store.status(hash)).toBe('unknown');
+
+      expect(runCli(args, { store, io, operator: 'ops', now: unknownSince + 60 * MIN + 1_000 })).toBe(EXIT_OK);
+      expect(store.status(hash)).toBeNull();
+    } finally {
+      if (savedTimeout === undefined) delete process.env.BRAIN_TIMEOUT_MS;
+      else process.env.BRAIN_TIMEOUT_MS = savedTimeout;
+    }
   });
 
   it('resolve --yes applies, records the operator and the note, and audit prints it', () => {
