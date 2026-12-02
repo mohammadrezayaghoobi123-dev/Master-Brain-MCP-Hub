@@ -60,6 +60,45 @@ for (const backend of backends) {
       expect(listed.map((row) => row.hashPrefix).sort()).toEqual([hex(1).slice(0, 12), hex(2).slice(0, 12)]);
     });
 
+    it('does not resolve UNKNOWN until the original request in-flight budget has elapsed', () => {
+      const now = 1_700_000_000_000;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        const hash = hex(101);
+        const token = store.claim(hash, 5);
+        expect(token).not.toBeNull();
+        expect((store as any).markUnknown(hash, token, 120_000)).toBe(true);
+
+        expect(store.resolveUnknown(hash, {
+          outcome: 'not_stored',
+          operator: 'ops',
+          minAgeMs: 0,
+          now: now + 119_999,
+        })).toEqual({ ok: false, reason: 'in_flight' });
+        expect(store.status(hash)).toBe('unknown');
+
+        expect(store.resolveUnknown(hash, {
+          outcome: 'not_stored',
+          operator: 'ops',
+          minAgeMs: 0,
+          now: now + 120_000,
+        })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored' });
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('rejects invalid in-flight budgets without changing the pending claim', () => {
+      const hash = hex(102);
+      const token = store.claim(hash, 5);
+      expect(token).not.toBeNull();
+
+      expect(() => (store as any).markUnknown(hash, token, 0)).toThrow(/inFlightBudgetMs must be a positive finite number/);
+      expect(store.status(hash)).toBe('pending');
+      expect((store as any).markUnknown(hash, token, 1_000)).toBe(true);
+      expect(store.status(hash)).toBe('unknown');
+    });
+
     it('not_stored removes the quarantine, makes the content claimable again and writes an audit record', () => {
       const token = quarantine(store, hex(10));
       const result = store.resolveUnknown(hex(10).slice(0, 16), {
