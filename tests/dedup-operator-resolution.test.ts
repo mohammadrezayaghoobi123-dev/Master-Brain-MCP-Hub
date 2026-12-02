@@ -547,16 +547,19 @@ describe('quarantine log line', () => {
   let server: Server;
   let received = 0;
   let status = 500;
+  let responseBody = '{}';
   const savedUrl = process.env.BRAIN_API_URL;
 
   beforeEach(async () => {
     received = 0;
+    status = 500;
+    responseBody = '{}';
     server = createServer((req, res) => {
       req.resume();
       req.on('end', () => {
         received += 1;
         res.writeHead(status, { 'content-type': 'application/json' });
-        res.end('{}');
+        res.end(responseBody);
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -605,8 +608,18 @@ describe('quarantine log line', () => {
         dedup.resolveUnknown(entry.hashPrefix, { outcome: 'not_stored', operator: 'ops', minAgeMs: 0 })
       ).toMatchObject({ ok: true });
       status = 201;
-      await expect(middleware.processInteraction('log-req', 'log-res', { tool: 'api' })).rejects.toBeDefined();
-      expect(received).toBe(2); // the retry was dispatched again only after explicit resolution
+      responseBody = JSON.stringify({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: 's',
+        tags: ['safe'],
+        timestamp: new Date().toISOString(),
+        source: { tool: 'auto-memory' },
+      });
+      await expect(
+        middleware.processInteraction('log-req', 'log-res', { tool: 'api' })
+      ).resolves.toMatchObject({ saved: true });
+      expect(received).toBe(2); // retry dispatched only after explicit operator resolution
     } finally {
       middleware.close();
       status = 500;
