@@ -15,6 +15,7 @@ import {
   type DedupStore,
   type UnknownOutcome,
 } from '../lib/dedup-store.js';
+import { DEFAULT_BRAIN_TIMEOUT_MS, parsePositiveSafeIntegerEnv } from '../lib/time-budget.js';
 
 export interface CliIo {
   out: (line: string) => void;
@@ -35,6 +36,15 @@ export const EXIT_REFUSED = 2;
 export const EXIT_CONFIRM = 3;
 
 const DEFAULT_MIN_AGE_MINUTES = 10;
+
+/**
+ * For pre-migration UNKNOWN rows without a persisted per-write deadline, require
+ * at least the fixed operator delay or twice the configured Brain timeout (+1s).
+ */
+export function minResolveAgeMs(): number {
+  const brainTimeoutMs = parsePositiveSafeIntegerEnv('BRAIN_TIMEOUT_MS', DEFAULT_BRAIN_TIMEOUT_MS);
+  return Math.max(DEFAULT_MIN_AGE_MINUTES * 60_000, brainTimeoutMs * 2 + 1000);
+}
 
 const USAGE = [
   'Usage:',
@@ -167,7 +177,7 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
       return EXIT_USAGE;
     }
     if (flags.has('min-age-minutes')) {
-      io.err('--min-age-minutes is fixed at 10 minutes and cannot be lowered; elapsed time is not proof that a request completed');
+      io.err('--min-age-minutes is controlled by the request-timeout safety floor and cannot be lowered; elapsed time is not proof that a request completed');
       return EXIT_USAGE;
     }
     const note = typeof flags.get('note') === 'string' ? (flags.get('note') as string) : undefined;
@@ -184,10 +194,11 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
     }
 
     const operator = options.operator ?? userInfo().username;
+    const minAgeMs = minResolveAgeMs();
     const result = store.resolveUnknown(prefix, {
       outcome: outcome as UnknownOutcome,
       operator,
-      minAgeMs: DEFAULT_MIN_AGE_MINUTES * 60_000,
+      minAgeMs,
       ttlMinutes,
       note,
       now,
@@ -197,7 +208,8 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
         invalid_prefix: 'The hash prefix must be 8-64 hexadecimal characters.',
         not_found: 'No UNKNOWN entry matches that prefix (it may already be resolved).',
         ambiguous: 'More than one UNKNOWN entry matches; use a longer prefix.',
-        too_recent: `The entry was quarantined less than ${DEFAULT_MIN_AGE_MINUTES} minutes ago; a request may still be in flight.`,
+        too_recent: `The entry has not passed the minimum ${Math.ceil(minAgeMs / 60_000)}-minute safety age.`,
+        in_flight: "The original Brain request's persisted timeout budget has not elapsed; it may still complete.",
         missing_timestamp: 'The UNKNOWN entry has no quarantine timestamp; refusing to resolve corrupted or legacy state.',
       };
       io.err(`Refused: ${why[result.reason]}`);
