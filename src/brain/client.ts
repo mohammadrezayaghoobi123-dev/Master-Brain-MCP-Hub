@@ -40,9 +40,14 @@ export class BrainClient {
     const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
+      // Never follow redirects for writes: the first hop may already have
+      // received the request body, so retrying the redirected request can
+      // duplicate a non-idempotent operation at a second origin.
+      const isReadOnly = (options.method ?? 'GET').toUpperCase() === 'GET';
       const response = await fetch(url, {
         ...options,
         headers,
+        redirect: isReadOnly ? 'follow' : 'error',
         signal: controller.signal,
       });
 
