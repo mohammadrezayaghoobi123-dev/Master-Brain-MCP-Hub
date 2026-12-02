@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import type { DedupStore } from '../src/lib/dedup-store.js';
 
@@ -68,5 +68,57 @@ describe('content hash integration (dedup)', () => {
     expect(r.saved).toBe(false);
     expect(r.reason).toBe('duplicate');
     mw.close();
+  });
+});
+
+
+describe('AutoMemoryMiddleware analysis tag boundary', () => {
+  function installAnalyzer(middleware: AutoMemoryMiddleware, tags: string[]) {
+    const create = vi.fn().mockResolvedValue({
+      id: 'msg_test',
+      type: 'message',
+      role: 'assistant',
+      model: 'test-model',
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          isImportant: true,
+          type: 'decision',
+          summary: 'A durable decision',
+          tags,
+          confidence: 1,
+        }),
+      }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
+    vi.spyOn(middleware as any, 'getAnthropic').mockReturnValue({ messages: { create } });
+    return create;
+  }
+
+  it.each([
+    ['empty tag list', []],
+    ['whitespace-only tag', ['   ']],
+    ['tab/newline-only tag', ['\\t\\n']],
+  ])('does not dispatch a Brain write for %s', async (_label, tags) => {
+    const dedup = memoryDedup();
+    const middleware = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    installAnalyzer(middleware, tags);
+    const originalFetch = global.fetch;
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const request = 'invalid-analysis-tags';
+    const response = 'response';
+
+    try {
+      await expect(middleware.processInteraction(request, response, { tool: 'manual' }))
+        .resolves.toMatchObject({ saved: false, reason: 'below_threshold' });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(dedup.has((await import('../src/lib/hash.js')).contentHash(request + '\\n---\\n' + response))).toBe(false);
+    } finally {
+      global.fetch = originalFetch;
+      middleware.close();
+    }
   });
 });
