@@ -546,6 +546,12 @@ function assertResolveOptions(options: ResolveUnknownOptions): void {
   if (options.now !== undefined && !Number.isSafeInteger(options.now)) {
     throw new RangeError('[DedupStore] now must be a safe integer timestamp');
   }
+  // Validate stored TTLs before looking up or age-checking a row so Memory and
+  // SQLite reject the same malformed operator input without backend-dependent
+  // outcomes (for example, SQLite used to throw while Memory returned too_recent).
+  if (options.outcome === 'stored') {
+    expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, options.now ?? Date.now());
+  }
   if (typeof options.operator !== 'string') {
     throw new TypeError('[DedupStore] operator must be a string');
   }
