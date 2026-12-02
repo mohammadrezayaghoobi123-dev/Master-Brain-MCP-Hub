@@ -47,7 +47,7 @@ jobs:
         run: npm run typecheck
 
       - name: Unit tests
-        run: npm run test:run -- --maxWorkers=2 --minWorkers=1
+        run: npm run test:run -- --maxWorkers=2
 
       - name: Build
         run: npm run build
