@@ -36,7 +36,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      BACKEND_COMMIT: a2ac64f2b6d602059f7a3b2c9f31c7a4e6bc8104
+      BACKEND_COMMIT: 3fcb3bd4ba9bc2124bfe79fe7fbe8187f5854d76
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
