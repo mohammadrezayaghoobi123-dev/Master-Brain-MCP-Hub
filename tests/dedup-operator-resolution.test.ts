@@ -662,7 +662,7 @@ describe('dedup-admin CLI', () => {
     quarantine(store, hex(103));
     const args = ['resolve', hex(103).slice(0, 12), '--outcome', 'not_stored', '--yes'];
     expect(runCli(args, { store, io })).toBe(EXIT_REFUSED);
-    expect(err.join('\n')).toContain('less than 10 minutes');
+    expect(err.join('\n')).toContain('minimum 10-minute safety age');
     expect(store.status(hex(103))).toBe('unknown');
     expect(runCli([...args, '--min-age-minutes', '0.0001'], { store, io, now: Date.now() + MIN })).toBe(EXIT_USAGE);
     expect(err.join('\n')).toContain('cannot be lowered');
@@ -716,6 +716,8 @@ describe('quarantine log line', () => {
   });
 
   it('logs only a 12-character hash prefix when a write stays UNKNOWN, and the operator can then resolve it', async () => {
+    const savedTimeout = process.env.BRAIN_TIMEOUT_MS;
+    process.env.BRAIN_TIMEOUT_MS = '1000';
     const lines: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       lines.push(args.map(String).join(' '));
@@ -745,7 +747,12 @@ describe('quarantine log line', () => {
       });
       expect(received).toBe(1);
       expect(
-        dedup.resolveUnknown(entry.hashPrefix, { outcome: 'not_stored', operator: 'ops', minAgeMs: 0 })
+        dedup.resolveUnknown(entry.hashPrefix, {
+          outcome: 'not_stored',
+          operator: 'ops',
+          minAgeMs: 0,
+          now: (entry.unknownSince as number) + 3_000,
+        })
       ).toMatchObject({ ok: true });
       status = 201;
       responseBody = JSON.stringify({
@@ -763,6 +770,8 @@ describe('quarantine log line', () => {
     } finally {
       middleware.close();
       status = 500;
+      if (savedTimeout === undefined) delete process.env.BRAIN_TIMEOUT_MS;
+      else process.env.BRAIN_TIMEOUT_MS = savedTimeout;
     }
   });
 });
