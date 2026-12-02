@@ -46,12 +46,6 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      - name: Build native SQLite binding from source on Node 22
-        if: matrix.node-version == '22.13.0'
-        run: |
-          npm install-scripts approve better-sqlite3
-          npm rebuild better-sqlite3 --build-from-source
-
       - name: Native SQLite runtime smoke test
         run: node -e "const Database = require('better-sqlite3'); const db = new Database(':memory:'); db.exec('CREATE TABLE smoke (id INTEGER PRIMARY KEY)'); db.prepare('INSERT INTO smoke DEFAULT VALUES').run(); if (db.prepare('SELECT COUNT(*) AS count FROM smoke').get().count !== 1) process.exit(1); db.close(); console.log('better-sqlite3 native runtime OK')"
 
