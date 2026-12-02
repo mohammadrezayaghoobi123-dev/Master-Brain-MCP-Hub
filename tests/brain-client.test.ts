@@ -35,6 +35,7 @@ describe('BrainClient — API calls', () => {
   it('calls search with auth header', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
+      status: 200,
       json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
     });
 
@@ -54,6 +55,7 @@ describe('BrainClient — API calls', () => {
   it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
+      status: 201,
       json: async () => ({
         id: '123',
         type: 'decision',
@@ -77,6 +79,68 @@ describe('BrainClient — API calls', () => {
     );
     expect(result.id).toBe('123');
   });
+
+  it.each([201, 202, 204, 206])(
+    'rejects undocumented successful GET status %i',
+    async (status) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status,
+        json: async () => ({ totalEntries: 0 }),
+      });
+      await expect(client.stats()).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status },
+      });
+    }
+  );
+
+  it('accepts a documented DELETE JSON acknowledgement', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ ok: true }),
+    });
+    await expect(client.delete('entry-id')).resolves.toBeUndefined();
+  });
+
+  it('accepts a documented empty HTTP 200 DELETE response', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => '',
+    });
+    await expect(client.delete('entry-id')).resolves.toBeUndefined();
+  });
+
+  it.each([201, 202, 204])(
+    'rejects undocumented DELETE success status %i',
+    async (status) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status,
+        text: async () => '',
+      });
+      await expect(client.delete('entry-id')).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status },
+      });
+    }
+  );
+
+  it.each(['{malformed', JSON.stringify({ ok: false })])(
+    'rejects invalid DELETE acknowledgement %s',
+    async (body) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => body,
+      });
+      await expect(client.delete('entry-id')).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+      });
+    }
+  );
 
   it('throws AppError BRAIN_HTTP_ERROR on 500', async () => {
     mockFetch.mockResolvedValueOnce({
