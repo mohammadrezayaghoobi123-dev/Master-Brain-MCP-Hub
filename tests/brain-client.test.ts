@@ -234,6 +234,51 @@ describe('BrainClient — API calls', () => {
     })).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
   });
 
+  it('classifies a nested resolver EAI_AGAIN as definitely pre-dispatch', async () => {
+    mockFetch.mockRejectedValueOnce(
+      new TypeError('fetch failed', {
+        cause: { cause: { code: 'EAI_AGAIN' } },
+      })
+    );
+
+    await expect(client.save({
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      source: { tool: 'claude-code' },
+    })).rejects.toMatchObject({
+      code: 'BRAIN_UNREACHABLE',
+      details: {
+        networkCode: 'EAI_AGAIN',
+        requestDisposition: 'not_dispatched',
+      },
+    });
+  });
+
+  it('does not downgrade an explicit outer timeout code to a nested resolver code', async () => {
+    mockFetch.mockRejectedValueOnce(
+      new TypeError('fetch failed', {
+        cause: { code: 'ETIMEDOUT', cause: { code: 'EAI_AGAIN' } },
+      })
+    );
+
+    await expect(client.save({
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      source: { tool: 'claude-code' },
+    })).rejects.toMatchObject({
+      code: 'BRAIN_UNREACHABLE',
+      details: { networkCode: 'ETIMEDOUT' },
+    });
+    await expect(client.save({
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      source: { tool: 'claude-code' },
+    })).rejects.toBeDefined();
+  });
+
   it('throws AppError BRAIN_HTTP_ERROR on 500', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
