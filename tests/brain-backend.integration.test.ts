@@ -11,6 +11,12 @@ const integrationEnabled = Boolean(
   integrationUrl && integrationToken && backendDirectory && backendDatabaseUrl,
 );
 
+// Local runs may skip without an integration environment; CI must never turn missing
+// integration configuration into a green, silently skipped contract test.
+if (process.env.GITHUB_ACTIONS === 'true' && !integrationEnabled) {
+  throw new Error('Backend integration CI requires URL, token, Backend directory, and database URL');
+}
+
 function startBackend(): ChildProcess {
   const port = new URL(integrationUrl!).port || '8080';
   return spawn(process.execPath, ['src/index.js'], {
