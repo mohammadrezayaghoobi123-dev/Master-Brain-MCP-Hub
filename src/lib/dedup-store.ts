@@ -161,6 +161,7 @@ class MemoryDedupStore implements DedupStore {
       state: 'committed',
       owner: null,
       unknownSince: null,
+      resolveNotBefore: null,
     });
     return true;
   }
@@ -178,6 +179,7 @@ class MemoryDedupStore implements DedupStore {
       state: 'committed',
       owner: null,
       unknownSince: null,
+      resolveNotBefore: null,
     });
   }
 
