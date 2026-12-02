@@ -8,6 +8,37 @@ import type {
 } from '../types/index.js';
 import { AppError } from '../lib/errors.js';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Traverse only the bounded Fetch/Undici error graph. AggregateError.errors is
+// important on current Node releases; checking only .cause misses real socket
+// failures and would leave provably pre-dispatch writes quarantined forever.
+const DEFINITELY_PRE_DISPATCH_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+
+function getNetworkCauseCode(error: unknown): string | undefined {
+  const pending: Array<{ value: unknown; depth: number }> = [{ value: error, depth: 0 }];
+  const seen = new Set<object>();
+  let visited = 0;
+  while (pending.length > 0 && visited < 32) {
+    const current = pending.shift()!;
+    if (current.depth > 8 || !isRecord(current.value) || seen.has(current.value)) continue;
+    seen.add(current.value);
+    visited += 1;
+    if (typeof current.value.code === 'string') return current.value.code;
+    if (current.value.cause !== undefined) {
+      pending.push({ value: current.value.cause, depth: current.depth + 1 });
+    }
+    if (Array.isArray(current.value.errors)) {
+      for (const nested of current.value.errors.slice(0, 16)) {
+        pending.push({ value: nested, depth: current.depth + 1 });
+      }
+    }
+  }
+  return undefined;
+}
+
 export interface BrainClientConfig {
   baseUrl: string;
   apiKey?: string;
@@ -117,10 +148,17 @@ export class BrainClient {
           endpoint,
         });
       }
+      const networkCode = getNetworkCauseCode(error);
+      const definitelyNotDispatched =
+        networkCode !== undefined && DEFINITELY_PRE_DISPATCH_CODES.has(networkCode);
       throw new AppError(
         'BRAIN_UNREACHABLE',
         error instanceof Error ? error.message : 'Brain unreachable',
-        { endpoint }
+        {
+          endpoint,
+          ...(networkCode ? { networkCode } : {}),
+          ...(definitelyNotDispatched ? { requestDisposition: 'not_dispatched' } : {}),
+        }
       );
     } finally {
       clearTimeout(timeoutId);
