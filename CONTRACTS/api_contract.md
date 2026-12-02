@@ -13,7 +13,7 @@
 
 ### Request Format
 - Content-Type: `application/json`
-- Auth: `Authorization: Bearer <token>` (optional if network-trusted)
+- Auth: `Authorization: Bearer <BRAIN_API_KEY>` required for every protected Brain route; only `GET /api/brain/health` is public. `BRAIN_API_KEY` must equal the Backend's `API_TOKEN`.
 
 ### Error Format
 ```json
@@ -41,7 +41,7 @@
 ## Brain Endpoints (implemented by client)
 
 ### GET /api/brain/health
-**Auth:** Optional  
+**Auth:** None  
 **Response 200:**
 ```json
 {
@@ -51,7 +51,8 @@
 ```
 
 ### POST /api/brain/entries
-**Auth:** Bearer recommended  
+**Auth:** Required Bearer token  
+**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. The header is optional for compatibility, but the Hub sends it to make retries safe.  
 **Request:**
 ```json
 {
@@ -72,6 +73,7 @@
 **Response 200/201:** full `BrainEntry` including `id` and `timestamp` (ISO-8601 string).
 
 ### GET /api/brain/search
+**Auth:** Required Bearer token  
 **Query parameters:**
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
@@ -92,6 +94,7 @@
 ```
 
 ### GET /api/brain/stats
+**Auth:** Required Bearer token  
 **Response 200:**
 ```json
 {
@@ -104,11 +107,13 @@
 ```
 
 ### GET /api/brain/recent
+**Auth:** Required Bearer token  
 **Query parameters:** `limit` (default 10), `type` (optional MemoryType)
 
 **Response 200:** array of `BrainEntry`.
 
 ### DELETE /api/brain/entries/:id
+**Auth:** Required Bearer token  
 **Response 200:** empty or `{ "ok": true }`.
 
 ---
