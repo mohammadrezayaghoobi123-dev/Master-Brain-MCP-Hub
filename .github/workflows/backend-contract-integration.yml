@@ -43,6 +43,7 @@ jobs:
       CORS_ORIGIN: https://app.example,https://admin.example
       BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend/infra
       BRAIN_BACKEND_DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      BRAIN_INTEGRATION_REQUIRED: "true"
     steps:
       - name: Checkout Hub revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
