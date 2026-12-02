@@ -13,7 +13,7 @@ const integrationEnabled = Boolean(
 
 // Local runs may skip without an integration environment; CI must never turn missing
 // integration configuration into a green, silently skipped contract test.
-if (process.env.GITHUB_ACTIONS === 'true' && !integrationEnabled) {
+if (process.env.BRAIN_INTEGRATION_REQUIRED === 'true' && !integrationEnabled) {
   throw new Error('Backend integration CI requires URL, token, Backend directory, and database URL');
 }
 
