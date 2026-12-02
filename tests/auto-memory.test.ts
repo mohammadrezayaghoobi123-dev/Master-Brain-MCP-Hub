@@ -100,7 +100,7 @@ describe('AutoMemoryMiddleware analysis tag boundary', () => {
   it.each([
     ['empty tag list', []],
     ['whitespace-only tag', ['   ']],
-    ['tab/newline-only tag', ['\\t\\n']],
+    ['tab/newline-only tag', ['\t\n']],
   ])('does not dispatch a Brain write for %s', async (_label, tags) => {
     const dedup = memoryDedup();
     const middleware = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
