@@ -52,6 +52,41 @@ describe('BrainClient — API calls', () => {
     expect(result.query).toBe('test');
   });
 
+  it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123',
+        type: 'decision',
+        content: 'Stable payload',
+        tags: ['stable'],
+        timestamp: '2026-12-02T00:00:00.000Z',
+        source: { tool: 'manual' },
+      }),
+    });
+
+    const first = {
+      type: 'decision' as const,
+      content: 'Stable payload',
+      tags: ['stable'],
+      source: { tool: 'manual' as const },
+      metadata: { z: 1, a: 2 },
+    };
+    const second = {
+      ...first,
+      metadata: { a: 2, z: 1 },
+    };
+
+    await client.save(first);
+    await client.save(second);
+
+    const firstHeaders = mockFetch.mock.calls[0][1].headers as Record<string, string>;
+    const secondHeaders = mockFetch.mock.calls[1][1].headers as Record<string, string>;
+    expect(firstHeaders['Idempotency-Key']).toMatch(/^[a-f0-9]{64}$/);
+    expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
+  });
+
   it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
