@@ -33,8 +33,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const DEFINITELY_PRE_DISPATCH_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
 function getNetworkCauseCode(error: unknown): string | undefined {
-  if (!isRecord(error) || !isRecord(error.cause)) return undefined;
-  return typeof error.cause.code === 'string' ? error.cause.code : undefined;
+  // Node/Undici may wrap the resolver error in one or more TypeError causes.
+  // Inspect a bounded cause chain, but stop at the first explicit code: an
+  // outer timeout/reset must not be reclassified from a nested incidental cause.
+  const seen = new Set<object>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && isRecord(current); depth += 1) {
+    if (seen.has(current)) return undefined;
+    seen.add(current);
+    if (typeof current.code === 'string') return current.code;
+    current = current.cause;
+  }
+  return undefined;
 }
 
 /** The API contract requires a complete BrainEntry before a save is treated as confirmed. */
