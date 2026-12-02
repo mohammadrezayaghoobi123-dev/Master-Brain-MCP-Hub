@@ -8,7 +8,7 @@ describe('brain_save input contract', () => {
     tags: ['decision', 'follow-up'],
   };
 
-  it.each([[], [''], ['   '], ['\\t\\n'], ['valid', '   ']])(
+  it.each([[], [''], ['   '], ['\t\n'], ['valid', '   ']])(
     'rejects empty or whitespace-only tags: %j',
     (tags) => {
       expect(saveSchema.safeParse({ ...valid, tags }).success).toBe(false);
@@ -26,6 +26,6 @@ describe('brain_save input contract', () => {
     expect(properties.content).toMatchObject({ type: 'string', minLength: 1, maxLength: 10_000 });
     expect(properties.summary).toMatchObject({ type: 'string', maxLength: 200 });
     expect(properties.tags).toMatchObject({ type: 'array', minItems: 1, maxItems: 10 });
-    expect(properties.tags.items).toMatchObject({ type: 'string', minLength: 1, pattern: '\\\\S' });
+    expect(properties.tags.items).toMatchObject({ type: 'string', minLength: 1, pattern: '\\S' });
   });
 });
