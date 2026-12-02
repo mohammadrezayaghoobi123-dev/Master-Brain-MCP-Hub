@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { contentHash } from '../src/lib/hash.js';
 import { describe, expect, it } from 'vitest';
 import { BrainClient } from '../src/brain/client.js';
 
@@ -196,7 +197,10 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
         summary: 'Cross-repository contract verification',
         tags: ['integration', 'contract'],
         source: { tool: 'manual' as const, project: 'hub-backend-ci' },
-        metadata: { testPurpose: 'real-http-postgresql-restart-contract' },
+        metadata: {
+          testPurpose: 'real-http-postgresql-restart-contract',
+          contentHash: contentHash(uniqueMarker),
+        },
       };
 
       const [first, concurrentReplay] = await Promise.all([
@@ -227,7 +231,14 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       await conflict.body?.cancel();
 
       const lostResponseMarker = `${uniqueMarker}-lost-response`;
-      const lostResponseRequest = { ...request, content: lostResponseMarker };
+      const lostResponseRequest = {
+        ...request,
+        content: lostResponseMarker,
+        metadata: {
+          ...request.metadata,
+          contentHash: contentHash(lostResponseMarker),
+        },
+      };
       dropNextPostResponse = true;
       await expect(client.save(lostResponseRequest)).rejects.toMatchObject({
         code: 'BRAIN_UNREACHABLE',
