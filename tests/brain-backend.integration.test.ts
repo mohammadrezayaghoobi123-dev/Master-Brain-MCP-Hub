@@ -216,8 +216,8 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       const sequentialReplay = await client.save(request);
       expect(sequentialReplay).toEqual(first);
 
-      // Current Backend main requires the receiver-side idempotency key.
-      // An omitted key must be rejected before persistence, not silently accepted.
+      // Current Backend main treats Idempotency-Key as an optional extension.
+      // BrainClient still sends it so retries receive durable receiver-side replay.
       const noHeaderPayload = { ...request, content: `${uniqueMarker}-without-idempotency-header` };
       const noHeaderResponse = await originalFetch(endpoint, {
         method: 'POST',
@@ -227,15 +227,10 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
         },
         body: JSON.stringify(noHeaderPayload),
       });
-      expect(noHeaderResponse.status).toBe(400);
-      await expect(noHeaderResponse.json()).resolves.toMatchObject({
-        error: 'A valid Idempotency-Key header is required',
-      });
-      const noHeaderSearch = await client.search(noHeaderPayload.content, {
-        mode: 'keyword',
-        limit: 10,
-      });
-      expect(noHeaderSearch.entries).toHaveLength(0);
+      expect(noHeaderResponse.status).toBe(201);
+      const noHeaderEntry = await noHeaderResponse.json() as { id: string; content: string };
+      expect(noHeaderEntry.content).toBe(noHeaderPayload.content);
+      persistedIds.add(noHeaderEntry.id);
 
       if (!observedIdempotencyKey) {
         throw new Error('BrainClient did not send an Idempotency-Key');
