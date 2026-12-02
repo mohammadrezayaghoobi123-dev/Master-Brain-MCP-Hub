@@ -6,6 +6,7 @@ import type {
   MemoryType,
   SearchResult,
 } from '../types/index.js';
+import { MEMORY_TYPES } from '../types/index.js';
 import { AppError } from '../lib/errors.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -16,6 +17,50 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // important on current Node releases; checking only .cause misses real socket
 // failures and would leave provably pre-dispatch writes quarantined forever.
 const DEFINITELY_PRE_DISPATCH_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+
+const MEMORY_SOURCE_TOOLS = new Set([
+  'claude-code',
+  'codex',
+  'cursor',
+  'api',
+  'manual',
+  'auto-memory',
+]);
+
+function isValidIsoTimestamp(value: string): boolean {
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const maximumDay = month >= 1 && month <= 12 ? days[month - 1] : 0;
+  return day >= 1 && day <= maximumDay && Number.isFinite(Date.parse(value));
+}
+
+/** Validate the full documented BrainEntry before treating POST as confirmed. */
+function isBrainEntry(value: unknown): value is BrainEntry {
+  if (!isRecord(value)) return false;
+  if (typeof value.id !== 'string' || value.id.trim().length === 0) return false;
+  if (typeof value.type !== 'string' || !MEMORY_TYPES.includes(value.type as MemoryType)) return false;
+  if (typeof value.content !== 'string' || value.content.length > 10_000) return false;
+  if (
+    !Array.isArray(value.tags) ||
+    value.tags.length < 1 ||
+    value.tags.length > 10 ||
+    !value.tags.every((tag) => typeof tag === 'string' && tag.trim().length > 0)
+  ) return false;
+  if (!isRecord(value.source) || typeof value.source.tool !== 'string') return false;
+  if (!MEMORY_SOURCE_TOOLS.has(value.source.tool)) return false;
+  for (const key of ['session_id', 'project', 'file', 'user_id']) {
+    if (value.source[key] !== undefined && typeof value.source[key] !== 'string') return false;
+  }
+  if (typeof value.timestamp !== 'string' || !isValidIsoTimestamp(value.timestamp)) return false;
+  if (value.summary !== undefined && (typeof value.summary !== 'string' || value.summary.length > 200)) return false;
+  if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
+  return true;
+}
 
 function getNetworkCauseCode(error: unknown): string | undefined {
   const pending: Array<{ value: unknown; depth: number }> = [{ value: error, depth: 0 }];
@@ -166,10 +211,16 @@ export class BrainClient {
   }
 
   async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
-    return this.request<BrainEntry>('/api/brain/entries', {
+    const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
       body: JSON.stringify(entry),
     });
+    if (!isBrainEntry(result)) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid BrainEntry response', {
+        endpoint: '/api/brain/entries',
+      });
+    }
+    return result;
   }
 
   async search(
