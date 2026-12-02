@@ -119,6 +119,16 @@ for (const backend of backends) {
         now: Number.NaN,
       })).toThrow(/now must be a safe integer timestamp/);
 
+      const unknownSince = store.listUnknown().find((entry) => entry.hashPrefix === hex(22).slice(0, 12))?.unknownSince;
+      expect(unknownSince).not.toBeNull();
+      expect(() => store.resolveUnknown(hex(22), {
+        outcome: 'stored',
+        operator: 'operator',
+        minAgeMs: MIN,
+        ttlMinutes: -1,
+        now: unknownSince as number,
+      })).toThrow(/ttlMinutes must be a positive finite number/);
+
       expect(store.status(hex(22))).toBe('unknown');
       expect(store.listResolutions()).toHaveLength(0);
     });
