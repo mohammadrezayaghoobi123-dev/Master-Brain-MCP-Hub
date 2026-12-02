@@ -47,6 +47,21 @@ function getNetworkCauseCode(error: unknown): string | undefined {
   return undefined;
 }
 
+function isValidIsoTimestamp(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return false;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysPerMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const maximumDay = month >= 1 && month <= 12 ? daysPerMonth[month - 1] : 0;
+
+  // Date.parse alone normalizes impossible dates such as February 31 into March.
+  return day >= 1 && day <= maximumDay && Number.isFinite(Date.parse(value));
+}
+
 /** The API contract requires a complete BrainEntry before a save is treated as confirmed. */
 function isBrainEntry(value: unknown): value is BrainEntry {
   if (!isRecord(value)) return false;
@@ -68,8 +83,7 @@ function isBrainEntry(value: unknown): value is BrainEntry {
     if (source[key] !== undefined && typeof source[key] !== 'string') return false;
   }
   if (typeof value.timestamp !== 'string') return false;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value.timestamp)) return false;
-  if (!Number.isFinite(Date.parse(value.timestamp))) return false;
+  if (!isValidIsoTimestamp(value.timestamp)) return false;
   if (value.summary !== undefined && (typeof value.summary !== 'string' || value.summary.length > 200)) return false;
   if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
   return true;
