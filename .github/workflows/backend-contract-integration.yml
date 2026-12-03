@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/hub-backend-idempotency-key-20261202
+      - integration/backend-pr2-candidate-20261203
   pull_request:
     branches:
       - main
@@ -36,7 +37,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      BACKEND_COMMIT: 489d086d38f46165084c7b6c5bf918be83f9fa0a
+      BACKEND_COMMIT: 2c9b95a6ec2ad6af97acbe68315bb9e97603db46
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
