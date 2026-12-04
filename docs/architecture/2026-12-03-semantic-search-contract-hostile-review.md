@@ -3,7 +3,7 @@
 **Date:** 2026-12-03  
 **Scope:** Hub `mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub` against Backend `mohammadrezayaghoobi123-dev/Master_Brain`  
 **Hub baseline:** `07c0a5c392a50fbd1b4adde93be033f406e76243`  
-**Backend candidate:** `ca945d3333c623af300843ba78a71160d1c25388` (PR #19 stacked on PR #2)  
+**Backend candidate:** `6efbaa38860835cb1294ba4c52fe3e499b63932e` (PR #19 stacked on PR #2)  
 **Review class:** Internal hostile source/contract review; not independent external assurance  
 **Disposition:** `DISPUTED — semantic capability is not implemented end-to-end`
 
@@ -25,7 +25,7 @@ This is a real contract/capability mismatch, not a transient CI issue. The Hub's
 | `CONTRACTS/api_contract.md` | `dc6013c1bd578cfd9a93aaac0c9664792c590377` | HTTP API contract documents `semantic|keyword|hybrid`. |
 | `README.md` | `ff87cd81242b0fb04db7fbee13b24c60721118ec` | `brain_search` is described as supporting hybrid / semantic / keyword search. |
 
-### Master Brain Backend — candidate `ca945d3333c623af300843ba78a71160d1c25388`
+### Master Brain Backend — candidate `6efbaa38860835cb1294ba4c52fe3e499b63932e`
 
 | File | Blob SHA | Observed behavior |
 |---|---|---|
