@@ -3,13 +3,13 @@
 **Date:** 2026-12-03  
 **Scope:** Hub `mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub` against Backend `mohammadrezayaghoobi123-dev/Master_Brain`  
 **Hub baseline:** `07c0a5c392a50fbd1b4adde93be033f406e76243`  
-**Backend candidate:** `9b0442920d9e69edb90797e44ed0763891f8b220`  
+**Backend candidate:** `ca945d3333c623af300843ba78a71160d1c25388` (PR #19 stacked on PR #2)  
 **Review class:** Internal hostile source/contract review; not independent external assurance  
 **Disposition:** `DISPUTED — semantic capability is not implemented end-to-end`
 
 ## Executive finding
 
-The MCP Hub publicly advertises `semantic` search in its Zod input schema, MCP tool schema, TypeScript client/result types, README and API contract. The exact Backend candidate explicitly rejects `mode=semantic` with HTTP 501 and `SEMANTIC_SEARCH_UNAVAILABLE`. The current integration test asserts this rejection; it does not establish semantic search.
+The MCP Hub publicly advertises `semantic` search in its Zod input schema, MCP tool schema, TypeScript client/result types, README and API contract. The exact integrated Backend candidate (PR #19 head, stacked on current PR #2) explicitly rejects `mode=semantic` with HTTP 501 and `SEMANTIC_SEARCH_UNAVAILABLE`. The current integration test asserts this rejection; it does not establish semantic search.
 
 This is a real contract/capability mismatch, not a transient CI issue. The Hub's default `hybrid` mode is supported by the Backend candidate, but the existence of a `semantic` enum member must not be interpreted as a working vector/embedding search implementation.
 
@@ -25,11 +25,11 @@ This is a real contract/capability mismatch, not a transient CI issue. The Hub's
 | `CONTRACTS/api_contract.md` | `dc6013c1bd578cfd9a93aaac0c9664792c590377` | HTTP API contract documents `semantic|keyword|hybrid`. |
 | `README.md` | `ff87cd81242b0fb04db7fbee13b24c60721118ec` | `brain_search` is described as supporting hybrid / semantic / keyword search. |
 
-### Master Brain Backend — candidate `9b0442920d9e69edb90797e44ed0763891f8b220`
+### Master Brain Backend — candidate `ca945d3333c623af300843ba78a71160d1c25388`
 
 | File | Blob SHA | Observed behavior |
 |---|---|---|
-| `infra/src/index.js` | `d3cb6c62398e2998b2566454b4be8880dbbe5573` | Search route returns HTTP 501 `SEMANTIC_SEARCH_UNAVAILABLE` when `mode=semantic`; accepted modes are only `keyword` and `hybrid`. |
+| `infra/src/index.js` | `2af03c436e04f9a522abd81d06e7ad79eeb976b5` | Search route returns HTTP 501 `SEMANTIC_SEARCH_UNAVAILABLE` when `mode=semantic`; accepted modes are only `keyword` and `hybrid`. |
 | `infra/test/runtime.integration.test.js` | `73b8d66e9b011e754af327c1a1a967d2804fa3b7` | Runtime integration test sends `mode=semantic` and explicitly asserts status 501. This is negative evidence against current semantic availability. |
 
 ## Hostile interpretation
