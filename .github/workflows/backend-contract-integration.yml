@@ -38,7 +38,7 @@ jobs:
           --health-retries 5
     env:
 # Backend PR #19 integrated candidate (stacked on PR #2); exact commit is verified before tests.
-      BACKEND_COMMIT: 6efbaa38860835cb1294ba4c52fe3e499b63932e
+      BACKEND_COMMIT: 5befeb7d08cc9c268e8025b8ff49d2c649268453
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
