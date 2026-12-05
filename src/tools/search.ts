@@ -53,16 +53,16 @@ export async function brainSearch(input: SearchInput): Promise<MCPToolResult> {
 export const searchToolDefinition = {
   name: 'brain_search',
   description:
-    'Durchsucht das Master Brain nach gespeichertem Wissen (semantic / keyword / hybrid).',
+    'Searches saved Brain knowledge using the Backend-supported keyword or hybrid mode.',
   inputSchema: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'Suchbegriff oder Frage' },
       mode: {
         type: 'string',
-        enum: ['semantic', 'keyword', 'hybrid'],
+        enum: ['keyword', 'hybrid'],
         default: 'hybrid',
-        description: 'Suchmodus',
+        description: 'Supported Backend search mode',
       },
       type: {
         type: 'string',
