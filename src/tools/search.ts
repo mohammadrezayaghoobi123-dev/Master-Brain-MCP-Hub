@@ -8,10 +8,10 @@ import { toStructuredError } from '../lib/errors.js';
 export const searchSchema = z.object({
   query: z.string().min(1).describe('Suchbegriff oder Frage'),
   mode: z
-    .enum(['semantic', 'keyword', 'hybrid'])
+    .enum(['keyword', 'hybrid'])
     .optional()
     .default('hybrid')
-    .describe('Suchmodus'),
+    .describe('Supported Backend search mode'),
   type: z.enum(MEMORY_TYPES).optional().describe('Filtern nach Typ'),
   tags: z.array(z.string()).optional().describe('Filtern nach Tags'),
   limit: z.number().min(1).max(50).optional().default(10).describe('Max. Ergebnisse'),
