@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/hub-backend-idempotency-key-20261202
+      - integration/search-mode-plus-cross-spawn-20261205
   pull_request:
     branches:
       - main
@@ -36,7 +37,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      BACKEND_COMMIT: 489d086d38f46165084c7b6c5bf918be83f9fa0a
+      # Backend PR #19 integrated candidate, stacked on PR #2; exact commit is verified before tests.
+      BACKEND_COMMIT: 5befeb7d08cc9c268e8025b8ff49d2c649268453
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
@@ -50,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout immutable Backend main snapshot
+      - name: Checkout immutable Backend PR #19 candidate snapshot
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/Master_Brain
