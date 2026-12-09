@@ -8,7 +8,7 @@ import { toStructuredError } from '../lib/errors.js';
 export const searchSchema = z.object({
   query: z.string().min(1).describe('Suchbegriff oder Frage'),
   mode: z
-    .enum(['keyword', 'hybrid'])
+    .enum(['keyword', 'semantic', 'hybrid'])
     .optional()
     .default('hybrid')
     .describe('Supported Backend search mode'),
@@ -53,16 +53,16 @@ export async function brainSearch(input: SearchInput): Promise<MCPToolResult> {
 export const searchToolDefinition = {
   name: 'brain_search',
   description:
-    'Searches saved Brain knowledge using the Backend-supported keyword or hybrid mode.',
+    'Searches saved Brain knowledge using keyword, semantic, or hybrid mode. Semantic availability is enforced by the Backend; unavailable modes return a structured error without fallback.',
   inputSchema: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'Suchbegriff oder Frage' },
       mode: {
         type: 'string',
-        enum: ['keyword', 'hybrid'],
+        enum: ['keyword', 'semantic', 'hybrid'],
         default: 'hybrid',
-        description: 'Supported Backend search mode',
+        description: 'Backend-enforced search mode; semantic may be unavailable and never silently falls back',
       },
       type: {
         type: 'string',

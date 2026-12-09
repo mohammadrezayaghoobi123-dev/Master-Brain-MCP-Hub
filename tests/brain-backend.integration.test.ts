@@ -132,6 +132,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
     const originalFetch = globalThis.fetch;
     let observedIdempotencyKey: string | undefined;
     let dropNextPostResponse = false;
+    let semanticRequestCount = 0;
     globalThis.fetch = async (input, init) => {
       const requestUrl = typeof input === 'string'
         ? input
@@ -139,6 +140,10 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
           ? input.href
           : input.url;
       const isBrainPost = requestUrl === endpoint && (init?.method ?? 'GET').toUpperCase() === 'POST';
+      const isSemanticSearch =
+        requestUrl.includes('/api/brain/search?') &&
+        new URL(requestUrl).searchParams.get('mode') === 'semantic';
+      if (isSemanticSearch) semanticRequestCount += 1;
       if (isBrainPost) {
         observedIdempotencyKey = new Headers(init?.headers).get('Idempotency-Key') ?? undefined;
       }
@@ -161,6 +166,11 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
     try {
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
+
+      await expect(
+        client.search('semantic-contract-probe', { mode: 'semantic' }),
+      ).rejects.toMatchObject({ code: 'SEMANTIC_SEARCH_UNAVAILABLE' });
+      expect(semanticRequestCount).toBe(1);
 
       expect(await unauthenticatedClient.health()).toMatchObject({ ok: true });
       // Health is public, but protected Brain operations must reject a missing token.
