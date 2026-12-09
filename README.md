@@ -72,7 +72,7 @@ Do **not** embed production hostnames or secrets in tracked files.
 
 | Tool | Description |
 |------|-------------|
-| `brain_search` | Hybrid / semantic / keyword search |
+| `brain_search` | Keyword / semantic / hybrid search; Backend-enforced availability, explicit errors, no silent fallback |
 | `brain_save` | Manual persistence |
 | `brain_stats` | Aggregate statistics |
 | `brain_recent` | Latest entries |
@@ -141,6 +141,10 @@ npm run build
 
 - `CONTRACTS/api_contract.md` — HTTP surface the client is allowed to call
 - `CONTRACTS/data_contract.md` — memory domain types + local dedup schema
+
+## Search mode availability
+
+The Hub declares three search modes: `keyword`, `semantic`, and `hybrid`. The Backend currently returns HTTP 501 `SEMANTIC_SEARCH_UNAVAILABLE` for `semantic` until real semantic retrieval is implemented. The Hub forwards the requested mode unchanged, preserves this machine-readable error, and never silently substitutes keyword or hybrid results. Hybrid availability and ranking quality must be verified against the Backend implementation; the mode name alone is not proof of vector retrieval.
 
 ## Honest limitations
 
