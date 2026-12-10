@@ -291,3 +291,26 @@ describe('BRAIN_TIMEOUT_MS environment validation', () => {
     }
   );
 });
+describe('BrainClient search capability errors', () => {
+  it('surfaces semantic unavailability without retrying or falling back', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 501,
+      json: async () => ({ error: 'SEMANTIC_SEARCH_UNAVAILABLE' }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const client = new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: 'test-key' });
+
+    await expect(client.search('semantic-contract-probe', { mode: 'semantic' }))
+      .rejects.toMatchObject({
+        code: 'SEMANTIC_SEARCH_UNAVAILABLE',
+        details: {
+          status: 501,
+          endpoint: expect.stringContaining('/api/brain/search?'),
+          backendCode: 'SEMANTIC_SEARCH_UNAVAILABLE',
+        },
+      });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('mode=semantic');
+  });
+});

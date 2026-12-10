@@ -72,7 +72,7 @@ Do **not** embed production hostnames or secrets in tracked files.
 
 | Tool | Description |
 |------|-------------|
-| `brain_search` | Hybrid / semantic / keyword search |
+| `brain_search` | Keyword / hybrid search; semantic is declared but unavailable (HTTP 501), with no silent fallback |
 | `brain_save` | Manual persistence |
 | `brain_stats` | Aggregate statistics |
 | `brain_recent` | Latest entries |
@@ -80,6 +80,10 @@ Do **not** embed production hostnames or secrets in tracked files.
 | `brain_observe` | **Auto-Memory ingestion** (request + response) |
 | `auto_memory_status` | Config + session counters + dedup size |
 | `auto_memory_config` | Runtime config update (non-persistent) |
+
+## Search mode availability
+
+The Hub declares `keyword`, `semantic`, and `hybrid` search modes. The pinned Backend currently returns HTTP 501 `SEMANTIC_SEARCH_UNAVAILABLE` for `semantic` until real semantic retrieval is implemented. The Hub forwards the requested mode unchanged, preserves this machine-readable error, and never silently substitutes keyword or hybrid results. Hybrid availability and ranking quality must be verified against the Backend implementation; the mode name alone is not proof of vector retrieval.
 
 ### Wiring Auto-Memory (required)
 
