@@ -34,16 +34,16 @@ This is a small, single-process diagnostic sample, not a production benchmark. T
 
 ## CI scale sample (10,000 rows)
 
-The 10,000-row run completed successfully on GitHub Actions for Hub candidate `4d20f6b73b814780afa974ae5dbb7ba6c8232157`, run `48507339431`, job `149016463136`. Environment: Node v24.22.3, Ubuntu Linux x64, SQLite 3.54.1. The dataset ended with 5,000 committed rows and 5,000 `not_stored` resolutions; all state invariants passed.
+The 10,000-row run completed successfully on GitHub Actions for Hub candidate `cba97b56082bd496110167a29c06d59f7a94e207`, run `48508179178`, job `149019321757`. Environment: Node v24.22.3, Ubuntu Linux x64, SQLite 3.54.1. The dataset ended with 5,000 committed rows and 5,000 `not_stored` resolutions; all state invariants passed.
 
 | Operation | Throughput | p50 | p95 | p99 |
 |---|---:|---:|---:|---:|
-| `claim` | 1,034 ops/s | 0.79 ms | 0.96 ms | 3.86 ms |
-| `markUnknown` | 1,107 ops/s | 0.78 ms | 0.90 ms | 3.40 ms |
-| `commit` | 1,148 ops/s | 0.76 ms | 0.85 ms | 3.39 ms |
-| `unknownStats+listUnknown(limit=1000)` | 839 ops/s | 0.84 ms | 2.61 ms | 6.69 ms |
-| `resolveUnknown` | 771 ops/s | 1.14 ms | 1.37 ms | 4.52 ms |
-| `status` | 72,799 ops/s | 0.013 ms | 0.016 ms | 0.021 ms |
+| `claim` | 2,425 ops/s | 0.40 ms | 0.53 ms | 0.68 ms |
+| `markUnknown` | 2,230 ops/s | 0.46 ms | 0.59 ms | 0.68 ms |
+| `commit` | 2,500 ops/s | 0.40 ms | 0.46 ms | 0.63 ms |
+| `unknownStats+listUnknown(limit=1000)` | 1,386 ops/s | 0.47 ms | 1.30 ms | 3.91 ms |
+| `resolveUnknown` | 1,187 ops/s | 0.82 ms | 1.17 ms | 1.51 ms |
+| `status` | 83,274 ops/s | 0.011 ms | 0.014 ms | 0.025 ms |
 
 This is a successful 10k-row single-process CI sample, not a production-scale or concurrent workload result. The Windows sample above is substantially slower and demonstrates why runner results cannot be generalized to the user's deployment host. No durability setting was changed.
 
