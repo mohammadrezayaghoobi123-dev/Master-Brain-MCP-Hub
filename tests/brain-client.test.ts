@@ -136,7 +136,6 @@ describe('BrainClient — API calls', () => {
       source: { tool: 'manual' },
     })).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
   });
-  });
 
   it.each([201, 202, 204, 206])(
     'rejects undocumented successful GET status %i',
