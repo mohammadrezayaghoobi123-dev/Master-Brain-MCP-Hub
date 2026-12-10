@@ -124,8 +124,13 @@ This continuation records the post-PR-60 Integration state. The earlier historic
 | Final unit test suite | Run `48511188098`, Node 22.14.0 job `149029578698` | 292 passed; 1 skipped because the real Backend environment is exercised by the separate integration workflow. |
 | Final Hub CI and dependency audit | Run `48511188098` | Node 22.14.0, 24, and 26 quality jobs passed; npm audit completed successfully. |
 | Final real Hub–Backend integration | Run `48511187959`, job `149029578061` | Pinned Backend verification, isolated PostgreSQL initialization, Hub/Backend integration, and process-restart workflow completed successfully. |
-| Current Integration head | `1d6b9068f951a467ed92eba6d90c47ae7b9de5f4` | Exact current Integration snapshot after PR #65. |
-| Main comparison | Main `07c0a5c392a50fbd1b4adde93be033f406e76243`; Integration `1d6b9068f951a467ed92eba6d90c47ae7b9de5f4` | Integration is 171 commits ahead and 0 behind; Main is an ancestor and was not modified. |
+| Integration head at the PR #66 evidence snapshot | `1d6b9068f951a467ed92eba6d90c47ae7b9de5f4` | Exact Integration snapshot after PR #65 and before the evidence-ledger update. |
+| Main comparison at that snapshot | Main `07c0a5c392a50fbd1b4adde93be033f406e76243`; Integration `1d6b9068f951a467ed92eba6d90c47ae7b9de5f4` | At that snapshot, Integration was 171 commits ahead and 0 behind; Main was an ancestor and was not modified. |
+| Subsequent documentation-only Integration updates | PR #66 merge `277058c55096220df77040a467db395233a572f3`; PR #67 merge `ad142fefc67437819d94e4e73f114d96f7edcb9a` | PR #66 recorded verification evidence; PR #67 recorded cross-repository integration gaps. Neither changed runtime code. |
+| Current Integration snapshot before this documentation update | `ad142fefc67437819d94e4e73f114d96f7edcb9a` | Exact Hub Integration head before PR #68. |
+| Current Main comparison | Main `07c0a5c392a50fbd1b4adde93be033f406e76243`; Integration `ad142fefc67437819d94e4e73f114d96f7edcb9a` | Integration is 175 commits ahead and 0 behind; Main remains an ancestor and was not modified. |
+| Windows local verification | PR #65 candidate `68f31bc2fc66672f48f9e619319189196f112d46`; Windows worktree on `DESKTOP-28HGRFT` | `tests/dedup-two-phase.test.ts`: 107/107 passed in 40.49 s; full local unit suite: 287 passed, 1 skipped in 77.19 s. The real Backend integration test is intentionally skipped in ordinary local/unit jobs and is verified separately in CI. |
+| Windows semantic focused verification | PR #64 candidate `601a05df98880dc5450b4d07dace34ef92d93a01`; Windows worktree | BrainClient and search-mode contract tests: 49/49 passed; lockfile check, ESLint, TypeScript typecheck, and build passed. |
 
 The semantic result is deliberately narrow: it proves that the Hub reports the pinned Backend's current unavailability honestly. It does not implement vector retrieval or establish semantic ranking quality. The 10k SQLite benchmark is sequential and single-process; multi-process contention, crash/restart under load, representative Windows storage, and production-scale durability remain separate proof obligations.
 
