@@ -63,7 +63,7 @@ function isValidIsoTimestamp(value: string): boolean {
 /** Validate the full documented BrainEntry before treating POST as confirmed. */
 function isBrainEntry(value: unknown): value is BrainEntry {
   if (!isRecord(value)) return false;
-  if (typeof value.id !== 'string' || value.id.trim().length === 0) return false;
+  if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id)) return false;
   if (typeof value.type !== 'string' || !MEMORY_TYPES.includes(value.type as MemoryType)) return false;
   if (typeof value.content !== 'string' || value.content.length > 10_000) return false;
   if (

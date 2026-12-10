@@ -57,7 +57,7 @@ describe('BrainClient — API calls', () => {
       ok: true,
       status: 201,
       json: async () => ({
-        id: '123',
+        id: '123e4567-e89b-42d3-a456-426614174000',
         type: 'decision',
         content: 'Stable payload',
         tags: ['stable'],
@@ -92,7 +92,7 @@ describe('BrainClient — API calls', () => {
       ok: true,
       status: 201,
       json: async () => ({
-        id: '123',
+        id: '123e4567-e89b-42d3-a456-426614174000',
         type: 'decision',
         content: 'Test content',
         tags: ['test'],
@@ -112,7 +112,30 @@ describe('BrainClient — API calls', () => {
       'http://localhost:3001/api/brain/entries',
       expect.objectContaining({ method: 'POST' })
     );
-    expect(result.id).toBe('123');
+    expect(result.id).toBe('123e4567-e89b-42d3-a456-426614174000');
+  });
+
+  it('rejects a non-UUID BrainEntry id before confirming a save', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: 'not-a-uuid',
+        type: 'decision',
+        content: 'Test content',
+        tags: ['test'],
+        timestamp: new Date().toISOString(),
+        source: { tool: 'manual' },
+      }),
+    });
+
+    await expect(client.save({
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      source: { tool: 'manual' },
+    })).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  });
   });
 
   it.each([201, 202, 204, 206])(
