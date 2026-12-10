@@ -23,15 +23,30 @@ One 100-row sample on Windows x64, Node v24.22.0, SQLite 3.54.1:
 
 | Operation | Throughput | p50 | p95 | p99 |
 |---|---:|---:|---:|---:|
-| `claim` | 3 ops/s | 248.94 ms | 510.61 ms | 796.98 ms |
-| `markUnknown` | 4 ops/s | 234.71 ms | 595.45 ms | 773.68 ms |
-| `commit` | 5 ops/s | 135.93 ms | 394.16 ms | 548.69 ms |
-| `listUnknown(limit=1000)` | 1,326 ops/s | 0.66 ms | 1.08 ms | 1.88 ms |
-| `resolveUnknown` | 5 ops/s | 179.34 ms | 393.29 ms | 478.12 ms |
-| `status` | 2,637 ops/s | 0.25 ms | 0.94 ms | 1.33 ms |
+| `claim` | 7 ops/s | 128.33 ms | 212.25 ms | 308.93 ms |
+| `markUnknown` | 6 ops/s | 147.24 ms | 284.52 ms | 440.46 ms |
+| `commit` | 7 ops/s | 132.73 ms | 215.98 ms | 277.80 ms |
+| `listUnknown(limit=1000)` | 725 ops/s | 1.35 ms | 2.94 ms | 3.83 ms |
+| `resolveUnknown` | 8 ops/s | 128.31 ms | 204.73 ms | 277.72 ms |
+| `status` | 2,700 ops/s | 0.23 ms | 0.61 ms | 0.86 ms |
 
 This is a small, single-process diagnostic sample, not a production benchmark. The unusually high write latency is a signal to investigate on representative storage and CI/Linux runners; it is not sufficient evidence to change SQLite durability settings. No WAL or `synchronous` setting is changed by this benchmark.
 
+## CI scale sample (10,000 rows)
+
+The 10,000-row run completed successfully on GitHub Actions for Hub candidate `4d20f6b73b814780afa974ae5dbb7ba6c8232157`, run `48507339431`, job `149016463136`. Environment: Node v24.22.3, Ubuntu Linux x64, SQLite 3.54.1. The dataset ended with 5,000 committed rows and 5,000 `not_stored` resolutions; all state invariants passed.
+
+| Operation | Throughput | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|
+| `claim` | 1,034 ops/s | 0.79 ms | 0.96 ms | 3.86 ms |
+| `markUnknown` | 1,107 ops/s | 0.78 ms | 0.90 ms | 3.40 ms |
+| `commit` | 1,148 ops/s | 0.76 ms | 0.85 ms | 3.39 ms |
+| `listUnknown(limit=1000)` | 839 ops/s | 0.84 ms | 2.61 ms | 6.69 ms |
+| `resolveUnknown` | 771 ops/s | 1.14 ms | 1.37 ms | 4.52 ms |
+| `status` | 72,799 ops/s | 0.013 ms | 0.016 ms | 0.021 ms |
+
+This is a successful 10k-row single-process CI sample, not a production-scale or concurrent workload result. The Windows sample above is substantially slower and demonstrates why runner results cannot be generalized to the user's deployment host. No durability setting was changed.
+
 ## CI policy and remaining evidence
 
-CI runs a 10,000-row single-process benchmark on Node 24 to verify that the harness and state transitions execute. This is not a production-scale performance claim. A release-grade benchmark still needs 10k/100k-row workloads, concurrent reader/writer contention, representative Windows and Linux storage, restart/crash recovery, and explicit durability trade-off testing. Any change to journal mode or synchronous durability requires separate design review and falsification tests.
+CI now runs and has passed a 10,000-row single-process benchmark on Node 24 (run `48507339431`, job `149016463136`). This verifies the harness and state transitions at that dataset size. This is not a production-scale performance claim. A release-grade benchmark still needs 10k/100k-row workloads, concurrent reader/writer contention, representative Windows and Linux storage, restart/crash recovery, and explicit durability trade-off testing. Any change to journal mode or synchronous durability requires separate design review and falsification tests.
