@@ -78,7 +78,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 
 **Hub confirmation rule:** The Hub treats a save as confirmed only when the HTTP status is 200 or 201 **and** the returned body satisfies the complete `BrainEntry` domain contract. A missing, unreadable, malformed, or out-of-contract response after a dispatched write is an ambiguous outcome and remains in local `UNKNOWN` quarantine; it is not automatically retried. This is a client safety rule, not evidence that the deployed Backend has been tested for conformance.
 
-The Hub sends `Idempotency-Key: <content hash>` when a content hash is available. Backend support for this header is optional/unverified unless the deployed Backend is independently proven to implement it. No end-to-end exactly-once guarantee is made.
+The Hub derives `Idempotency-Key` as SHA-256 over the domain-separated canonical JSON representation of the exact serialized BrainEntry request body. This receiver-side request identity is distinct from the Auto-Memory interaction content hash. The Backend header remains optional for API compatibility; the pinned Backend revision and disposable PostgreSQL integration environment are verified by `.github/workflows/backend-contract-integration.yml`. Deployed Backend conformance remains UNKNOWN until the deployed revision and configuration are independently identified and tested. No end-to-end exactly-once guarantee is made.
 
 ### GET /api/brain/search
 **Auth:** Required Bearer token  
