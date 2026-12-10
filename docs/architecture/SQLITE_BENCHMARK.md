@@ -11,7 +11,7 @@ The harness reports elapsed time, operations per second, and p50/p95/p99 per-ope
 - `claim`
 - `markUnknown`
 - `commit`
-- `listUnknown(limit=1000)`
+- `unknownStats+listUnknown(limit=1000)`
 - `resolveUnknown`
 - `status`
 
@@ -26,7 +26,7 @@ One 100-row sample on Windows x64, Node v24.22.0, SQLite 3.54.1:
 | `claim` | 7 ops/s | 128.33 ms | 212.25 ms | 308.93 ms |
 | `markUnknown` | 6 ops/s | 147.24 ms | 284.52 ms | 440.46 ms |
 | `commit` | 7 ops/s | 132.73 ms | 215.98 ms | 277.80 ms |
-| `listUnknown(limit=1000)` | 725 ops/s | 1.35 ms | 2.94 ms | 3.83 ms |
+| `unknownStats+listUnknown(limit=1000)` | 725 ops/s | 1.35 ms | 2.94 ms | 3.83 ms |
 | `resolveUnknown` | 8 ops/s | 128.31 ms | 204.73 ms | 277.72 ms |
 | `status` | 2,700 ops/s | 0.23 ms | 0.61 ms | 0.86 ms |
 
@@ -41,7 +41,7 @@ The 10,000-row run completed successfully on GitHub Actions for Hub candidate `4
 | `claim` | 1,034 ops/s | 0.79 ms | 0.96 ms | 3.86 ms |
 | `markUnknown` | 1,107 ops/s | 0.78 ms | 0.90 ms | 3.40 ms |
 | `commit` | 1,148 ops/s | 0.76 ms | 0.85 ms | 3.39 ms |
-| `listUnknown(limit=1000)` | 839 ops/s | 0.84 ms | 2.61 ms | 6.69 ms |
+| `unknownStats+listUnknown(limit=1000)` | 839 ops/s | 0.84 ms | 2.61 ms | 6.69 ms |
 | `resolveUnknown` | 771 ops/s | 1.14 ms | 1.37 ms | 4.52 ms |
 | `status` | 72,799 ops/s | 0.013 ms | 0.016 ms | 0.021 ms |
 

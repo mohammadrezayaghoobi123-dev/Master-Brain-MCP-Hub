@@ -88,7 +88,7 @@ try {
   }));
 
   const listLimit = Math.min(rows - split, 1_000);
-  results.push(measure('listUnknown(limit=1000)', 20, () => {
+  results.push(measure('unknownStats+listUnknown(limit=1000)', 20, () => {
     const stats = store.unknownStats();
     if (stats.count !== rows - split) throw new Error(`expected ${rows - split} UNKNOWN rows, found ${stats.count}`);
     const listed = store.listUnknown(1_000);
