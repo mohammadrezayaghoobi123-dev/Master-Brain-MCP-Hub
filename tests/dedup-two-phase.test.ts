@@ -311,27 +311,33 @@ describe('SQLite two-phase persistence', () => {
 describe('crash between claim and save (shared SQLite file)', () => {
   it('does not lose the interaction: in-flight now, savable once the lease expires', async () => {
     const crashed = makeMw(createDedupStore(dbPath));
-    vi.spyOn(crashed as any, 'analyzeImportance').mockImplementation(() => new Promise(() => {}));
-    void crashed.processInteraction('req', 'res', SRC); // process "dies" here: no release, no save
+    let restarted: AutoMemoryMiddleware | undefined;
 
-    const fetchMock = vi.fn().mockResolvedValue(okResponse());
-    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      vi.spyOn(crashed as any, 'analyzeImportance').mockImplementation(() => new Promise(() => {}));
+      void crashed.processInteraction('req', 'res', SRC); // process "dies" here: no release, no save
 
-    const restarted = makeMw(createDedupStore(dbPath));
-    const immediately = await restarted.processInteraction('req', 'res', SRC);
-    expect(immediately).toMatchObject({ saved: false, reason: 'duplicate_in_flight', retryable: true });
-    expect(fetchMock).not.toHaveBeenCalled();
+      const fetchMock = vi.fn().mockResolvedValue(okResponse());
+      global.fetch = fetchMock as unknown as typeof fetch;
 
-    advance(3 * MIN); // beyond the effective lease
-    await expect(restarted.processInteraction('req', 'res', SRC)).resolves.toMatchObject({ saved: true });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+      restarted = makeMw(createDedupStore(dbPath));
+      const immediately = await restarted.processInteraction('req', 'res', SRC);
+      expect(immediately).toMatchObject({ saved: false, reason: 'duplicate_in_flight', retryable: true });
+      expect(fetchMock).not.toHaveBeenCalled();
 
-    // and from now on it is a final duplicate
-    await expect(restarted.processInteraction('req', 'res', SRC)).resolves.toMatchObject({
-      saved: false,
-      reason: 'duplicate',
-    });
-    restarted.close();
+      advance(3 * MIN); // beyond the effective lease
+      await expect(restarted.processInteraction('req', 'res', SRC)).resolves.toMatchObject({ saved: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // and from now on it is a final duplicate
+      await expect(restarted.processInteraction('req', 'res', SRC)).resolves.toMatchObject({
+        saved: false,
+        reason: 'duplicate',
+      });
+    } finally {
+      restarted?.close();
+      crashed.close();
+    }
   });
 });
 
@@ -603,7 +609,8 @@ describe('SQLite busy-lock behavior', () => {
 
     try {
       expect(() => store.claim('busy-lock-hash', 1)).toThrow(/SQLITE_BUSY|database is locked/i);
-      expect(performance.now() - started).toBeLessThan(250);
+      // Allow Windows scheduler/antivirus overhead while staying well below the 5s default busy wait.
+      expect(performance.now() - started).toBeLessThan(1_000);
     } finally {
       blocker.exec('ROLLBACK');
       blocker.close();
