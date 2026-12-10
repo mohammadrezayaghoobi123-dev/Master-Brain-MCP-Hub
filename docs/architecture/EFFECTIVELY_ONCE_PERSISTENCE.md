@@ -109,6 +109,26 @@ The following revalidation was completed after the original 2026-12-02 evidence 
 The real integration run re-exercised concurrent and sequential replay, same-key/different-payload conflict, compatibility without the optional header, response loss after Backend commit, Backend process restart and replay, authenticated reads, deletion, CORS allow/deny/preflight, and legacy/canonical store isolation. The Backend commit was verified inside the workflow before startup.
 
 The ordinary CI job intentionally skips the environment-dependent integration test; the separate integration workflow is mandatory evidence for the pinned Backend boundary. Both workflows passed for the exact Hub candidate above. The evidence remains limited to disposable CI infrastructure and does not establish deployed-production conformance.
+## Integration continuation (2026-12-10)
+
+This continuation records the post-PR-60 Integration state. The earlier historical records remain unchanged.
+
+| Item | Exact evidence | What it establishes |
+|---|---|---|
+| SQLite scale benchmark | PR #61 candidate `cba97b56082bd496110167a29c06d59f7a94e207`; run `48508179178`, job `149019321757` | Successful 10,000-row sequential CI sample on Node 24 / Ubuntu x64 / SQLite 3.54.1; 5,000 committed rows and 5,000 audited `not_stored` resolutions. This is not a concurrent or production-scale benchmark. |
+| Benchmark integration merge | PR #61 merge commit `87366aa540a7fee092b834d05716189730df2164` | Benchmark harness and CI step are present in Integration. |
+| Semantic capability correction | PR #64 candidate `601a05df98880dc5450b4d07dace34ef92d93a01`; merge commit `e45ebdd71ac8ed910883cf945efe12ad97b8e494` | Hub preserves the pinned Backend's `SEMANTIC_SEARCH_UNAVAILABLE` HTTP 501 as a typed error and does not retry or fall back to keyword/hybrid. |
+| Semantic Backend integration | Run `48510139854`, job `149025999411` | Successful real Hub client run against pinned Backend `489d086d38f46165084c7b6c5bf918be83f9fa0a`; the semantic 501 integration assertion passed. |
+| Semantic PR quality matrix | Run `48510140109` | Node 22.14.0, 24, and 26 quality jobs plus moderate-or-higher dependency audit completed successfully. |
+| Windows SQLite test harness correction | PR #65 candidate `68f31bc2fc66672f48f9e619319189196f112d46`; merge commit `1d6b9068f951a467ed92eba6d90c47ae7b9de5f4` | Test-only fix closes both simulated SQLite middleware handles before temp cleanup and relaxes a host-sensitive 250 ms assertion to a 1 s bound, still below the 5 s default busy wait. No runtime SQLite behavior changed. |
+| Final unit test suite | Run `48511188098`, Node 22.14.0 job `149029578698` | 292 passed; 1 skipped because the real Backend environment is exercised by the separate integration workflow. |
+| Final Hub CI and dependency audit | Run `48511188098` | Node 22.14.0, 24, and 26 quality jobs passed; npm audit completed successfully. |
+| Final real Hub–Backend integration | Run `48511187959`, job `149029578061` | Pinned Backend verification, isolated PostgreSQL initialization, Hub/Backend integration, and process-restart workflow completed successfully. |
+| Current Integration head | `1d6b9068f951a467ed92eba6d90c47ae7b9de5f4` | Exact current Integration snapshot after PR #65. |
+| Main comparison | Main `07c0a5c392a50fbd1b4adde93be033f406e76243`; Integration `1d6b9068f951a467ed92eba6d90c47ae7b9de5f4` | Integration is 171 commits ahead and 0 behind; Main is an ancestor and was not modified. |
+
+The semantic result is deliberately narrow: it proves that the Hub reports the pinned Backend's current unavailability honestly. It does not implement vector retrieval or establish semantic ranking quality. The 10k SQLite benchmark is sequential and single-process; multi-process contention, crash/restart under load, representative Windows storage, and production-scale durability remain separate proof obligations.
+
 ## Known limitations and unresolved risks
 
 1. **No deployed conformance:** the tested Backend commit is on the repository's main branch, but no production or staging deployment identity was supplied or verified. Deployment conformance remains UNKNOWN.
