@@ -97,4 +97,5 @@ export type ErrorCode =
   | 'ANALYSIS_FAILED'
   | 'INTERNAL_ERROR'
   | 'UNKNOWN_TOOL'
-  | 'DISABLED';
+  | 'DISABLED'
+  | 'SEMANTIC_SEARCH_UNAVAILABLE';

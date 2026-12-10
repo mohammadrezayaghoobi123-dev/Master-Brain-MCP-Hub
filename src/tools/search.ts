@@ -11,7 +11,9 @@ export const searchSchema = z.object({
     .enum(['semantic', 'keyword', 'hybrid'])
     .optional()
     .default('hybrid')
-    .describe('Suchmodus'),
+    .describe(
+      'Backend-enforced search mode; semantic may return an explicit unavailable error and never silently falls back'
+    ),
   type: z.enum(MEMORY_TYPES).optional().describe('Filtern nach Typ'),
   tags: z.array(z.string()).optional().describe('Filtern nach Tags'),
   limit: z.number().min(1).max(50).optional().default(10).describe('Max. Ergebnisse'),
@@ -53,7 +55,7 @@ export async function brainSearch(input: SearchInput): Promise<MCPToolResult> {
 export const searchToolDefinition = {
   name: 'brain_search',
   description:
-    'Durchsucht das Master Brain nach gespeichertem Wissen (semantic / keyword / hybrid).',
+    'Searches saved Brain knowledge using keyword, semantic, or hybrid mode. Semantic availability is enforced by the Backend; unavailable semantic search returns a structured error without fallback.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -62,7 +64,8 @@ export const searchToolDefinition = {
         type: 'string',
         enum: ['semantic', 'keyword', 'hybrid'],
         default: 'hybrid',
-        description: 'Suchmodus',
+        description:
+          'Backend-enforced mode; semantic may be unavailable and never silently falls back',
       },
       type: {
         type: 'string',

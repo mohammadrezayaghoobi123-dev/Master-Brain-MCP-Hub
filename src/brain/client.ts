@@ -179,6 +179,17 @@ export class BrainClient {
           (typeof body.error === 'string' && body.error) ||
           `HTTP ${response.status}`;
 
+        const backendCode =
+          (typeof body.code === 'string' && body.code) ||
+          (typeof body.error === 'string' && body.error) ||
+          undefined;
+        if (backendCode === 'SEMANTIC_SEARCH_UNAVAILABLE') {
+          throw new AppError('SEMANTIC_SEARCH_UNAVAILABLE', message, {
+            status: response.status,
+            endpoint,
+            backendCode,
+          });
+        }
         if (response.status === 429) {
           throw new AppError('RATE_LIMITED', message, { status: response.status });
         }

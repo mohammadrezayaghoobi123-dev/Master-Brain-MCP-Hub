@@ -4,7 +4,7 @@
 > Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Präzisierung wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
 
 **Version:** 1.1.1  
-**Letzte Änderung:** 2026-11-28  
+**Letzte Änderung:** 2026-12-09
 **Änderungsfreigabe:** project owner (explicit authorization)  
 **Conformance-Hinweis:** Dieses Dokument definiert die erwartete Hub↔Backend-Schnittstelle. Es beweist nicht, dass ein bestimmter deployed Backend-Endpoint diese Spezifikation erfüllt; dafür ist ein separater, gegen eine identifizierte Backend-Version ausgeführter Contract-Test erforderlich.
 
@@ -36,6 +36,7 @@
 | 404 | Not Found |
 | 429 | Too Many Requests |
 | 500 | Internal Server Error |
+| 501 | Capability not implemented / unavailable |
 
 For `POST /api/brain/entries`, only **200** and **201** are documented success statuses. A generic 2xx status is not sufficient to confirm persistence: 202 does not confirm that the write is complete, and 204 provides no `BrainEntry` representation.
 
@@ -86,7 +87,7 @@ The Hub derives `Idempotency-Key` as SHA-256 over the domain-separated canonical
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
 | q | string | required | search query |
-| mode | semantic\|keyword\|hybrid | hybrid | |
+| mode | semantic\|keyword\|hybrid | hybrid | `semantic` is declared but currently returns HTTP 501 until Backend retrieval is implemented; no fallback is performed. |
 | type | MemoryType | — | optional filter |
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
@@ -101,6 +102,14 @@ The Hub derives `Idempotency-Key` as SHA-256 over the domain-separated canonical
 }
 ```
 Each returned entry follows the `BrainEntry` domain contract referenced above.
+
+**Response 501 — semantic unavailable (current pinned Backend behavior):**
+```json
+{
+  "error": "SEMANTIC_SEARCH_UNAVAILABLE"
+}
+```
+The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Backend remains authoritative for availability. The Hub preserves this machine-readable error and MUST NOT retry or substitute `keyword` or `hybrid`.
 
 ### GET /api/brain/stats
 **Auth:** Required Bearer token  
@@ -133,3 +142,4 @@ Each returned entry follows the `BrainEntry` domain contract referenced above.
 |-------|----------|---------------|
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
 | 2026-11-28 | Referenced canonical BrainEntry constraints, specified POST success statuses, and documented the external Backend conformance boundary | project owner (explicit authorization) |
+| 2026-12-09 | Documented semantic mode as declared but unavailable (HTTP 501); no fallback | project owner (explicit authorization) |
