@@ -14,7 +14,7 @@
 
 ### Request Format
 - Content-Type: `application/json`
-- Auth: `Authorization: Bearer <token>` (optional if network-trusted)
+- Auth: `Authorization: Bearer <BRAIN_API_KEY>` required for every protected Brain route; only `GET /api/brain/health` is public. `BRAIN_API_KEY` must equal the Backend's `API_TOKEN`.
 
 ### Error Format
 ```json
@@ -44,7 +44,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 ## Brain Endpoints (implemented by client)
 
 ### GET /api/brain/health
-**Auth:** Optional  
+**Auth:** None  
 **Response 200:**
 ```json
 {
@@ -54,7 +54,8 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 ```
 
 ### POST /api/brain/entries
-**Auth:** Bearer recommended  
+**Auth:** Required Bearer token  
+**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. The header is optional for compatibility, but the Hub sends it to make retries safe.  
 **Request:**
 ```json
 {
@@ -77,9 +78,10 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 
 **Hub confirmation rule:** The Hub treats a save as confirmed only when the HTTP status is 200 or 201 **and** the returned body satisfies the complete `BrainEntry` domain contract. A missing, unreadable, malformed, or out-of-contract response after a dispatched write is an ambiguous outcome and remains in local `UNKNOWN` quarantine; it is not automatically retried. This is a client safety rule, not evidence that the deployed Backend has been tested for conformance.
 
-The Hub sends `Idempotency-Key: <content hash>` when a content hash is available. Backend support for this header is optional/unverified unless the deployed Backend is independently proven to implement it. No end-to-end exactly-once guarantee is made.
+The Hub derives `Idempotency-Key` as SHA-256 over the domain-separated canonical JSON representation of the exact serialized BrainEntry request body. This receiver-side request identity is distinct from the Auto-Memory interaction content hash. The Backend header remains optional for API compatibility; the pinned Backend revision and disposable PostgreSQL integration environment are verified by `.github/workflows/backend-contract-integration.yml`. Deployed Backend conformance remains UNKNOWN until the deployed revision and configuration are independently identified and tested. No end-to-end exactly-once guarantee is made.
 
 ### GET /api/brain/search
+**Auth:** Required Bearer token  
 **Query parameters:**
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
@@ -101,6 +103,7 @@ The Hub sends `Idempotency-Key: <content hash>` when a content hash is available
 Each returned entry follows the `BrainEntry` domain contract referenced above.
 
 ### GET /api/brain/stats
+**Auth:** Required Bearer token  
 **Response 200:**
 ```json
 {
@@ -113,11 +116,13 @@ Each returned entry follows the `BrainEntry` domain contract referenced above.
 ```
 
 ### GET /api/brain/recent
+**Auth:** Required Bearer token  
 **Query parameters:** `limit` (default 10), `type` (optional MemoryType)
 
 **Response 200:** array of `BrainEntry`. Each returned entry follows the `BrainEntry` domain contract referenced above.
 
 ### DELETE /api/brain/entries/:id
+**Auth:** Required Bearer token  
 **Response 200:** empty or `{ "ok": true }`.
 
 ---

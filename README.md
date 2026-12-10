@@ -64,6 +64,10 @@ npm start
 
 Do **not** embed production hostnames or secrets in tracked files.
 
+## Backend authentication
+
+`GET /api/brain/health` is unauthenticated. Every other Brain API route used by this Hub requires `Authorization: Bearer <BRAIN_API_KEY>`. The value must match the Backend's `API_TOKEN`; network trust does not bypass the Backend middleware. Configure it before using search, save, stats, recent, or delete.
+
 ## MCP Tools
 
 | Tool | Description |
@@ -147,7 +151,7 @@ See `.env.example`. Critical variables:
 | Variable | Purpose |
 |----------|---------|
 | `BRAIN_API_URL` | Backend base URL |
-| `BRAIN_API_KEY` | Optional bearer token |
+| `BRAIN_API_KEY` | Required Bearer token for protected Backend routes; must match `API_TOKEN` on Master_Brain Backend |
 | `ANTHROPIC_API_KEY` | Required if Auto-Memory enabled |
 | `AUTO_MEMORY_ENABLED` | `true` / `false` |
 | `AUTO_MEMORY_MIN_CONFIDENCE` | `0.0`–`1.0` |

@@ -60,6 +60,45 @@ for (const backend of backends) {
       expect(listed.map((row) => row.hashPrefix).sort()).toEqual([hex(1).slice(0, 12), hex(2).slice(0, 12)]);
     });
 
+    it('does not resolve UNKNOWN until the original request in-flight budget has elapsed', () => {
+      const now = 1_700_000_000_000;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        const hash = hex(101);
+        const token = store.claim(hash, 5);
+        expect(token).not.toBeNull();
+        expect((store as any).markUnknown(hash, token, 120_000)).toBe(true);
+
+        expect(store.resolveUnknown(hash, {
+          outcome: 'not_stored',
+          operator: 'ops',
+          minAgeMs: 0,
+          now: now + 119_999,
+        })).toEqual({ ok: false, reason: 'in_flight' });
+        expect(store.status(hash)).toBe('unknown');
+
+        expect(store.resolveUnknown(hash, {
+          outcome: 'not_stored',
+          operator: 'ops',
+          minAgeMs: 0,
+          now: now + 120_000,
+        })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored' });
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('rejects invalid in-flight budgets without changing the pending claim', () => {
+      const hash = hex(102);
+      const token = store.claim(hash, 5);
+      expect(token).not.toBeNull();
+
+      expect(() => (store as any).markUnknown(hash, token, 0)).toThrow(/inFlightBudgetMs must be a positive finite number/);
+      expect(store.status(hash)).toBe('pending');
+      expect((store as any).markUnknown(hash, token, 1_000)).toBe(true);
+      expect(store.status(hash)).toBe('unknown');
+    });
+
     it('not_stored removes the quarantine, makes the content claimable again and writes an audit record', () => {
       const token = quarantine(store, hex(10));
       const result = store.resolveUnknown(hex(10).slice(0, 16), {
@@ -95,6 +134,42 @@ for (const backend of backends) {
       expect(store.status(hex(11))).toBe('committed');
       expect(store.unknownStats().count).toBe(0);
       expect(store.claim(hex(11), 5)).toBeNull();
+    });
+
+    it('rejects invalid runtime resolution options without changing UNKNOWN or writing audit', () => {
+      quarantine(store, hex(22));
+
+      expect(() => store.resolveUnknown(hex(22), {
+        outcome: 'erase',
+        operator: 'operator',
+        minAgeMs: 0,
+      } as never)).toThrow(/outcome must be not_stored or stored/);
+
+      expect(() => store.resolveUnknown(hex(22), {
+        outcome: 'not_stored',
+        operator: 'operator',
+        minAgeMs: -1,
+      })).toThrow(/minAgeMs must be a non-negative safe integer/);
+
+      expect(() => store.resolveUnknown(hex(22), {
+        outcome: 'not_stored',
+        operator: 'operator',
+        minAgeMs: 0,
+        now: Number.NaN,
+      })).toThrow(/now must be a safe integer timestamp/);
+
+      const unknownSince = store.listUnknown().find((entry) => entry.hashPrefix === hex(22).slice(0, 12))?.unknownSince;
+      expect(unknownSince).not.toBeNull();
+      expect(() => store.resolveUnknown(hex(22), {
+        outcome: 'stored',
+        operator: 'operator',
+        minAgeMs: MIN,
+        ttlMinutes: -1,
+        now: unknownSince as number,
+      })).toThrow(/ttlMinutes must be a positive finite number/);
+
+      expect(store.status(hex(22))).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
     });
 
     it('never touches pending or committed rows', () => {
@@ -202,6 +277,86 @@ describe('operator resolution — SQLite durability', () => {
     dir = mkdtempSync(join(tmpdir(), 'dedup-op-dur-'));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('persists the per-write in-flight deadline across a SQLite restart', () => {
+    const path = join(dir, 'dedup.sqlite');
+    const now = 1_700_000_000_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    let first: DedupStore | undefined;
+    let reopened: DedupStore | undefined;
+    try {
+      first = createDedupStore(path, { requireSqlite: true });
+      const hash = hex(94);
+      const token = first.claim(hash, 5);
+      expect(token).not.toBeNull();
+      expect((first as any).markUnknown(hash, token, 90_000)).toBe(true);
+      first.close();
+      first = undefined;
+
+      reopened = createDedupStore(path, { requireSqlite: true });
+      expect(reopened.resolveUnknown(hash, {
+        outcome: 'not_stored',
+        operator: 'ops',
+        minAgeMs: 0,
+        now: now + 89_999,
+      })).toEqual({ ok: false, reason: 'in_flight' });
+      expect(reopened.status(hash)).toBe('unknown');
+      expect(reopened.resolveUnknown(hash, {
+        outcome: 'not_stored',
+        operator: 'ops',
+        minAgeMs: 0,
+        now: now + 90_000,
+      })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12) });
+    } finally {
+      first?.close();
+      reopened?.close();
+      clock.mockRestore();
+    }
+  });
+
+  it('additively opens a pre-deadline SQLite schema and keeps legacy UNKNOWN rows resolvable only after the supplied minimum age', () => {
+    const path = join(dir, 'legacy-dedup.sqlite');
+    const Database = require('better-sqlite3') as new (filename: string) => {
+      exec(sql: string): void;
+      close(): void;
+    };
+    const legacy = new Database(path);
+    const hash = hex(95);
+    const unknownSince = 1_700_000_000_000;
+    try {
+      legacy.exec(`
+        CREATE TABLE content_hashes (
+          hash TEXT PRIMARY KEY,
+          expires_at INTEGER NOT NULL,
+          state TEXT NOT NULL DEFAULT 'committed',
+          owner TEXT,
+          unknown_since INTEGER
+        );
+        INSERT INTO content_hashes(hash, expires_at, state, owner, unknown_since)
+        VALUES ('${hash}', ${Number.MAX_SAFE_INTEGER}, 'unknown', 'legacy-owner', ${unknownSince});
+      `);
+    } finally {
+      legacy.close();
+    }
+
+    const migrated = createDedupStore(path, { requireSqlite: true });
+    try {
+      expect(migrated.resolveUnknown(hash, {
+        outcome: 'not_stored',
+        operator: 'ops',
+        minAgeMs: 1_000,
+        now: unknownSince + 999,
+      })).toEqual({ ok: false, reason: 'too_recent' });
+      expect(migrated.resolveUnknown(hash, {
+        outcome: 'not_stored',
+        operator: 'ops',
+        minAgeMs: 1_000,
+        now: unknownSince + 1_000,
+      })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12) });
+    } finally {
+      migrated.close();
+    }
+  });
 
   it('survives a restart: unresolved UNKNOWN stays quarantined, resolutions and audit persist', () => {
     const path = join(dir, 'dedup.sqlite');
@@ -468,6 +623,27 @@ describe('dedup-admin CLI', () => {
     expect(out.join('\\n')).toContain('Dry run only');
   });
 
+  it('uses the configured Brain timeout as a conservative floor for legacy UNKNOWN rows', () => {
+    const savedTimeout = process.env.BRAIN_TIMEOUT_MS;
+    process.env.BRAIN_TIMEOUT_MS = String(30 * MIN);
+    try {
+      const hash = hex(106);
+      quarantine(store, hash);
+      const unknownSince = store.listUnknown().find((row) => row.hashPrefix === hash.slice(0, 12))?.unknownSince as number;
+      const args = ['resolve', hash.slice(0, 12), '--outcome', 'not_stored', '--yes'];
+
+      expect(runCli(args, { store, io, operator: 'ops', now: unknownSince + 20 * MIN })).toBe(EXIT_REFUSED);
+      expect(err.join('\n')).toContain('61-minute safety age');
+      expect(store.status(hash)).toBe('unknown');
+
+      expect(runCli(args, { store, io, operator: 'ops', now: unknownSince + 60 * MIN + 1_000 })).toBe(EXIT_OK);
+      expect(store.status(hash)).toBeNull();
+    } finally {
+      if (savedTimeout === undefined) delete process.env.BRAIN_TIMEOUT_MS;
+      else process.env.BRAIN_TIMEOUT_MS = savedTimeout;
+    }
+  });
+
   it('resolve --yes applies, records the operator and the note, and audit prints it', () => {
     quarantine(store, hex(102));
     const code = runCli(
@@ -486,7 +662,7 @@ describe('dedup-admin CLI', () => {
     quarantine(store, hex(103));
     const args = ['resolve', hex(103).slice(0, 12), '--outcome', 'not_stored', '--yes'];
     expect(runCli(args, { store, io })).toBe(EXIT_REFUSED);
-    expect(err.join('\n')).toContain('less than 10 minutes');
+    expect(err.join('\n')).toContain('minimum 10-minute safety age');
     expect(store.status(hex(103))).toBe('unknown');
     expect(runCli([...args, '--min-age-minutes', '0.0001'], { store, io, now: Date.now() + MIN })).toBe(EXIT_USAGE);
     expect(err.join('\n')).toContain('cannot be lowered');
@@ -511,16 +687,19 @@ describe('quarantine log line', () => {
   let server: Server;
   let received = 0;
   let status = 500;
+  let responseBody = '{}';
   const savedUrl = process.env.BRAIN_API_URL;
 
   beforeEach(async () => {
     received = 0;
+    status = 500;
+    responseBody = '{}';
     server = createServer((req, res) => {
       req.resume();
       req.on('end', () => {
         received += 1;
         res.writeHead(status, { 'content-type': 'application/json' });
-        res.end('{}');
+        res.end(responseBody);
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -537,6 +716,8 @@ describe('quarantine log line', () => {
   });
 
   it('logs only a 12-character hash prefix when a write stays UNKNOWN, and the operator can then resolve it', async () => {
+    const savedTimeout = process.env.BRAIN_TIMEOUT_MS;
+    process.env.BRAIN_TIMEOUT_MS = '1000';
     const lines: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       lines.push(args.map(String).join(' '));
@@ -566,14 +747,31 @@ describe('quarantine log line', () => {
       });
       expect(received).toBe(1);
       expect(
-        dedup.resolveUnknown(entry.hashPrefix, { outcome: 'not_stored', operator: 'ops', minAgeMs: 0 })
+        dedup.resolveUnknown(entry.hashPrefix, {
+          outcome: 'not_stored',
+          operator: 'ops',
+          minAgeMs: 0,
+          now: (entry.unknownSince as number) + 3_000,
+        })
       ).toMatchObject({ ok: true });
       status = 201;
-      await expect(middleware.processInteraction('log-req', 'log-res', { tool: 'api' })).rejects.toBeDefined();
-      expect(received).toBe(2); // the retry was dispatched again only after explicit resolution
+      responseBody = JSON.stringify({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: 's',
+        tags: ['safe'],
+        timestamp: new Date().toISOString(),
+        source: { tool: 'auto-memory' },
+      });
+      await expect(
+        middleware.processInteraction('log-req', 'log-res', { tool: 'api' })
+      ).resolves.toMatchObject({ saved: true });
+      expect(received).toBe(2); // retry dispatched only after explicit operator resolution
     } finally {
       middleware.close();
       status = 500;
+      if (savedTimeout === undefined) delete process.env.BRAIN_TIMEOUT_MS;
+      else process.env.BRAIN_TIMEOUT_MS = savedTimeout;
     }
   });
 });

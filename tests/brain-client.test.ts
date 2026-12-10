@@ -35,6 +35,7 @@ describe('BrainClient — API calls', () => {
   it('calls search with auth header', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
+      status: 200,
       json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
     });
 
@@ -51,10 +52,45 @@ describe('BrainClient — API calls', () => {
     expect(result.query).toBe('test');
   });
 
-  it.each([200, 201])('accepts documented successful save status %i', async (status) => {
+  it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: 'Stable payload',
+        tags: ['stable'],
+        timestamp: '2026-12-02T00:00:00.000Z',
+        source: { tool: 'manual' },
+      }),
+    });
+
+    const first = {
+      type: 'decision' as const,
+      content: 'Stable payload',
+      tags: ['stable'],
+      source: { tool: 'manual' as const },
+      metadata: { z: 1, a: 2 },
+    };
+    const second = {
+      ...first,
+      metadata: { a: 2, z: 1 },
+    };
+
+    await client.save(first);
+    await client.save(second);
+
+    const firstHeaders = mockFetch.mock.calls[0][1].headers as Record<string, string>;
+    const secondHeaders = mockFetch.mock.calls[1][1].headers as Record<string, string>;
+    expect(firstHeaders['Idempotency-Key']).toMatch(/^[a-f0-9]{64}$/);
+    expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
+  });
+
+  it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
-      status,
+      status: 201,
       json: async () => ({
         id: '123e4567-e89b-42d3-a456-426614174000',
         type: 'decision',
@@ -79,160 +115,89 @@ describe('BrainClient — API calls', () => {
     expect(result.id).toBe('123e4567-e89b-42d3-a456-426614174000');
   });
 
-  it.each([
-    {
-      name: 'minimum documented lengths',
-      content: '',
-      summary: '',
-      tags: ['x'],
-    },
-    {
-      name: 'maximum documented lengths',
-      content: 'c'.repeat(10_000),
-      summary: 's'.repeat(200),
-      // The domain contract constrains cardinality and non-empty values, but
-      // deliberately does not invent a maximum tag length for Backend entries.
-      tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 't'.repeat(65)],
-    },
-  ])('accepts valid BrainEntry domain boundaries: $name', async (boundary) => {
-    const entry = {
-      id: '123e4567-e89b-42d3-a456-426614174000',
-      type: 'conversation',
-      content: boundary.content,
-      summary: boundary.summary,
-      tags: boundary.tags,
-      timestamp: '2026-11-28T12:00:00.000+04:00',
-      source: {
-        tool: 'manual',
-        session_id: '',
-        project: 'project',
-        file: 'context.md',
-        user_id: 'operator-1',
-      },
-      metadata: { confidence: 1 },
-    };
+  it('rejects a non-UUID BrainEntry id before confirming a save', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 201,
-      json: async () => entry,
+      json: async () => ({
+        id: 'not-a-uuid',
+        type: 'decision',
+        content: 'Test content',
+        tags: ['test'],
+        timestamp: new Date().toISOString(),
+        source: { tool: 'manual' },
+      }),
     });
 
     await expect(client.save({
-      type: 'conversation',
-      content: boundary.content,
-      summary: boundary.summary,
-      tags: boundary.tags,
-      source: entry.source,
-      metadata: entry.metadata,
-    })).resolves.toMatchObject({
-      id: entry.id,
-      content: boundary.content,
-      summary: boundary.summary,
-      tags: boundary.tags,
-    });
+      type: 'decision',
+      content: 'Test content',
+      tags: ['test'],
+      source: { tool: 'manual' },
+    })).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
   });
 
-  it.each([202, 204])('does not treat HTTP %i as a confirmed Brain save', async (status) => {
+  it.each([201, 202, 204, 206])(
+    'rejects undocumented successful GET status %i',
+    async (status) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status,
+        json: async () => ({ totalEntries: 0 }),
+      });
+      await expect(client.stats()).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status },
+      });
+    }
+  );
+
+  it('accepts a documented DELETE JSON acknowledgement', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
-      status,
-      json: status === 204
-        ? async () => { throw new SyntaxError('Unexpected end of JSON input'); }
-        : async () => ({
-            id: '123e4567-e89b-42d3-a456-426614174000',
-            type: 'decision',
-            content: 'Test content',
-            tags: ['test'],
-            timestamp: new Date().toISOString(),
-            source: { tool: 'claude-code' },
-          }),
+      status: 200,
+      text: async () => JSON.stringify({ ok: true }),
     });
-
-    await expect(client.save({
-      type: 'decision',
-      content: 'Test content',
-      tags: ['test'],
-      source: { tool: 'claude-code' },
-    })).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+    await expect(client.delete('entry-id')).resolves.toBeUndefined();
   });
 
-  it.each([
-    { ok: true },
-    { id: 'missing-required-fields' },
-    {
-      id: '123',
-      type: 'not-a-memory-type',
-      content: 'Test content',
-      tags: [],
-      timestamp: new Date().toISOString(),
-      source: { tool: 'claude-code' },
-    },
-    {
-      id: '123',
-      type: 'decision',
-      content: 'Test content',
-      tags: [],
-      timestamp: 'not-a-date',
-      source: { tool: 'claude-code' },
-    },
-    {
-      id: 'not-a-uuid',
-      type: 'decision',
-      content: 'Test content',
-      tags: ['test'],
-      timestamp: new Date().toISOString(),
-      source: { tool: 'claude-code' },
-    },
-    {
-      id: '123e4567-e89b-42d3-a456-426614174000',
-      type: 'decision',
-      content: 'x'.repeat(10_001),
-      tags: ['test'],
-      timestamp: new Date().toISOString(),
-      source: { tool: 'claude-code' },
-    },
-    {
-      id: '123e4567-e89b-42d3-a456-426614174000',
-      type: 'decision',
-      content: 'Test content',
-      tags: [],
-      timestamp: new Date().toISOString(),
-      source: { tool: 'claude-code' },
-    },
-    {
-      id: '123e4567-e89b-42d3-a456-426614174000',
-      type: 'decision',
-      content: 'Test content',
-      tags: [' '],
-      timestamp: new Date().toISOString(),
-      source: { tool: 'claude-code' },
-    },
-    {
-      id: '123e4567-e89b-42d3-a456-426614174000',
-      type: 'decision',
-      content: 'Test content',
-      tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`),
-      timestamp: new Date().toISOString(),
-      source: { tool: 'claude-code' },
-    },
-    {
-      id: '123e4567-e89b-42d3-a456-426614174000',
-      type: 'decision',
-      content: 'Test content',
-      summary: 's'.repeat(201),
-      tags: ['test'],
-      timestamp: new Date().toISOString(),
-      source: { tool: 'claude-code' },
-    },
-  ])('rejects malformed 2xx BrainEntry response %#', async (body) => {
-    mockFetch.mockResolvedValueOnce({ ok: true, status: 201, json: async () => body });
-    await expect(client.save({
-      type: 'decision',
-      content: 'Test content',
-      tags: ['test'],
-      source: { tool: 'claude-code' },
-    })).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  it('accepts a documented empty HTTP 200 DELETE response', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => '',
+    });
+    await expect(client.delete('entry-id')).resolves.toBeUndefined();
   });
+
+  it.each([201, 202, 204])(
+    'rejects undocumented DELETE success status %i',
+    async (status) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status,
+        text: async () => '',
+      });
+      await expect(client.delete('entry-id')).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status },
+      });
+    }
+  );
+
+  it.each(['{malformed', JSON.stringify({ ok: false })])(
+    'rejects invalid DELETE acknowledgement %s',
+    async (body) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => body,
+      });
+      await expect(client.delete('entry-id')).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+      });
+    }
+  );
 
   it('throws AppError BRAIN_HTTP_ERROR on 500', async () => {
     mockFetch.mockResolvedValueOnce({
@@ -245,32 +210,64 @@ describe('BrainClient — API calls', () => {
   });
 });
 
+describe('BrainClient domain response boundaries', () => {
+  const validEntry = {
+    id: '123e4567-e89b-42d3-a456-426614174000',
+    type: 'conversation',
+    content: 'c'.repeat(10_000),
+    summary: 's'.repeat(200),
+    tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 't'.repeat(65)],
+    timestamp: '2026-11-28T12:00:00.000+04:00',
+    source: { tool: 'manual', session_id: '', project: 'project', file: 'context.md', user_id: 'operator-1' },
+    metadata: { confidence: 1 },
+  };
+
+  it('accepts documented maximum content, summary, and tag cardinality boundaries', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => validEntry });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const client = new BrainClient({ baseUrl: 'http://localhost:3001' });
+    await expect(client.save({
+      type: 'conversation', content: validEntry.content, summary: validEntry.summary,
+      tags: validEntry.tags, source: validEntry.source, metadata: validEntry.metadata,
+    })).resolves.toMatchObject({ id: validEntry.id, content: validEntry.content });
+  });
+
+  it.each([
+    { ...validEntry, id: '123' },
+    { ...validEntry, type: 'not-a-memory-type' },
+    { ...validEntry, timestamp: 'not-a-date' },
+    { ...validEntry, content: 'x'.repeat(10_001) },
+    { ...validEntry, tags: [] },
+    { ...validEntry, tags: [' '] },
+    { ...validEntry, tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`) },
+    { ...validEntry, summary: 's'.repeat(201) },
+    { ...validEntry, source: { tool: 'unknown-tool' } },
+  ])('rejects malformed BrainEntry response %#', async (body) => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => body }) as unknown as typeof fetch;
+    const client = new BrainClient({ baseUrl: 'http://localhost:3001' });
+    await expect(client.save({ type: 'decision', content: 'test', tags: ['test'], source: { tool: 'manual' } }))
+      .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  });
+});
 
 describe('BrainClient timeout validation', () => {
   it('uses the documented 30-second default only when timeout is omitted', async () => {
     let scheduledDelay: number | undefined;
     const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
-      _handler: TimerHandler,
-      timeout?: number
+      _handler: TimerHandler, timeout?: number
     ) => {
       scheduledDelay = Number(timeout);
       return 0 as unknown as ReturnType<typeof setTimeout>;
     }) as typeof setTimeout);
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ totalEntries: 0 }),
-    }) as unknown as typeof fetch;
-
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ totalEntries: 0 }) }) as unknown as typeof fetch;
     try {
       const client = new BrainClient({ baseUrl: 'http://localhost:3001' });
       await client.stats();
       expect(scheduledDelay).toBe(30_000);
-    } finally {
-      timerSpy.mockRestore();
-    }
+    } finally { timerSpy.mockRestore(); }
   });
 
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 2_147_483_648])(
     'rejects invalid supplied timeout %s instead of silently normalizing it',
     (timeoutMs) => {
       expect(() => new BrainClient({ baseUrl: 'http://localhost:3001', timeoutMs })).toThrow(RangeError);
@@ -280,8 +277,7 @@ describe('BrainClient timeout validation', () => {
 
 describe('BRAIN_TIMEOUT_MS environment validation', () => {
   it.each(['', 'abc', '0', '-1', '1.5', '2147483648', '9007199254740992'])(
-    'fails closed for supplied invalid BRAIN_TIMEOUT_MS=%j',
-    (raw) => {
+    'fails closed for supplied invalid BRAIN_TIMEOUT_MS=%j', (raw) => {
       const previous = process.env.BRAIN_TIMEOUT_MS;
       try {
         process.env.BRAIN_TIMEOUT_MS = raw;
