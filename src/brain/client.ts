@@ -9,6 +9,11 @@ import type {
 } from '../types/index.js';
 import { MEMORY_TYPES } from '../types/index.js';
 import { AppError } from '../lib/errors.js';
+import {
+  assertPositiveSafeIntegerMs,
+  DEFAULT_BRAIN_TIMEOUT_MS,
+  parsePositiveSafeIntegerEnv,
+} from '../lib/time-budget.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -119,7 +124,10 @@ export class BrainClient {
   constructor(config: BrainClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/$/, '');
     this.apiKey = config.apiKey;
-    this.timeoutMs = config.timeoutMs ?? 30_000;
+    this.timeoutMs = assertPositiveSafeIntegerMs(
+      config.timeoutMs ?? DEFAULT_BRAIN_TIMEOUT_MS,
+      'timeoutMs'
+    );
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -304,7 +312,7 @@ export function getBrainClient(): BrainClient {
   if (!brainClient) {
     const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:3001';
     const apiKey = process.env.BRAIN_API_KEY || undefined;
-    const timeoutMs = Number(process.env.BRAIN_TIMEOUT_MS) || 30_000;
+    const timeoutMs = parsePositiveSafeIntegerEnv('BRAIN_TIMEOUT_MS', DEFAULT_BRAIN_TIMEOUT_MS);
     brainClient = new BrainClient({ baseUrl, apiKey, timeoutMs });
   }
   return brainClient;

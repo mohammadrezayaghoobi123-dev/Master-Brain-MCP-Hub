@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { BrainClient } from '../src/brain/client.js';
+import { BrainClient, _resetBrainClientForTests, getBrainClient } from '../src/brain/client.js';
 import { AppError } from '../src/lib/errors.js';
 
 describe('BrainClient', () => {
@@ -208,4 +208,86 @@ describe('BrainClient — API calls', () => {
 
     await expect(client.stats()).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
   });
+});
+
+describe('BrainClient domain response boundaries', () => {
+  const validEntry = {
+    id: '123e4567-e89b-42d3-a456-426614174000',
+    type: 'conversation',
+    content: 'c'.repeat(10_000),
+    summary: 's'.repeat(200),
+    tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 't'.repeat(65)],
+    timestamp: '2026-11-28T12:00:00.000+04:00',
+    source: { tool: 'manual', session_id: '', project: 'project', file: 'context.md', user_id: 'operator-1' },
+    metadata: { confidence: 1 },
+  };
+
+  it('accepts documented maximum content, summary, and tag cardinality boundaries', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => validEntry });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const client = new BrainClient({ baseUrl: 'http://localhost:3001' });
+    await expect(client.save({
+      type: 'conversation', content: validEntry.content, summary: validEntry.summary,
+      tags: validEntry.tags, source: validEntry.source, metadata: validEntry.metadata,
+    })).resolves.toMatchObject({ id: validEntry.id, content: validEntry.content });
+  });
+
+  it.each([
+    { ...validEntry, id: '123' },
+    { ...validEntry, type: 'not-a-memory-type' },
+    { ...validEntry, timestamp: 'not-a-date' },
+    { ...validEntry, content: 'x'.repeat(10_001) },
+    { ...validEntry, tags: [] },
+    { ...validEntry, tags: [' '] },
+    { ...validEntry, tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`) },
+    { ...validEntry, summary: 's'.repeat(201) },
+    { ...validEntry, source: { tool: 'unknown-tool' } },
+  ])('rejects malformed BrainEntry response %#', async (body) => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => body }) as unknown as typeof fetch;
+    const client = new BrainClient({ baseUrl: 'http://localhost:3001' });
+    await expect(client.save({ type: 'decision', content: 'test', tags: ['test'], source: { tool: 'manual' } }))
+      .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  });
+});
+
+describe('BrainClient timeout validation', () => {
+  it('uses the documented 30-second default only when timeout is omitted', async () => {
+    let scheduledDelay: number | undefined;
+    const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      _handler: TimerHandler, timeout?: number
+    ) => {
+      scheduledDelay = Number(timeout);
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout);
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ totalEntries: 0 }) }) as unknown as typeof fetch;
+    try {
+      const client = new BrainClient({ baseUrl: 'http://localhost:3001' });
+      await client.stats();
+      expect(scheduledDelay).toBe(30_000);
+    } finally { timerSpy.mockRestore(); }
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 2_147_483_648])(
+    'rejects invalid supplied timeout %s instead of silently normalizing it',
+    (timeoutMs) => {
+      expect(() => new BrainClient({ baseUrl: 'http://localhost:3001', timeoutMs })).toThrow(RangeError);
+    }
+  );
+});
+
+describe('BRAIN_TIMEOUT_MS environment validation', () => {
+  it.each(['', 'abc', '0', '-1', '1.5', '2147483648', '9007199254740992'])(
+    'fails closed for supplied invalid BRAIN_TIMEOUT_MS=%j', (raw) => {
+      const previous = process.env.BRAIN_TIMEOUT_MS;
+      try {
+        process.env.BRAIN_TIMEOUT_MS = raw;
+        _resetBrainClientForTests();
+        expect(() => getBrainClient()).toThrow(RangeError);
+      } finally {
+        _resetBrainClientForTests();
+        if (previous === undefined) delete process.env.BRAIN_TIMEOUT_MS;
+        else process.env.BRAIN_TIMEOUT_MS = previous;
+      }
+    }
+  );
 });
