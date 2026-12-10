@@ -190,3 +190,69 @@ PR #69 was documentation-only. No push-triggered workflow run was returned for i
 - Do not treat ordinary CI as trusted security evidence.
 - Do not claim cross-store exactly-once semantics across Hub SQLite, Backend PostgreSQL, or a future Ledger.
 - This revalidation changes only this Hub audit document. It does not modify Hub runtime code, Backend, Security Engine, Ledger, Dashboard, Main, secrets, or Production.
+
+
+## Ledger source and Cloudflare deployment revalidation (2026-12-10)
+
+This section corrects F-02 above. The earlier conclusion that no Ledger implementation was located was too broad because it did not inspect the separate `Chat-gpt` repository. The corrected classification distinguishes source implementation, application wiring, and deployed bindings.
+
+### Source repository evidence
+
+Repository: `mohammadrezayaghoobi123-dev/Chat-gpt`, main at `c17d5385a62d2d1ea3be7ff7577b52be7ffafb8b`.
+
+| Artifact | Blob SHA | Observation |
+|---|---|---|
+| `cloud-engineering-connector/orchestrator-ledger.js` | `35662c3f39440e5bf3bcde0e7066100b5babc25d` | A substantial Cloudflare Durable Object Ledger implementation exists. It includes Task persistence, idempotency, lease fencing, audit events, reconciliation evidence, and transactional outbox paths. |
+| `cloud-engineering-connector/index.js` | `4685b218fad92f8fe5b913c7e710a1067458d3b5` | Exports `OrchestratorLedger` as a Durable Object class. |
+| `cloud-engineering-connector/orchestrator-admission.js` | `7fb085205b1d6ed39208e855b94e800ab7d74670` | Contains Task-bound admission grant normalization, Ed25519 grant creation, decoding, and verification utilities. |
+| `cloud-engineering-connector/test/orchestrator-admission.test.js` | `a67d99b2f8170553295b648ed3a0bd04a60fd17e` | Contains unit tests for canonical Task projection/digests, signed grants, signature tampering, scope substitution, expiry, key IDs, and key-ring validation. |
+| `cloud-engineering-connector/wrangler.toml` | `29017471a2589d8dfae43318df1dc39418c57d9a` | Declares `ORCHESTRATOR_LEDGER`, `TENANT_DIRECTORY`, and `KNOWLEDGE_STORE` Durable Object bindings for production and staging source configuration. |
+
+The Cloud Engineering Connector README explicitly limits its repository allowlist to `Chat-gpt` and says it is not project-agnostic. It also describes changes as draft-PR-only with no automatic merge. This is a separate cloud connector, not proof that the MCP Hub or the full Master Brain stack can currently invoke the Ledger.
+
+### Source-level integration gap remains
+
+The Ledger's current `createTask` method at the source revision above accepts `task`, `idempotencyKey`, `inputHash`, `now`, `workerId`, and `workerAssertion`. It verifies a system Scheduler assertion and consumes that assertion in the same local Durable Object transaction as Task persistence. It does **not** accept or verify a Task Admission grant, Tenant Directory decision, policy version, membership version, or signed authorization envelope.
+
+The separate `orchestrator-admission.js` grant utility therefore does not, by itself, close the Ledger admission boundary. The default `worker.js` imports and uses Tenant Directory authorization for its project operations, but inspection of the complete file found no `ORCHESTRATOR_LEDGER` reference and no `createTask` call. The class export and Wrangler binding declaration do not establish an application call path.
+
+The existing evidence-only audit `docs/evidence/2026-11-24-tenant-directory-ledger-admission-gap.md` in the Chat-gpt repository independently describes this same cross-Durable-Object authorization/freshness boundary. Its earlier Cloudflare metadata snapshot is historical; the deployment check below is a separate current read-only inspection.
+
+### Live Cloudflare binding inspection
+
+Read-only Cloudflare API inspection of the connected account returned these Worker scripts:
+
+- Production Worker `chat-gpt111`: latest listed deployment is version 35 (`b4667a11-aa74-49ca-8d29-2f7b62608de0`), at 100% traffic, created 2026-11-03.
+- Staging Worker `chat-gpt111-staging`: latest listed deployment is version 32 (`2a3283f0-f443-4d51-885c-e30e4ff7434a`), at 100% traffic, created 2026-11-02.
+
+The corresponding live Worker settings did **not** include `ORCHESTRATOR_LEDGER`, `TENANT_DIRECTORY`, or `KNOWLEDGE_STORE` bindings for production. Staging settings listed `WRITE_CONTROL` only among Durable Object namespaces and did not list those three bindings. No secret values were read. No Cloudflare writes or deployments were performed.
+
+This creates a concrete source-versus-deployment delta: Wrangler source declares Ledger and Tenant Directory bindings, but the inspected 100%-traffic production and staging deployments do not expose those bindings in their current settings. The source configuration must not be reported as a live deployment.
+
+### Corrected F-02 and acceptance matrix
+
+**F-02 — Ledger source exists; Hub/application/deployment integration is NOT ESTABLISHED (HIGH).**
+
+- Source implementation: PRESENT in `Chat-gpt@c17d5385...`.
+- Durable Object class export: PRESENT.
+- Unit-test coverage for Ledger and admission helpers: PRESENT in source; this audit did not execute those tests.
+- Worker call path from the default Cloud Engineering Connector: NOT FOUND in inspected `worker.js`.
+- Tenant Directory grant enforcement inside Ledger `createTask`: NOT IMPLEMENTED at the inspected source revision.
+- Production and staging Cloudflare DO bindings: NOT PRESENT in the inspected live settings.
+- MCP Hub ↔ Ledger contract, authenticated invocation, task/readback/reconciliation E2E: NOT ESTABLISHED.
+
+| Boundary | Corrected status | Evidence limit |
+|---|---|---|
+| Ledger source in Chat-gpt | IMPLEMENTED IN SOURCE | Source and tests inspected; no test execution in this audit. |
+| Tenant Directory → Ledger Task Admission | NOT INTEGRATED | Grant helper exists separately; `createTask` does not verify it. |
+| Default Worker → Ledger | NOT WIRED | No Ledger binding reference or `createTask` call in `worker.js`. |
+| Cloudflare production/staging Ledger binding | NOT DEPLOYED IN INSPECTED SETTINGS | Source Wrangler declarations differ from current live settings. |
+| MCP Hub ↔ Ledger | UNKNOWN / NOT ESTABLISHED | No contract, invocation path, or end-to-end evidence. |
+
+### Hostile review and next atomic gate
+
+- Do not implement a Hub-to-Ledger adapter until the Ledger owner, service boundary, authentication model, tenant/project authority, idempotency contract, and source-of-truth are confirmed.
+- Do not bind a production Durable Object or deploy code as part of this audit. The live settings mismatch must be resolved through a separately approved, tested deployment change.
+- Do not pass an unsigned Tenant Directory decision to `createTask`; the signed grant helper must be integrated and verified at the Ledger transaction boundary, with replay/JTI consumption atomic to Task creation.
+- Do not infer cross-Durable-Object atomicity or immediate revocation. Select and test a bounded-staleness or strict-revocation protocol first.
+- This correction changes only the Hub audit document. It does not modify Chat-gpt, Backend, Cloudflare resources, secrets, Main, or Production.
