@@ -13,7 +13,7 @@ const RealDatabase = require('better-sqlite3') as new (
   exec(sql: string): void;
   prepare(sql: string): {
     all(...params: unknown[]): unknown[];
-    run(...params: unknown[]): unknown;
+    run(...params: unknown[]): { changes: number };
   };
   close(): void;
 };
@@ -51,12 +51,58 @@ function expectLegacyStatePreserved(dbPath: string): void {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'unknown_resolutions'"
     ).all();
     expect(auditTable).toHaveLength(0);
+
+    const triggers = verify.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>;
+    expect(triggers.map((trigger) => trigger.name)).not.toContain('protect_unknown_expiry_update');
+    expect(triggers.map((trigger) => trigger.name)).not.toContain('protect_unknown_delete');
   } finally {
     verify.close();
   }
 }
 
 describe('SQLite schema migration atomicity', () => {
+  it('protects UNKNOWN quarantines from the legacy expiry-only UPSERT and unscoped purge SQL', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-legacy-writer-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const hash = 'legacy-writer-unknown';
+    const current = createDedupStore(dbPath, { requireSqlite: true });
+    const token = current.claim(hash, 5);
+    expect(token).not.toBeNull();
+    expect(current.markUnknown(hash, token as string)).toBe(true);
+
+    const legacyWriter = new RealDatabase(dbPath);
+    try {
+      // Exact conflict clause used by the original add(hash, ttlMinutes) implementation.
+      expect(() => legacyWriter.prepare(
+        `INSERT INTO content_hashes(hash, expires_at) VALUES(?, ?)
+         ON CONFLICT(hash) DO UPDATE SET expires_at = excluded.expires_at`
+      ).run(hash, Date.now() + 60_000)).toThrow(/UNKNOWN quarantine expiry is immutable/);
+
+      // The original purgeExpired() deletes solely by expiry, without filtering state.
+      // A realistic cutoff leaves the non-expiring row alone; a direct legacy-style delete
+      // is nevertheless rejected by the immutable-quarantine guard.
+      expect(legacyWriter.prepare(
+        'DELETE FROM content_hashes WHERE expires_at < ?'
+      ).run(Date.now()).changes).toBe(0);
+      expect(() => legacyWriter.prepare(
+        'DELETE FROM content_hashes WHERE hash = ?'
+      ).run(hash)).toThrow(/UNKNOWN quarantine cannot be deleted/);
+    } finally {
+      legacyWriter.close();
+    }
+
+    try {
+      expect(current.status(hash)).toBe('unknown');
+      expect(current.listUnknown()).toMatchObject([
+        { hashPrefix: hash.slice(0, 12) },
+      ]);
+      expect(current.claim(hash, 5)).toBeNull();
+    } finally {
+      current.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('rolls back all DDL, indexes, and audit tables when a later additive migration step fails', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-migration-atomic-'));
     const dbPath = join(dir, 'dedup.sqlite');

@@ -1,5 +1,6 @@
 // Brain Client — HTTP boundary to Master Brain backend.
 // Endpoint paths MUST match CONTRACTS/api_contract.md.
+import { createHash } from 'node:crypto';
 import type {
   BrainEntry,
   BrainStats,
@@ -8,12 +9,35 @@ import type {
 } from '../types/index.js';
 import { MEMORY_TYPES } from '../types/index.js';
 import { AppError } from '../lib/errors.js';
-import {
-  assertPositiveSafeIntegerMs,
-  DEFAULT_BRAIN_TIMEOUT_MS,
-  parsePositiveSafeIntegerEnv,
-} from '../lib/time-budget.js';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Match the Backend's canonical JSON algorithm so retries reuse one receiver-side receipt. */
+function canonicalJson(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function brainEntryIdempotencyKey(serializedBody: string): string {
+  const parsed = JSON.parse(serializedBody) as unknown;
+  return createHash('sha256')
+    .update('brain-entry-request-v1\n')
+    .update(canonicalJson(parsed))
+    .digest('hex');
+}
+
+// Traverse only the bounded Fetch/Undici error graph. AggregateError.errors is
+// important on current Node releases; checking only .cause misses real socket
+// failures and would leave provably pre-dispatch writes quarantined forever.
+const DEFINITELY_PRE_DISPATCH_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
 const MEMORY_SOURCE_TOOLS = new Set([
   'claude-code',
@@ -24,24 +48,22 @@ const MEMORY_SOURCE_TOOLS = new Set([
   'auto-memory',
 ]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function isValidIsoTimestamp(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const maximumDay = month >= 1 && month <= 12 ? days[month - 1] : 0;
+  return day >= 1 && day <= maximumDay && Number.isFinite(Date.parse(value));
 }
 
-// Only these transport failures prove that Fetch never established a connection
-// and therefore could not have dispatched the HTTP request body.
-const DEFINITELY_PRE_DISPATCH_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
-
-function getNetworkCauseCode(error: unknown): string | undefined {
-  if (!isRecord(error) || !isRecord(error.cause)) return undefined;
-  return typeof error.cause.code === 'string' ? error.cause.code : undefined;
-}
-
-/** The API contract requires a complete BrainEntry before a save is treated as confirmed. */
+/** Validate the full documented BrainEntry before treating POST as confirmed. */
 function isBrainEntry(value: unknown): value is BrainEntry {
   if (!isRecord(value)) return false;
-  // Match the documented BrainEntry domain constraints before treating a POST as confirmed.
-  if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id)) return false;
+  if (typeof value.id !== 'string' || value.id.trim().length === 0) return false;
   if (typeof value.type !== 'string' || !MEMORY_TYPES.includes(value.type as MemoryType)) return false;
   if (typeof value.content !== 'string' || value.content.length > 10_000) return false;
   if (
@@ -52,17 +74,35 @@ function isBrainEntry(value: unknown): value is BrainEntry {
   ) return false;
   if (!isRecord(value.source) || typeof value.source.tool !== 'string') return false;
   if (!MEMORY_SOURCE_TOOLS.has(value.source.tool)) return false;
-
-  const source = value.source as Record<string, unknown>;
-  for (const key of ['session_id', 'project', 'file', 'user_id'] as const) {
-    if (source[key] !== undefined && typeof source[key] !== 'string') return false;
+  for (const key of ['session_id', 'project', 'file', 'user_id']) {
+    if (value.source[key] !== undefined && typeof value.source[key] !== 'string') return false;
   }
-  if (typeof value.timestamp !== 'string') return false;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value.timestamp)) return false;
-  if (!Number.isFinite(Date.parse(value.timestamp))) return false;
+  if (typeof value.timestamp !== 'string' || !isValidIsoTimestamp(value.timestamp)) return false;
   if (value.summary !== undefined && (typeof value.summary !== 'string' || value.summary.length > 200)) return false;
   if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
   return true;
+}
+
+function getNetworkCauseCode(error: unknown): string | undefined {
+  const pending: Array<{ value: unknown; depth: number }> = [{ value: error, depth: 0 }];
+  const seen = new Set<object>();
+  let visited = 0;
+  while (pending.length > 0 && visited < 32) {
+    const current = pending.shift()!;
+    if (current.depth > 8 || !isRecord(current.value) || seen.has(current.value)) continue;
+    seen.add(current.value);
+    visited += 1;
+    if (typeof current.value.code === 'string') return current.value.code;
+    if (current.value.cause !== undefined) {
+      pending.push({ value: current.value.cause, depth: current.depth + 1 });
+    }
+    if (Array.isArray(current.value.errors)) {
+      for (const nested of current.value.errors.slice(0, 16)) {
+        pending.push({ value: nested, depth: current.depth + 1 });
+      }
+    }
+  }
+  return undefined;
 }
 
 export interface BrainClientConfig {
@@ -79,10 +119,7 @@ export class BrainClient {
   constructor(config: BrainClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/$/, '');
     this.apiKey = config.apiKey;
-    this.timeoutMs =
-      config.timeoutMs === undefined
-        ? DEFAULT_BRAIN_TIMEOUT_MS
-        : assertPositiveSafeIntegerMs(config.timeoutMs, 'BrainClient timeoutMs');
+    this.timeoutMs = config.timeoutMs ?? 30_000;
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -100,10 +137,9 @@ export class BrainClient {
     const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      // A followed redirect would let a transport error on the *redirect target*
-      // (ECONNREFUSED/ENOTFOUND) be misread as "the request was never dispatched"
-      // although the first hop already received the body. Non-GET requests
-      // therefore never follow redirects; a 3xx surfaces as an ambiguous failure.
+      // Never follow redirects for writes: the first hop may already have
+      // received the request body, so retrying the redirected request can
+      // duplicate a non-idempotent operation at a second origin.
       const isReadOnly = (options.method ?? 'GET').toUpperCase() === 'GET';
       const response = await fetch(url, {
         ...options,
@@ -112,14 +148,16 @@ export class BrainClient {
         signal: controller.signal,
       });
 
-      // POST /entries is contractually successful only for 200 or 201.
-      // A generic Fetch response.ok check also accepts 202 (accepted, not
-      // necessarily persisted) and 204 (no representation to validate).
       const method = (options.method ?? 'GET').toUpperCase();
+      // The published API contract documents 200 for reads/deletes and
+      // 200/201 for creates. Fetch's response.ok is intentionally broader
+      // (202/204/206), which must not be interpreted as a committed Brain write.
       const acceptedStatus =
         method === 'POST'
           ? response.status === 200 || response.status === 201
-          : response.ok;
+          : method === 'GET' || method === 'DELETE'
+            ? response.status === 200
+            : response.ok;
 
       if (!acceptedStatus) {
         let body: Record<string, unknown> = {};
@@ -140,6 +178,32 @@ export class BrainClient {
           status: response.status,
           endpoint,
         });
+      }
+
+      if (method === 'DELETE') {
+        // Contract: HTTP 200 with either an empty body or { ok: true }.
+        const body = await response.text();
+        if (body.trim().length === 0) return undefined as T;
+
+        let acknowledgement: unknown;
+        try {
+          acknowledgement = JSON.parse(body);
+        } catch {
+          throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned a malformed DELETE response', {
+            endpoint,
+          });
+        }
+        if (
+          typeof acknowledgement !== 'object' ||
+          acknowledgement === null ||
+          Array.isArray(acknowledgement) ||
+          (acknowledgement as Record<string, unknown>).ok !== true
+        ) {
+          throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid DELETE response', {
+            endpoint,
+          });
+        }
+        return undefined as T;
       }
 
       return (await response.json()) as T;
@@ -168,13 +232,15 @@ export class BrainClient {
   }
 
   async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
-    // Lets an idempotency-aware backend collapse retries of an ambiguous save
-    // (timeout / lost response). Ignored by backends that do not support it.
-    const key = entry.metadata?.contentHash;
+    const body = JSON.stringify(entry);
+    if (body === undefined) {
+      throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
+    }
+    const idempotencyKey = brainEntryIdempotencyKey(body);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
-      headers: typeof key === 'string' ? { 'Idempotency-Key': key } : undefined,
-      body: JSON.stringify(entry),
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body,
     });
     if (!isBrainEntry(result)) {
       throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid BrainEntry response', {
@@ -238,7 +304,7 @@ export function getBrainClient(): BrainClient {
   if (!brainClient) {
     const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:3001';
     const apiKey = process.env.BRAIN_API_KEY || undefined;
-    const timeoutMs = parsePositiveSafeIntegerEnv('BRAIN_TIMEOUT_MS', DEFAULT_BRAIN_TIMEOUT_MS);
+    const timeoutMs = Number(process.env.BRAIN_TIMEOUT_MS) || 30_000;
     brainClient = new BrainClient({ baseUrl, apiKey, timeoutMs });
   }
   return brainClient;

@@ -1,0 +1,87 @@
+name: Hub to pinned Backend integration
+
+on:
+  push:
+    branches:
+      - fix/hub-backend-idempotency-key-20261202
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-backend-integration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-contract:
+    name: Real Hub client against current pinned Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: brain
+          POSTGRES_PASSWORD: brain_test_password
+          POSTGRES_DB: brain_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U brain -d brain_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      BACKEND_COMMIT: 489d086d38f46165084c7b6c5bf918be83f9fa0a
+      DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
+      BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
+      CORS_ORIGIN: https://app.example,https://admin.example
+      BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend/infra
+      BRAIN_BACKEND_DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      BRAIN_INTEGRATION_REQUIRED: "true"
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout immutable Backend main snapshot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/Master_Brain
+          ref: ${{ env.BACKEND_COMMIT }}
+          path: backend
+          persist-credentials: false
+
+      - name: Verify immutable Backend commit
+        run: test "$(git -C backend rev-parse HEAD)" = "$BACKEND_COMMIT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Install locked Hub and Backend dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend/infra --no-audit --no-fund
+
+      - name: Initialize isolated PostgreSQL schema
+        env:
+          PGPASSWORD: brain_test_password
+        run: |
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/init.sql
+
+      - name: Run real Hub integration including Backend process restart
+        run: npm exec -- vitest run tests/brain-backend.integration.test.ts
