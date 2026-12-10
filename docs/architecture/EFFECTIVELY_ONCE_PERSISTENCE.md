@@ -1,7 +1,7 @@
 # Effectively-Once Persistence: Hub–Backend Evidence and Limits
 
 **Evidence status:** PROVISIONALLY SUPPORTED for the exact Hub/Backend revisions and disposable integration environment recorded below. Deployed-production conformance is UNKNOWN.  
-**As of:** 2026-12-02  
+**As of:** 2026-12-10  
 **Scope:** Canonical Hub writes through POST /api/brain/entries. This is an evidence ledger and verification specification; it does not revise the frozen API contract, data contract, database schema, authentication model, or migration policy.
 
 ## Executive statement
@@ -96,14 +96,15 @@ The following revalidation was completed after the original 2026-12-02 evidence 
 
 | Item | Exact evidence | What it establishes |
 |---|---|---|
-| Hub candidate | PR #60 head `3e4e8a308a8ef2b2c9aab957b920f57f0cf5431e` | Exact Hub revision validated by the following runs |
-| Backend pin | `Master_Brain` main `489d086d38f46165084c7b6c5bf918be83f9fa0a` | Immutable Backend revision checked out by the integration workflow |
-| Real Hub–Backend integration | Run `48504904041`, job `149008226645` | Successful run against disposable PostgreSQL 16.16; 1 integration test passed |
-| Hub quality matrix | Run `48504903979` | Node 22.14.0, 24, and 26 all completed successfully |
-| Dependency audit | Job in run `48504903979` | `npm audit --audit-level=moderate` reported 0 vulnerabilities |
-| Unit test suite | Quality jobs in run `48504903979` | 287 passed; 1 skipped because the separately required integration environment is not present in the ordinary unit-test job |
-| Native SQLite | Quality jobs in run `48504903979` | `better-sqlite3` loaded and completed a real in-memory create/insert/read smoke test |
-| Static quality | Quality jobs in run `48504903979` | Typecheck, ESLint, and TypeScript build completed successfully |
+| Hub candidate | PR #60 head `fb0513973c221707913301317eaf5631d7a49731` | Exact Hub revision validated by the following runs |
+| Hub Integration merge | Merge commit `ec3fadbc58ea1dfbebcae2e97504084ecc46fcfe` | PR #60 merged into `integration/pr1-pr2-pr3-pr4-aligned-2026-11-13`; Main was not modified |
+| Backend pin | `Master_Brain` main `489d086d38f46165084c7b6c5bf918be83f9fa0a` | Immutable Backend revision checked out and verified inside the integration workflow |
+| Real Hub–Backend integration | Run `48505216964`, job `149009263187` | Successful run against disposable PostgreSQL 16.16; 1 integration test passed |
+| Hub quality matrix | Run `48505217066`; jobs `149009264121`, `149009264129`, and `149009264162` | Node 22.14.0, 24, and 26 all completed successfully |
+| Dependency audit | Run `48505217066`, job `149009263724` | `npm audit --audit-level=moderate` reported 0 vulnerabilities |
+| Unit test suite | Run `48505217066`, Node 22.14.0 quality job | 287 passed; 1 skipped because the separately required integration environment is not present in the ordinary unit-test job |
+| Native SQLite | Run `48505217066`, quality jobs | `better-sqlite3` loaded and completed a real in-memory create/insert/read smoke test |
+| Static quality | Run `48505217066`, quality jobs | Lockfile metadata check, typecheck, ESLint, and TypeScript build completed successfully |
 
 The real integration run re-exercised concurrent and sequential replay, same-key/different-payload conflict, compatibility without the optional header, response loss after Backend commit, Backend process restart and replay, authenticated reads, deletion, CORS allow/deny/preflight, and legacy/canonical store isolation. The Backend commit was verified inside the workflow before startup.
 
