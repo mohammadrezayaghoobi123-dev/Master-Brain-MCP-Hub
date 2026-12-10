@@ -11,9 +11,10 @@
     "dev": "tsx watch src/index.ts",
     "test": "vitest",
     "test:run": "vitest run",
-    "lint": "eslint src/",
+    "lint": "eslint src/ scripts/benchmark-dedup-store.ts",
     "typecheck": "tsc --noEmit",
-    "dedup:admin": "node dist/cli/dedup-admin.js"
+    "dedup:admin": "node dist/cli/dedup-admin.js",
+    "benchmark:dedup": "tsx scripts/benchmark-dedup-store.ts"
   },
   "keywords": [
     "mcp",
