@@ -90,6 +90,24 @@ The real integration test runs the Backend process against disposable PostgreSQL
 
 These results apply only to the exact commits and disposable CI environment above. They do not prove any deployed service, production PostgreSQL instance, production key configuration, backup/restore procedure, or migration of existing data.
 
+## Subsequent verification (2026-12-10)
+
+The following revalidation was completed after the original 2026-12-02 evidence baseline. It does not replace the historical run records above; it adds a newer, independently pinned Hub/Backend execution.
+
+| Item | Exact evidence | What it establishes |
+|---|---|---|
+| Hub candidate | PR #60 head `3e4e8a308a8ef2b2c9aab957b920f57f0cf5431e` | Exact Hub revision validated by the following runs |
+| Backend pin | `Master_Brain` main `489d086d38f46165084c7b6c5bf918be83f9fa0a` | Immutable Backend revision checked out by the integration workflow |
+| Real Hub–Backend integration | Run `48504904041`, job `149008226645` | Successful run against disposable PostgreSQL 16.16; 1 integration test passed |
+| Hub quality matrix | Run `48504903979` | Node 22.14.0, 24, and 26 all completed successfully |
+| Dependency audit | Job in run `48504903979` | `npm audit --audit-level=moderate` reported 0 vulnerabilities |
+| Unit test suite | Quality jobs in run `48504903979` | 287 passed; 1 skipped because the separately required integration environment is not present in the ordinary unit-test job |
+| Native SQLite | Quality jobs in run `48504903979` | `better-sqlite3` loaded and completed a real in-memory create/insert/read smoke test |
+| Static quality | Quality jobs in run `48504903979` | Typecheck, ESLint, and TypeScript build completed successfully |
+
+The real integration run re-exercised concurrent and sequential replay, same-key/different-payload conflict, compatibility without the optional header, response loss after Backend commit, Backend process restart and replay, authenticated reads, deletion, CORS allow/deny/preflight, and legacy/canonical store isolation. The Backend commit was verified inside the workflow before startup.
+
+The ordinary CI job intentionally skips the environment-dependent integration test; the separate integration workflow is mandatory evidence for the pinned Backend boundary. Both workflows passed for the exact Hub candidate above. The evidence remains limited to disposable CI infrastructure and does not establish deployed-production conformance.
 ## Known limitations and unresolved risks
 
 1. **No deployed conformance:** the tested Backend commit is on the repository's main branch, but no production or staging deployment identity was supplied or verified. Deployment conformance remains UNKNOWN.
