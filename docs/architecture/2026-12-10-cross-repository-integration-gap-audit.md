@@ -1,0 +1,101 @@
+# Cross-Repository Integration Gap Audit — 2026-12-10
+
+**Status:** READ-ONLY INVENTORY; cross-system integration is not yet established.
+**Scope:** Repositories visible to the connected GitHub account and the exact source trees listed below. No repository outside the Master-Brain-MCP-Hub Integration branch was modified.
+**Decision rule:** Missing, inaccessible, or unverified evidence is UNKNOWN, never PASS.
+
+## Executive finding
+
+The Master-Brain-MCP-Hub Integration branch now has verified CI-level interoperability with the pinned Brain API Backend. That is a real Hub–Backend integration result, not proof that the full Master Brain super-project is integrated.
+
+The accessible repository inventory does not expose separate Ledger or Dashboard repositories. The `Master_Brain` tree contains a static Markdown operations dashboard, but no Ledger path or deployed dashboard application. The separate `master-brain-security-engine` repository is bootstrap-only: its tree contains only a README, and the README explicitly says scanner code, workflow dispatch, Sigstore signing, and target-object intake are not implemented.
+
+Therefore, the current evidence boundary is **Hub ↔ pinned Backend only**. Ledger, live Dashboard, trusted Security Engine, and end-to-end cross-system workflow remain UNKNOWN or NOT IMPLEMENTED.
+
+## Immutable repository evidence
+
+| Component | Repository / exact revision | Observed state |
+|---|---|---|
+| MCP Hub | `mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub`; Integration `277058c55096220df77040a467db395233a572f3` | CI and pinned Backend integration are verified for the recorded PR candidates. |
+| Hub Main comparison | Main `07c0a5c392a50fbd1b4adde93be033f406e76243` | Integration is 173 commits ahead, 0 behind; Main is an ancestor and was not modified. |
+| Brain API Backend | `mohammadrezayaghoobi123-dev/Master_Brain`; main `489d086d38f46165084c7b6c5bf918be83f9fa0a` | `infra/src/index.js`, PostgreSQL migrations, and `infra/README.md` define a runtime API; the same revision is pinned by the Hub integration workflow. |
+| Security Engine | `mohammadrezayaghoobi123-dev/master-brain-security-engine`; main `1a4efaf72683c1b3309030e663d79cf22d50a1e8` | Repository tree contains only `README.md`; bootstrap only. |
+| Chat-gpt | `mohammadrezayaghoobi123-dev/Chat-gpt`; main `c17d5385a62d2d1ea3be7ff7577b52be7ffafb8b` | Repository README currently contains only its title; no integration evidence was found in this audit. |
+
+The connected GitHub repository inventory returned seven repositories for the account. Searches for separate Ledger and Dashboard repositories returned no results. This is bounded to the connected account's visible repositories; it does not prove that no such service exists in another organization or an unconnected account.
+
+## Findings
+
+### F-01 — Backend runtime classification conflicts with the root project brief
+
+**Severity:** HIGH  
+**Evidence:**
+- `Master_Brain/docs/PROJECT_BRIEF.md` describes Master_Brain as a root governance repository, lists no runtime endpoint, says there are no internal dependencies, and says it is not a deployable service.
+- The same repository contains `infra/src/index.js`, a Docker Compose deployment, PostgreSQL schema/migrations, and `infra/README.md` titled “Brain API Runtime”.
+- The runtime README documents the canonical `/api/brain/*` API, PostgreSQL persistence, idempotency receipts, migrations, and CI integration tests.
+
+**Risk:** Ownership, deployment responsibility, dependency direction, and the authoritative contract boundary are ambiguous at the repository-documentation level even though the Hub can test against the pinned runtime source.
+
+**Required closure:** Obtain the repository owner's approval to reconcile the root Project Brief, capability registry, runtime ownership, deployment responsibility, and dependency map. Do not silently rewrite governance documents from the Hub repository.
+
+### F-02 — No Ledger repository, schema, or integration contract was located
+
+**Severity:** HIGH  
+**Evidence:** No separate Ledger repository was returned by the connected account inventory/search. The complete 212-entry `Master_Brain` tree contains no path matching Ledger, and the Hub integration evidence does not exercise a Ledger API or datastore.
+
+**Risk:** There is no verified ledger identity, authoritative record model, transaction boundary, idempotency contract, reconciliation rule, or readback test in the current evidence set.
+
+**Required closure:** Identify the authoritative Ledger repository/service and owner, or explicitly record that Ledger is not yet implemented. Then define the canonical event/record contract, idempotency and reconciliation semantics, and integration/readback tests before claiming cross-system consistency.
+
+### F-03 — Dashboard evidence is a stale Markdown status board, not a live application
+
+**Severity:** HIGH  
+**Evidence:** The only Dashboard-named path found in the `Master_Brain` tree is `ops/DASHBOARD.md`. It is a Markdown project table marked last updated 2024-12-12. No separate Dashboard repository, deployed UI, API contract, or end-to-end UI test was found in the connected repository inventory.
+
+**Risk:** The operational status board must not be represented as the requested live Master Brain Dashboard or as proof of end-to-end task visibility.
+
+**Required closure:** Identify the live Dashboard repository/service and its owner, or explicitly mark the live Dashboard as not implemented. Define task/artifact/status APIs and verify UI journeys against the same immutable backend evidence.
+
+### F-04 — Trusted Security Engine is bootstrap-only
+
+**Severity:** CRITICAL  
+**Evidence:**
+- The security-engine repository tree contains only `README.md`.
+- Its README states that scanner code, workflow dispatch, Sigstore signing, and target-object intake are not implemented.
+- The README also states that the engine does not publish authoritative GitHub Check Runs.
+
+**Risk:** No independent trusted evidence pipeline currently exists in this repository. A successful Hub CI run must not be treated as a security-gate PASS or as independently signed evidence.
+
+**Required closure:** Implement each approved A+B security-engine component as a separate atomic task: immutable target-object intake, scanner execution in the isolated trusted plane, policy/scanner digest binding, signed evidence, bounded evidence output, and independent verification. Until then, trusted-gate status is UNKNOWN.
+
+### F-05 — Hub–Backend proof does not establish deployed-production conformance
+
+**Severity:** HIGH  
+**Evidence:** Hub CI checks out the immutable Backend revision `489d086d38f46165084c7b6c5bf918be83f9fa0a`, provisions disposable PostgreSQL, and runs the real Hub client. The tests verify replay, same-key conflict, response loss, process restart, and the semantic-unavailable 501 contract.
+
+**Risk:** This proves behavior for the pinned source revision and disposable CI environment only. It does not identify a staging/production deployment, production database, secret rotation, backup/restore, or disaster-recovery behavior.
+
+**Required closure:** Bind a staging deployment to an immutable Backend SHA and configuration identity; rehearse migration, backup/restore, rollback, and end-to-end replay against that deployment before changing the status from PROVISIONALLY SUPPORTED to deployment-verified.
+
+## Cross-system acceptance matrix
+
+| Boundary | Current status | Minimum evidence required |
+|---|---|---|
+| Hub ↔ pinned Brain API Backend | PROVISIONALLY SUPPORTED in disposable CI | Existing CI and real-client PostgreSQL integration; retain exact SHAs and run IDs. |
+| Hub ↔ deployed Backend | UNKNOWN | Identified staging/production revision, configuration identity, and replay/readback test. |
+| Hub ↔ Ledger | UNKNOWN / NOT LOCATED | Authoritative repo/service, schema/API contract, idempotency, reconciliation, and readback tests. |
+| Hub ↔ live Dashboard | UNKNOWN / NOT IMPLEMENTED in visible inventory | Live UI/API, task-to-artifact journey, and end-to-end tests. |
+| Trusted Security Engine ↔ Hub | NOT IMPLEMENTED | Scanner, immutable intake, signed evidence, and independent verification. |
+| Full Master Brain end-to-end workflow | UNKNOWN | One traceable task flowing through admission, Backend persistence, Ledger reconciliation, Dashboard readback, and trusted evidence. |
+
+## Guardrails
+
+1. Do not infer Ledger or Dashboard readiness from a folder name, Markdown status board, or repository presence.
+2. Do not infer trusted security PASS from ordinary CI success.
+3. Do not claim exactly-once behavior across Hub SQLite, Backend PostgreSQL, and any future Ledger; these are separate transaction domains.
+4. Keep UNKNOWN as a first-class outcome until evidence closes the exact boundary.
+5. Preserve the current scope: this audit does not modify Main, Backend, Security Engine, Ledger, Dashboard, secrets, or Production.
+
+## Next atomic work
+
+The next cross-project task should be **ownership and source-of-truth reconciliation**, not speculative code integration: identify the Ledger and live Dashboard service/repositories and obtain approval to reconcile the `Master_Brain` root Project Brief with its actual `infra` runtime. After those boundaries are explicit, each service can receive its own contract, integration test, hostile review, and rollback plan.
