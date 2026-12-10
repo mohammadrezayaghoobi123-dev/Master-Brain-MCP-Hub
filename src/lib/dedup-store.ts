@@ -342,6 +342,23 @@ class SqliteDedupStore implements DedupStore {
           SELECT RAISE(ABORT, 'UNKNOWN quarantine cannot be deleted');
         END;
       `);
+      // Make the local operator audit append-only for ordinary SQL writers.
+      // This is a database guard, not tamper-proof storage against a privileged actor
+      // who can drop triggers or replace the SQLite file.
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS protect_unknown_resolutions_update
+        BEFORE UPDATE ON unknown_resolutions
+        BEGIN
+          SELECT RAISE(ABORT, 'operator audit is append-only');
+        END;
+      `);
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS protect_unknown_resolutions_delete
+        BEFORE DELETE ON unknown_resolutions
+        BEGIN
+          SELECT RAISE(ABORT, 'operator audit is append-only');
+        END;
+      `);
       this.db.exec('COMMIT');
     } catch (error) {
       // If any DDL step fails, restore the pre-migration schema before closing.

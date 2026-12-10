@@ -55,6 +55,8 @@ function expectLegacyStatePreserved(dbPath: string): void {
     const triggers = verify.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>;
     expect(triggers.map((trigger) => trigger.name)).not.toContain('protect_unknown_expiry_update');
     expect(triggers.map((trigger) => trigger.name)).not.toContain('protect_unknown_delete');
+    expect(triggers.map((trigger) => trigger.name)).not.toContain('protect_unknown_resolutions_update');
+    expect(triggers.map((trigger) => trigger.name)).not.toContain('protect_unknown_resolutions_delete');
   } finally {
     verify.close();
   }

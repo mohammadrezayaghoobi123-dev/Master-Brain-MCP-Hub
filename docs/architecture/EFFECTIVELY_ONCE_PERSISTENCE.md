@@ -100,6 +100,8 @@ These results apply only to the exact commits and disposable CI environment abov
 6. **Host and database resilience:** production persistence path, PostgreSQL backup/restore, disaster recovery, monitoring, alerting, rate limits, secret rotation, and rollback have not been verified by this integration run.
 7. **No global memory unification claim:** the canonical Brain API is a separate store from legacy memory. Convergence requires an explicit migration plan, evidence of data ownership, idempotent backfill, reconciliation, and rollback criteria.
 
+8. **Local audit integrity:** SQLite triggers reject ordinary `UPDATE` and `DELETE` operations on `unknown_resolutions`. This does not protect against a privileged process that can drop triggers, rewrite the schema, or replace the database file. The local audit is not tamper-proof or externally anchored; external trusted verification remains unresolved.
+
 ## Falsification criteria
 
 The effectively-once claim must be rejected or downgraded if any of the following occurs against a claimed revision:
