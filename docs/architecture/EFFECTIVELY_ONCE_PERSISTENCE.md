@@ -164,3 +164,14 @@ The effectively-once claim must be rejected or downgraded if any of the followin
 **PROVISIONALLY SUPPORTED in disposable CI; NOT VERIFIED for deployment or production.**
 
 Do not claim production exactly-once behavior, merge a data-store unification, or deploy solely on the basis of these tests. The next proof boundary is an identified staging deployment, a production-equivalent PostgreSQL configuration, backup/restore and migration/rollback rehearsal, secret/identity controls, and an observed end-to-end replay test against that deployed revision.
+
+## Snapshot refresh after PR #68 (2026-12-10)
+
+| Item | Exact evidence | What it establishes |
+|---|---|---|
+| Current Integration head | `56df3970cf30c2ecbdde4eb1ce705d6202db6e85` | Exact Integration snapshot after PR #68's documentation-only evidence refresh. |
+| Current Main head | `07c0a5c392a50fbd1b4adde93be033f406e76243` | Main remains unchanged. |
+| Main-to-Integration comparison | GitHub compare: 177 ahead, 0 behind; merge base `07c0a5c392a50fbd1b4adde93be033f406e76243` | Integration contains Main as an ancestor; no Main merge or rewrite was performed. |
+| Backend integration pin | `Master_Brain` main `489d086d38f46165084c7b6c5bf918be83f9fa0a` | Current Integration workflow still checks out and verifies this exact Backend source revision. |
+
+This snapshot refresh does not change the earlier run-specific test evidence or its PROVISIONALLY SUPPORTED classification. The 177-commit delta is not a measure of project completion, and it does not prove Ledger, live Dashboard, trusted Security Engine, staging, or production integration.
