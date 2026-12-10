@@ -256,3 +256,52 @@ This creates a concrete source-versus-deployment delta: Wrangler source declares
 - Do not pass an unsigned Tenant Directory decision to `createTask`; the signed grant helper must be integrated and verified at the Ledger transaction boundary, with replay/JTI consumption atomic to Task creation.
 - Do not infer cross-Durable-Object atomicity or immediate revocation. Select and test a bounded-staleness or strict-revocation protocol first.
 - This correction changes only the Hub audit document. It does not modify Chat-gpt, Backend, Cloudflare resources, secrets, Main, or Production.
+
+
+## TenantDirectory v15/v16 reconciliation candidate revalidation (2026-12-10)
+
+This section records a bounded, read-only revalidation of Chat-gpt PR #634 after the Ledger source/deployment correction above. It distinguishes exact-head automated checks from the remaining independent quality and integration gates.
+
+### Exact source candidate
+
+- Repository: `mohammadrezayaghoobi123-dev/Chat-gpt`.
+- PR: #634, `integration/tenant-registry-v15-reconciliation-20261210`.
+- Exact head: `c129ef96fb354102ea32c50b49b10b82f7b3a3fb`.
+- Base: `feature/tenant-registry-v1-core-20261208` at `d6997b6c728af3c21d1c2b41928575d64ecc8122`.
+- PR remains Open / Draft / unmerged.
+
+### Exact-head automated evidence
+
+- Cloud Engineering Connector CI run `48517661667`: SUCCESS on the exact head. The PR reports 46/46 test files and 429/429 tests, plus JavaScript syntax, Wrangler configuration checks, and npm dependency audit.
+- Full History Secret Scan run `48517661709`: SUCCESS on the exact head. The observed job completed the PR-range scan, merge-resolution scan characterization, fail-closed merge-coverage inventory, exact merge allowlist binding, synthetic merge-history scanner tests, reachable Git object scan, and fetched-ref/reachable-commit scan.
+- Staging smoke job in the CI workflow: SKIPPED. No staging execution or deployment evidence is established by these runs.
+
+The PR description is stale where it says the Full History Secret Scan is still in progress; the exact-head run above is completed successfully. This correction does not broaden what the scan proves: it does not establish trusted-ref enforcement or branch-protection/ruleset configuration.
+
+### Remaining blockers — do not merge or deploy
+
+- The PR records the latest observed SonarQube Cloud Quality Gate as RED at 4.5% duplicated lines on new code, with a threshold of 3%. A fresh analysis for exact head `c129ef96...` is not established by the available evidence.
+- A fresh Gitar review after the latest provenance and digest-integrity changes is still required.
+- Migration interruption/restart behavior at every boundary and the unknown/partial-schema hostile fixture matrix remain incomplete.
+- Cross-component INT-01B through INT-01E remain blocked: authoritative Registry-to-Ledger admission linkage, Registry-specific terminal receipt, exact transactional ACK, and Scope Lock release.
+- PR #631 remains a separate Draft candidate and GitHub reports it non-mergeable. Do not combine incompatible v14 histories by assuming that a green unit-test run proves migration compatibility.
+- No live Durable Object migration, Staging smoke, Cloudflare binding change, deployment, secret mutation, or Production operation was performed.
+
+### Corrected acceptance state
+
+| Gate | Evidence-backed state |
+|---|---|
+| PR #634 exact-head Cloud Engineering Connector CI | PASS |
+| PR #634 exact-head Full History Secret Scan | PASS |
+| Sonar quality gate on exact current head | NOT VERIFIED; latest recorded gate was RED |
+| Fresh Gitar review | REQUIRED |
+| Migration interruption/restart hostile matrix | INCOMPLETE |
+| Staging smoke | NOT RUN |
+| Registry-to-Ledger admission linkage and terminal/ACK/lock protocol | BLOCKED |
+| Merge / deployment authorization | NOT GRANTED |
+
+### Next safe gate
+
+Keep PR #634 Draft. First obtain a fresh exact-head Sonar analysis and independent Gitar review, then close the migration interruption/restart matrix with deterministic tests. Only after those pass should the team design and test INT-01B through INT-01E as separate atomic changes. No cross-Durable-Object atomicity, immediate revocation, terminal receipt, or end-to-end Task completion may be claimed without direct tests.
+
+This update is documentation-only in MCP Hub. It does not change Chat-gpt, Backend, Security Engine, Cloudflare resources, secrets, Main, or Production.
