@@ -127,3 +127,66 @@ The cross-repository acceptance findings F-01 through F-05 remain open as previo
 ## Next atomic work
 
 The next cross-project task should be **ownership and source-of-truth reconciliation**, not speculative code integration: identify the Ledger and live Dashboard service/repositories and obtain approval to reconcile the `Master_Brain` root Project Brief with its actual `infra` runtime. After those boundaries are explicit, each service can receive its own contract, integration test, hostile review, and rollback plan.
+
+## Current-state revalidation after PR #69 (2026-12-10)
+
+This section supersedes stale snapshot references above where they conflict with the exact revisions below. It does not upgrade any integration boundary without new runtime evidence.
+
+### Exact repository revisions and observations
+
+| Component | Exact revision / source | Revalidated observation |
+|---|---|---|
+| MCP Hub Integration | `b4d1b4b507e270fe59d17a86d038995d64af8e86` | Current branch head after PR #69. Compared with Main `07c0a5c392a50fbd1b4adde93be033f406e76243`: 182 ahead, 0 behind; Main is the merge base. Commit count is not a readiness metric. |
+| MCP Hub Main | `07c0a5c392a50fbd1b4adde93be033f406e76243` | Unchanged by this work. |
+| Backend repository | `Master_Brain` main `489d086d38f46165084c7b6c5bf918be83f9fa0a` | Same immutable revision pinned by the Hub integration workflow. |
+| Security Engine | `master-brain-security-engine` main `1a4efaf72683c1b3309030e663d79cf22d50a1e8` | Repository tree contains only `README.md`; README still classifies the repository as bootstrap-only. |
+| Dashboard evidence | `Master_Brain/ops/DASHBOARD.md` at Backend revision above | Static Markdown board; its stated last update is 2024-12-12. This is not evidence of a live dashboard application. |
+
+The connected-account repository searches for `ledger` and `dashboard` returned no matching repositories. The complete Backend tree inspection found no Ledger path. These are bounded observations of the connected account and inspected trees, not proof that no service exists elsewhere or in an unconnected account.
+
+### Corrected cross-repository findings
+
+**F-01 — Backend governance and runtime ownership remain ambiguous (HIGH).**
+
+At the same Backend revision, `docs/PROJECT_BRIEF.md` states that Master_Brain is a root governance repository, lists no runtime endpoint, says there are no internal dependencies, and says it is not a deployable service. In contrast, `infra/README.md` documents a Brain API Runtime, Docker Compose deployment, PostgreSQL migrations, canonical `/api/brain/*` endpoints, and idempotency behavior. The Hub workflow checks out this same revision's `infra` directory and runs the real integration test.
+
+This confirms that runtime source and a CI integration target exist, but does not resolve the authoritative service owner, deployment responsibility, or the conflict with the root Project Brief. The Project Brief also names Denis Selmanovic as Owner; repository access or GitHub account ownership must not be treated as authorization to rewrite that governance record. Required closure: obtain explicit owner approval, reconcile the Project Brief/capability registry/runtime ownership/deployment map in the Backend repository, and then bind any deployment evidence to an immutable SHA and configuration identity. No Backend file was changed.
+
+**F-02 — Ledger remains NOT LOCATED / UNKNOWN (HIGH).**
+
+No separate Ledger repository was returned by the connected-account search, and no Ledger path or Ledger API was found in the inspected Backend tree or Hub integration contract. There is therefore no verified Ledger schema, transaction boundary, idempotency model, reconciliation authority, or readback test. Required closure remains identification of the authoritative repository/service and owner, followed by an approved contract and integration tests. No Ledger implementation is inferred.
+
+**F-03 — Live Dashboard remains NOT LOCATED / UNKNOWN (HIGH).**
+
+The only Dashboard-named artifact found is the stale static Markdown file `ops/DASHBOARD.md`, last updated 2024-12-12. No live UI application, Dashboard API contract, deployment evidence, or UI end-to-end test was found in the inspected repositories. Required closure remains identification of the live Dashboard repository/service and owner, or an explicit decision that it is not implemented. A static Markdown status board must not be counted as the live Dashboard.
+
+**F-04 — Trusted Security Engine remains NOT IMPLEMENTED (CRITICAL).**
+
+The exact Security Engine main revision remains bootstrap-only. Its README says scanner code, workflow dispatch, Sigstore signing, and target-object intake are not implemented, and that it does not publish authoritative GitHub Check Runs. Hub CI success is not a trusted security-gate PASS. Required closure remains atomic implementation and independent tests for immutable intake, isolated scanning, policy/scanner digest binding, signed evidence, bounded output, and independent verification.
+
+**F-05 — Hub-to-Backend evidence is CI-scoped; deployment conformance is UNKNOWN (HIGH).**
+
+The Hub workflow at Integration head `b4d1b4b507e270fe59d17a86d038995d64af8e86` pins and verifies Backend `489d086d38f46165084c7b6c5bf918be83f9fa0a`, provisions disposable PostgreSQL, and runs `tests/brain-backend.integration.test.ts`. This is evidence for the pinned source revision in disposable CI only. No staging/production deployment identity, production database, backup/restore rehearsal, or production replay/readback evidence was established here.
+
+PR #69 was documentation-only. No push-triggered workflow run was returned for its merge commit; therefore this documentation update supplies no new runtime-test result and must not be described as a CI validation of the whole system.
+
+### Revalidated acceptance matrix
+
+| Boundary | Status | Evidence limit |
+|---|---|---|
+| Hub ↔ pinned Backend | PROVISIONALLY SUPPORTED in disposable CI | Exact source pin and real-client CI test; not production deployment proof. |
+| Backend ownership/deployment authority | UNKNOWN | Project Brief conflicts with documented `infra` runtime; owner approval/reconciliation missing. |
+| Hub ↔ Ledger | UNKNOWN / NOT LOCATED | No authoritative repository/service or contract identified. |
+| Hub ↔ live Dashboard | UNKNOWN / NOT LOCATED | Only a stale Markdown status board found. |
+| Trusted Security Engine | NOT IMPLEMENTED | Bootstrap README only; critical execution/evidence components absent. |
+| Full Master Brain end-to-end workflow | UNKNOWN | No traceable task-to-Backend-to-Ledger-to-Dashboard-to-trusted-evidence journey demonstrated. |
+
+### Hostile review and scope controls
+
+- Do not silently reconcile the Backend Project Brief from the Hub repository; it is a separate repository and its declared owner must authorize governance changes.
+- Do not interpret the Markdown Dashboard as an operational UI.
+- Do not interpret repository absence in the connected account as global non-existence.
+- Do not interpret a pinned CI source test as deployed-service conformance.
+- Do not treat ordinary CI as trusted security evidence.
+- Do not claim cross-store exactly-once semantics across Hub SQLite, Backend PostgreSQL, or a future Ledger.
+- This revalidation changes only this Hub audit document. It does not modify Hub runtime code, Backend, Security Engine, Ledger, Dashboard, Main, secrets, or Production.
