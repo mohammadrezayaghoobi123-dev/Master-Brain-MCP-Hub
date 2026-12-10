@@ -60,7 +60,7 @@ jobs:
 
       - name: SQLite scale benchmark (Node 24 only)
         if: matrix.node-version == '24'
-        run: npm run benchmark:dedup -- --rows=100
+        run: npm run benchmark:dedup -- --rows=10000
 
   dependency-audit:
     name: npm-audit-moderate-plus

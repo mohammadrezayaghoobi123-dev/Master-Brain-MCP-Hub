@@ -34,4 +34,4 @@ This is a small, single-process diagnostic sample, not a production benchmark. T
 
 ## CI policy and remaining evidence
 
-CI runs a 100-row smoke benchmark on Node 24 to verify that the harness and state transitions execute. This is not a production-scale performance claim. A release-grade benchmark still needs 10k/100k-row workloads, concurrent reader/writer contention, representative Windows and Linux storage, restart/crash recovery, and explicit durability trade-off testing. Any change to journal mode or synchronous durability requires separate design review and falsification tests.
+CI runs a 10,000-row single-process benchmark on Node 24 to verify that the harness and state transitions execute. This is not a production-scale performance claim. A release-grade benchmark still needs 10k/100k-row workloads, concurrent reader/writer contention, representative Windows and Linux storage, restart/crash recovery, and explicit durability trade-off testing. Any change to journal mode or synchronous durability requires separate design review and falsification tests.
