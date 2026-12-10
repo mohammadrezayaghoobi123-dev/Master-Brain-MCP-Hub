@@ -16,8 +16,8 @@ Therefore, the current evidence boundary is **Hub ↔ pinned Backend only**. Led
 
 | Component | Repository / exact revision | Observed state |
 |---|---|---|
-| MCP Hub | `mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub`; Integration `277058c55096220df77040a467db395233a572f3` | CI and pinned Backend integration are verified for the recorded PR candidates. |
-| Hub Main comparison | Main `07c0a5c392a50fbd1b4adde93be033f406e76243` | Integration is 173 commits ahead, 0 behind; Main is an ancestor and was not modified. |
+| MCP Hub | `mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub`; Integration `56df3970cf30c2ecbdde4eb1ce705d6202db6e85` | Current Integration snapshot after PR #68; pinned Backend integration is verified only for the exact disposable-CI candidates recorded in the evidence ledger. |
+| Hub Main comparison | Main `07c0a5c392a50fbd1b4adde93be033f406e76243` | At this audit refresh, Integration is 177 commits ahead and 0 behind; Main is an ancestor and was not modified. |
 | Brain API Backend | `mohammadrezayaghoobi123-dev/Master_Brain`; main `489d086d38f46165084c7b6c5bf918be83f9fa0a` | `infra/src/index.js`, PostgreSQL migrations, and `infra/README.md` define a runtime API; the same revision is pinned by the Hub integration workflow. |
 | Security Engine | `mohammadrezayaghoobi123-dev/master-brain-security-engine`; main `1a4efaf72683c1b3309030e663d79cf22d50a1e8` | Repository tree contains only `README.md`; bootstrap only. |
 | Chat-gpt | `mohammadrezayaghoobi123-dev/Chat-gpt`; main `c17d5385a62d2d1ea3be7ff7577b52be7ffafb8b` | Repository README currently contains only its title; no integration evidence was found in this audit. |
@@ -95,6 +95,34 @@ The connected GitHub repository inventory returned seven repositories for the ac
 3. Do not claim exactly-once behavior across Hub SQLite, Backend PostgreSQL, and any future Ledger; these are separate transaction domains.
 4. Keep UNKNOWN as a first-class outcome until evidence closes the exact boundary.
 5. Preserve the current scope: this audit does not modify Main, Backend, Security Engine, Ledger, Dashboard, secrets, or Production.
+
+
+
+## Follow-up reconciliation (2026-12-10)
+
+The repository state was re-read after PR #68. Current Integration is `56df3970cf30c2ecbdde4eb1ce705d6202db6e85`; Main remains `07c0a5c392a50fbd1b4adde93be033f406e76243`. GitHub's compare result is 177 commits ahead / 0 behind, with Main as the merge base. No Main or Production update was performed.
+
+### Open PRs targeting Main — disposition for Integration
+
+The following open PRs are not Integration blockers merely because they remain open; all three target `main`, not the Integration branch:
+
+| PR | Current head | Verified relationship to Integration | Disposition |
+|---|---|---|---|
+| #57 — patched `cross-spawn` | `45ab8147a6ba994c919f181df31b1634e10a9ac0` | Integration `package.json` override and lockfile already resolve `cross-spawn@7.1.2`. | Do not cherry-pick or merge the duplicate dependency change into Integration. Keep the Main PR separate for a future, explicitly authorized Main reconciliation. |
+| #58 — search mode and `cross-spawn` | `ff1579b2d5dbda6c9411080e3e41f71cc5d8b185` | Integration already has the typed `SEMANTIC_SEARCH_UNAVAILABLE` behavior, no-fallback contract, one-request integration assertion, and `cross-spawn@7.1.2`. However, PR #58 changes its integration workflow to Backend candidate `5befeb7d08cc9c268e8025b8ff49d2c649268453`, while current Integration pins and verifies Backend main `489d086d38f46165084c7b6c5bf918be83f9fa0a`. | Do not merge this PR into Integration as-is; its unique workflow pin is a different evidence boundary and requires separate reconciliation. |
+| #55 — semantic-search hostile review | `82d6c64aeccdf892e1d52b852bfdacf22c027f75` | Its older semantic-contract finding is superseded for Integration by the later typed-error implementation and real integration assertion; it still targets Main. | Retain as Main-side history until an explicitly authorized Main review; do not treat it as pending Integration code. |
+
+This is a bounded comparison of the listed PR diffs and the current Integration source files, not a decision to close or merge any Main-targeted PR.
+
+### Current Integration implementation evidence
+
+- `package.json` and `package-lock.json` both resolve the `cross-spawn` override to `7.1.2`.
+- `src/brain/client.ts` maps the Backend's `SEMANTIC_SEARCH_UNAVAILABLE` response to a typed `AppError`.
+- `CONTRACTS/api_contract.md` records HTTP 501 and explicitly prohibits silent keyword/hybrid fallback.
+- `tests/brain-backend.integration.test.ts` asserts the semantic request is sent exactly once and the typed 501 is preserved.
+- `.github/workflows/backend-contract-integration.yml` pins and verifies Backend `489d086d38f46165084c7b6c5bf918be83f9fa0a`; PR #58's alternate pin is not interchangeable evidence.
+
+The cross-repository acceptance findings F-01 through F-05 remain open as previously stated. This refresh changes only evidence freshness and PR disposition; it does not upgrade any UNKNOWN boundary to PASS.
 
 ## Next atomic work
 
