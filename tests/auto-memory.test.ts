@@ -615,6 +615,45 @@ describe('pre-dispatch transport recovery', () => {
     }
   });
 
+  it('keeps UNKNOWN when AggregateError mixes EAI_AGAIN with an ambiguous reset', async () => {
+    const dedup = memoryDedup();
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+
+    const dnsFailure = Object.assign(new Error('temporary name resolution failure'), {
+      code: 'EAI_AGAIN',
+    });
+    const resetFailure = Object.assign(new Error('connection reset after dispatch'), {
+      code: 'ECONNRESET',
+    });
+    const aggregateFailure = new AggregateError(
+      [dnsFailure, resetFailure],
+      'mixed DNS and socket failure'
+    );
+    global.fetch = vi.fn().mockRejectedValue(
+      Object.assign(new TypeError('fetch failed'), { cause: aggregateFailure })
+    ) as unknown as typeof fetch;
+
+    const hash = contentHash('mixed aggregate transport failure\\n---\\nresponse');
+    try {
+      await expect(mw.processInteraction('mixed aggregate transport failure', 'response', {
+        tool: 'manual',
+      })).rejects.toMatchObject({
+        code: 'BRAIN_UNREACHABLE',
+        details: { networkCode: 'EAI_AGAIN' },
+      });
+      expect(dedup.status(hash)).toBe('unknown');
+      await expect(mw.processInteraction('mixed aggregate transport failure', 'response', {
+        tool: 'manual',
+      })).resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+
   it('does not reopen retry after ECONNRESET because dispatch may already have happened', async () => {
     const dedup = memoryDedup();
     const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
