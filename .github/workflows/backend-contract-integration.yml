@@ -7,7 +7,6 @@ on:
   pull_request:
     branches:
       - main
-      - integration/pr1-pr2-pr3-pr4-aligned-2026-11-13
   workflow_dispatch:
 
 permissions:
