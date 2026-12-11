@@ -86,8 +86,8 @@ function assertSchemaMatches(contract, runtime, tableName) {
 }
 
 function assertSchemaMutationRejected(contract, runtime, column, mutation) {
-  const lines = runtime.split('\\n');
-  const migrationPattern = /^(\\s*)(["'])ALTER TABLE content_hashes ADD COLUMN ([A-Za-z_][A-Za-z0-9_]*)\\s+([^"']+)\\2(,?)\\s*$/;
+  const lines = runtime.split('\n');
+  const migrationPattern = /^(\s*)(["'])ALTER TABLE content_hashes ADD COLUMN ([A-Za-z_][A-Za-z0-9_]*)\s+([^"']+)\2(,?)\s*$/;
   const index = lines.findIndex((line) => {
     const match = migrationPattern.exec(line);
     return match?.[3] === column;
@@ -96,7 +96,7 @@ function assertSchemaMutationRejected(contract, runtime, column, mutation) {
 
   const match = migrationPattern.exec(lines[index]);
   lines[index] = match[1] + match[2] + 'ALTER TABLE content_hashes ADD COLUMN ' + column + ' ' + mutation + match[2] + match[5];
-  const altered = lines.join('\\n');
+  const altered = lines.join('\n');
 
   try {
     assertSchemaMatches(contract, altered, 'content_hashes');
@@ -107,7 +107,6 @@ function assertSchemaMutationRejected(contract, runtime, column, mutation) {
   }
   throw new Error('schema mutation probe was not rejected by declaration comparison: ' + mutation);
 }
-
 function verifySchemaCheckerSensitivity(contract, runtime) {
   assertSchemaMutationRejected(contract, runtime, 'resolve_not_before', 'resolve_not_before TEXT');
   assertSchemaMutationRejected(contract, runtime, 'resolve_not_before', 'resolve_not_before INTEGER NOT NULL');
