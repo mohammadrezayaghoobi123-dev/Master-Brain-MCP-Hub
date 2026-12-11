@@ -140,7 +140,7 @@ describe('SQLiteDedupStore integration', () => {
       try {
         const token = store.claim('quarantined-hash', 5);
         expect(token).toBeTruthy();
-        expect(store.markUnknown('quarantined-hash', token!, 60_000)).toBe(true);
+        expect(store.markUnknown('quarantined-hash', token!)).toBe(true);
 
         expect(() => db.prepare(
           "UPDATE content_hashes SET expires_at = expires_at + 1 WHERE hash = 'quarantined-hash'"
