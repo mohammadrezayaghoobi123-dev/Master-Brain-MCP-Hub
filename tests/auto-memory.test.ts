@@ -674,7 +674,7 @@ describe('pre-dispatch transport recovery', () => {
         Object.assign(new TypeError('fetch failed'), { cause: parentFailure })
       ) as unknown as typeof fetch;
 
-      const hash = contentHash(`${request}\\n---\\nresponse`);
+      const hash = contentHash(`${request}\n---\nresponse`);
       try {
         const failure = await mw.processInteraction(request, 'response', {
           tool: 'manual',
