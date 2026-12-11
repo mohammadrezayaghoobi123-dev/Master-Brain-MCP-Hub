@@ -584,6 +584,37 @@ describe('pre-dispatch transport recovery', () => {
     }
   });
 
+  it('classifies EAI_AGAIN nested in AggregateError.errors as definitely pre-dispatch', async () => {
+    const dedup = memoryDedup();
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+
+    const dnsFailure = Object.assign(new Error('temporary name resolution failure'), {
+      code: 'EAI_AGAIN',
+    });
+    const aggregateFailure = new AggregateError([dnsFailure], 'DNS lookup failed');
+    const fetchFailure = Object.assign(new TypeError('fetch failed'), {
+      cause: aggregateFailure,
+    });
+    global.fetch = vi.fn().mockRejectedValue(fetchFailure) as unknown as typeof fetch;
+
+    const hash = contentHash('aggregate eai-again request\\n---\\nresponse');
+    try {
+      await expect(mw.processInteraction('aggregate eai-again request', 'response', {
+        tool: 'manual',
+      })).rejects.toMatchObject({
+        code: 'BRAIN_UNREACHABLE',
+        details: { networkCode: 'EAI_AGAIN', requestDisposition: 'not_dispatched' },
+      });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(dedup.status(hash)).toBeNull();
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+
   it('does not reopen retry after ECONNRESET because dispatch may already have happened', async () => {
     const dedup = memoryDedup();
     const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
