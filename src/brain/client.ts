@@ -130,11 +130,23 @@ function getNetworkCauseSummary(error: unknown): NetworkCauseSummary {
     seen.add(current.value);
     visited += 1;
 
+    const code = current.value.code;
+    const knownCode = typeof code === 'string' && NETWORK_ERROR_CODES.has(code);
+    if (code !== undefined) {
+      if (knownCode) codes.push(code);
+      else complete = false;
+    }
+
     const children: unknown[] = [];
     if (current.value.cause !== undefined) children.push(current.value.cause);
-    if (Array.isArray(current.value.errors)) {
-      if (current.value.errors.length > 16) complete = false;
-      children.push(...current.value.errors.slice(0, 16));
+    const nestedErrors = current.value.errors;
+    if (nestedErrors !== undefined) {
+      if (!Array.isArray(nestedErrors)) {
+        complete = false;
+      } else {
+        if (nestedErrors.length > 16) complete = false;
+        children.push(...nestedErrors.slice(0, 16));
+      }
     }
 
     if (children.length > 0) {
@@ -144,9 +156,7 @@ function getNetworkCauseSummary(error: unknown): NetworkCauseSummary {
       continue;
     }
 
-    if (typeof current.value.code === 'string' && NETWORK_ERROR_CODES.has(current.value.code)) {
-      codes.push(current.value.code);
-    } else {
+    if (!knownCode) {
       // An unclassified leaf could represent an ambiguous transport outcome.
       complete = false;
     }

@@ -654,41 +654,45 @@ describe('pre-dispatch transport recovery', () => {
     }
   });
 
-  it('keeps UNKNOWN when a parent ECONNRESET wraps a nested EAI_AGAIN cause', async () => {
-    const dedup = memoryDedup();
-    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
-    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
-    _resetBrainClientForTests();
-
-    const dnsFailure = Object.assign(new Error('temporary name resolution failure'), {
-      code: 'EAI_AGAIN',
-    });
-    const parentReset = Object.assign(new Error('ambiguous parent transport failure'), {
-      code: 'ECONNRESET',
-      cause: dnsFailure,
-    });
-    global.fetch = vi.fn().mockRejectedValue(
-      Object.assign(new TypeError('fetch failed'), { cause: parentReset })
-    ) as unknown as typeof fetch;
-
-    const hash = contentHash('parent reset with nested dns cause\n---\nresponse');
-    try {
-      const failure = await mw.processInteraction('parent reset with nested dns cause', 'response', {
-        tool: 'manual',
-      }).then(() => null, (error: unknown) => error);
-      expect(failure).toMatchObject({ code: 'BRAIN_UNREACHABLE' });
-      expect((failure as { details?: { requestDisposition?: string } }).details?.requestDisposition)
-        .toBeUndefined();
-      expect(dedup.status(hash)).toBe('unknown');
-      await expect(mw.processInteraction('parent reset with nested dns cause', 'response', {
-        tool: 'manual',
-      })).resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-    } finally {
-      mw.close();
+  it.each(['ECONNRESET', 'ERR_UNCLASSIFIED'])(
+    'keeps UNKNOWN when parent code %s wraps a nested EAI_AGAIN cause',
+    async (parentCode) => {
+      const dedup = memoryDedup();
+      const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+      vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
       _resetBrainClientForTests();
+
+      const request = `parent ${parentCode} with nested dns cause`;
+      const dnsFailure = Object.assign(new Error('temporary name resolution failure'), {
+        code: 'EAI_AGAIN',
+      });
+      const parentFailure = Object.assign(new Error('ambiguous parent transport failure'), {
+        code: parentCode,
+        cause: dnsFailure,
+      });
+      global.fetch = vi.fn().mockRejectedValue(
+        Object.assign(new TypeError('fetch failed'), { cause: parentFailure })
+      ) as unknown as typeof fetch;
+
+      const hash = contentHash(`${request}\\n---\\nresponse`);
+      try {
+        const failure = await mw.processInteraction(request, 'response', {
+          tool: 'manual',
+        }).then(() => null, (error: unknown) => error);
+        expect(failure).toMatchObject({ code: 'BRAIN_UNREACHABLE' });
+        expect((failure as { details?: { requestDisposition?: string } }).details?.requestDisposition)
+          .toBeUndefined();
+        expect(dedup.status(hash)).toBe('unknown');
+        await expect(mw.processInteraction(request, 'response', {
+          tool: 'manual',
+        })).resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        mw.close();
+        _resetBrainClientForTests();
+      }
     }
-  });
+  );
 
   it('does not reopen retry after ECONNRESET because dispatch may already have happened', async () => {
     const dedup = memoryDedup();
