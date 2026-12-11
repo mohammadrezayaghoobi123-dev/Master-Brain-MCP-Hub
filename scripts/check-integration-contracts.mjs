@@ -87,7 +87,7 @@ function assertSchemaMatches(contract, runtime, tableName) {
 
 function assertSchemaMutationRejected(contract, runtime, column, mutation) {
   const lines = runtime.split('\n');
-  const migrationPattern = /^(\s*)(["'])ALTER TABLE content_hashes ADD COLUMN ([A-Za-z_][A-Za-z0-9_]*)\s+([^"']+)\2(,?)\s*$/;
+  const migrationPattern = /^(\s*)(["'])ALTER TABLE content_hashes ADD COLUMN ([A-Za-z_][A-Za-z0-9_]*)\s+(.+?)\2(,?)\s*$/;
   const index = lines.findIndex((line) => {
     const match = migrationPattern.exec(line);
     return match?.[3] === column;
