@@ -1,6 +1,6 @@
 import dgram from 'node:dgram';
 import { readFile, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -11,6 +11,7 @@ if (typeof process.getuid !== 'function' || process.getuid() !== 0) {
 
 const originalResolver = await readFile(resolverPath, 'utf8');
 const server = dgram.createSocket('udp4');
+let answeredQueries = 0;
 
 function listen() {
   return new Promise((resolveListen, reject) => {
@@ -24,6 +25,7 @@ function listen() {
 
 server.on('message', (query, remote) => {
   if (query.length < 12) return;
+  answeredQueries += 1;
   const response = Buffer.from(query);
   const queryFlags = query.readUInt16BE(2);
   response.writeUInt16BE((queryFlags & 0x7900) | 0x8082, 2); // QR + RA + SERVFAIL
@@ -56,15 +58,45 @@ try {
     '}',
   ].join('\n');
 
-  const child = spawnSync(process.execPath, ['--input-type=module', '-e', childSource], {
-    cwd: process.cwd(),
-    encoding: 'utf8',
-    timeout: 10000,
+  const child = await new Promise((resolveChild, rejectChild) => {
+    const proc = spawn(process.execPath, ['--input-type=module', '-e', childSource], {
+      cwd: process.cwd(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      proc.kill('SIGKILL');
+      if (!settled) {
+        settled = true;
+        rejectChild(new Error('DNS integration child timed out after 10 seconds.'));
+      }
+    }, 10000);
+    proc.stdout.on('data', (chunk) => { stdout += chunk; });
+    proc.stderr.on('data', (chunk) => { stderr += chunk; });
+    proc.once('error', (error) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        rejectChild(error);
+      }
+    });
+    proc.once('close', (status) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        resolveChild({ status, stdout, stderr });
+      }
+    });
   });
   if (child.stdout) process.stdout.write(child.stdout);
   if (child.stderr) process.stderr.write(child.stderr);
-  if (child.error) throw child.error;
   if (child.status !== 0) throw new Error('DNS integration child exited with status ' + child.status);
+  if (answeredQueries === 0) {
+    throw new Error('Controlled DNS resolver received no query; SERVFAIL path was not exercised.');
+  }
+  console.log('Controlled DNS resolver answered ' + answeredQueries + ' SERVFAIL query/queries.');
 } finally {
   await writeFile(resolverPath, originalResolver, 'utf8');
   await new Promise((resolveClose, rejectClose) => {
