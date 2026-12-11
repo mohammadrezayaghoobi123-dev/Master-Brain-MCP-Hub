@@ -25,6 +25,87 @@ function assertContains(content, needle, label) {
   if (!content.includes(needle)) throw new Error(label + ': missing required contract/runtime marker: ' + needle);
 }
 
+function tableBody(source, tableName, label) {
+  const match = new RegExp('CREATE TABLE(?: IF NOT EXISTS)?\\s+' + tableName + '\\s*\\(([\\s\\S]*?)\\);', 'i').exec(source);
+  if (!match) throw new Error(label + ': CREATE TABLE ' + tableName + ' block missing');
+  return match[1];
+}
+
+function splitSqlColumns(body) {
+  return body.split(/,(?![^()]*\\))/).map((line) => line.replace(/--.*$/gm, '').trim()).filter(Boolean);
+}
+
+function normalizeColumnDefinition(definition) {
+  return definition.replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+function contractColumns(contract, tableName) {
+  const body = tableBody(contract, tableName, 'data_contract.md');
+  const columns = new Map();
+  for (const definition of splitSqlColumns(body)) {
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/.exec(definition);
+    if (!match) throw new Error('data_contract.md: unsupported or malformed column declaration: ' + definition);
+    if (columns.has(match[1])) throw new Error('data_contract.md: duplicate column ' + match[1]);
+    columns.set(match[1], normalizeColumnDefinition(match[2]));
+  }
+  return columns;
+}
+
+function runtimeColumns(source, tableName) {
+  const body = tableBody(source, tableName, 'dedup-store.ts');
+  const columns = new Map();
+  for (const definition of splitSqlColumns(body)) {
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/.exec(definition);
+    if (!match) throw new Error('dedup-store.ts: malformed base column declaration: ' + definition);
+    columns.set(match[1], normalizeColumnDefinition(match[2]));
+  }
+  if (tableName === 'content_hashes') {
+    const migrations = [...source.matchAll(/ALTER TABLE content_hashes ADD COLUMN ([^;]+);/g)];
+    for (const migration of migrations) {
+      const match = /^([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/.exec(migration[1].trim());
+      if (!match) throw new Error('dedup-store.ts: malformed additive migration: ' + migration[1]);
+      if (columns.has(match[1])) throw new Error('dedup-store.ts: duplicate runtime column: ' + match[1]);
+      columns.set(match[1], normalizeColumnDefinition(match[2]));
+    }
+  }
+  return columns;
+}
+
+function assertSchemaMatches(contract, runtime, tableName) {
+  const expected = contractColumns(contract, tableName);
+  const actual = runtimeColumns(runtime, tableName);
+  if (expected.size !== actual.size) {
+    throw new Error(tableName + ': contract/runtime column count differs (contract=' + expected.size + ', runtime=' + actual.size + ')');
+  }
+  for (const [name, declaration] of expected) {
+    if (!actual.has(name)) throw new Error(tableName + ': runtime column missing: ' + name);
+    if (actual.get(name) !== declaration) {
+      throw new Error(tableName + '.' + name + ': contract/runtime declaration mismatch (contract="' + declaration + '", runtime="' + actual.get(name) + '")');
+    }
+  }
+}
+
+function assertSchemaMutationRejected(contract, runtime, column, mutation) {
+  const altered = runtime.replace(
+    new RegExp('(ALTER TABLE content_hashes ADD COLUMN ' + column + ')\\s+[^;]+;'),
+    (_, prefix) => prefix + ' ' + mutation + ';'
+  );
+  if (altered === runtime) throw new Error('schema mutation probe could not locate content_hashes.' + column);
+  let rejected = false;
+  try {
+    assertSchemaMatches(contract, altered, 'content_hashes');
+  } catch {
+    rejected = true;
+  }
+  if (!rejected) throw new Error('schema mutation probe was not rejected: ' + mutation);
+}
+
+function verifySchemaCheckerSensitivity(contract, runtime) {
+  assertSchemaMutationRejected(contract, runtime, 'resolve_not_before', 'resolve_not_before TEXT');
+  assertSchemaMutationRejected(contract, runtime, 'resolve_not_before', 'resolve_not_before INTEGER NOT NULL');
+  assertSchemaMutationRejected(contract, runtime, 'state', "state TEXT NOT NULL DEFAULT 'pending'");
+}
+
 async function main() {
   const [dataContract, apiContract, dedupSource, brainClient] = await Promise.all([
     readFile('CONTRACTS/data_contract.md', 'utf8'),
@@ -33,18 +114,9 @@ async function main() {
     readFile('src/brain/client.ts', 'utf8'),
   ]);
 
-  const table = /CREATE TABLE content_hashes \(([\s\S]*?)\);/.exec(dataContract)?.[1];
-  if (!table) throw new Error('data_contract.md: content_hashes schema block missing');
-  for (const field of ['hash', 'expires_at', 'state', 'owner', 'unknown_since', 'resolve_not_before']) {
-    if (!new RegExp('^\\s*' + field + '\\s', 'm').test(table)) {
-      throw new Error('data_contract.md: content_hashes.' + field + ' is missing');
-    }
-  }
-  for (const field of ['state', 'owner', 'unknown_since', 'resolve_not_before']) {
-    assertContains(dedupSource, 'ALTER TABLE content_hashes ADD COLUMN ' + field, 'dedup-store.ts migration');
-  }
-  assertContains(dataContract, 'CREATE TABLE unknown_resolutions', 'data_contract.md');
-  assertContains(dedupSource, 'CREATE TABLE IF NOT EXISTS unknown_resolutions', 'dedup-store.ts');
+  assertSchemaMatches(dataContract, dedupSource, 'content_hashes');
+  assertSchemaMatches(dataContract, dedupSource, 'unknown_resolutions');
+  verifySchemaCheckerSensitivity(dataContract, dedupSource);
   assertContains(dataContract, 'resolve_not_before', 'data_contract.md safety semantics');
 
   assertContains(apiContract, 'only **200** and **201**', 'api_contract.md POST success policy');
