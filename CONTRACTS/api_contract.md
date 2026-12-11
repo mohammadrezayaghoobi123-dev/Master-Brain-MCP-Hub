@@ -3,7 +3,7 @@
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
 > Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Präzisierung wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
 
-**Version:** 1.1.1  
+**Version:** 1.2.0  
 **Letzte Änderung:** 2026-12-09
 **Änderungsfreigabe:** project owner (explicit authorization)  
 **Conformance-Hinweis:** Dieses Dokument definiert die erwartete Hub↔Backend-Schnittstelle. Es beweist nicht, dass ein bestimmter deployed Backend-Endpoint diese Spezifikation erfüllt; dafür ist ein separater, gegen eine identifizierte Backend-Version ausgeführter Contract-Test erforderlich.
@@ -124,6 +124,8 @@ The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Bac
 }
 ```
 
+`lastUpdated` is an ISO-8601 string when the BrainEntry store is non-empty and `null` when it is empty, matching Backend API contract v1.2.0.
+
 ### GET /api/brain/recent
 **Auth:** Required Bearer token  
 **Query parameters:** `limit` (default 10), `type` (optional MemoryType)
@@ -143,3 +145,4 @@ The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Bac
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
 | 2026-11-28 | Referenced canonical BrainEntry constraints, specified POST success statuses, and documented the external Backend conformance boundary | project owner (explicit authorization) |
 | 2026-12-09 | Documented semantic mode as declared but unavailable (HTTP 501); no fallback | project owner (explicit authorization) |
+| 2026-12-11 | Aligned `BrainStats.lastUpdated` nullability with Backend API contract v1.2.0 | engineering |
