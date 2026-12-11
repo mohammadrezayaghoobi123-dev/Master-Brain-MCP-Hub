@@ -635,7 +635,7 @@ describe('pre-dispatch transport recovery', () => {
       Object.assign(new TypeError('fetch failed'), { cause: aggregateFailure })
     ) as unknown as typeof fetch;
 
-    const hash = contentHash('mixed aggregate transport failure\\n---\\nresponse');
+    const hash = contentHash('mixed aggregate transport failure\n---\nresponse');
     try {
       await expect(mw.processInteraction('mixed aggregate transport failure', 'response', {
         tool: 'manual',
