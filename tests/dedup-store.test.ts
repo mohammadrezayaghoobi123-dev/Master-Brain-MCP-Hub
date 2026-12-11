@@ -138,17 +138,17 @@ describe('SQLiteDedupStore integration', () => {
       const store = createDedupStore(dbPath);
       const db = new Database(dbPath);
       try {
-        const token = store.claim('quarantined-hash', 5);
+        const token = store.claim('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 5);
         expect(token).toBeTruthy();
-        expect(store.markUnknown('quarantined-hash', token!)).toBe(true);
+        expect(store.markUnknown('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', token!)).toBe(true);
 
         expect(() => db.prepare(
-          "UPDATE content_hashes SET expires_at = expires_at + 1 WHERE hash = 'quarantined-hash'"
+          "UPDATE content_hashes SET expires_at = expires_at + 1 WHERE hash = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'"
         ).run()).toThrow(/UNKNOWN quarantine expiry is immutable/);
         expect(() => db.prepare(
-          "DELETE FROM content_hashes WHERE hash = 'quarantined-hash'"
+          "DELETE FROM content_hashes WHERE hash = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'"
         ).run()).toThrow(/UNKNOWN quarantine cannot be deleted/);
-        expect(store.status('quarantined-hash')).toBe('unknown');
+        expect(store.status('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef')).toBe('unknown');
 
         const resolved = store.resolveUnknown(''.padEnd(12, '0'), {
           outcome: 'stored', operator: 'integration-test', minAgeMs: 0,
@@ -156,7 +156,7 @@ describe('SQLiteDedupStore integration', () => {
         expect(resolved).toMatchObject({ ok: false, reason: 'not_found' });
 
         const exactPrefix = db.prepare(
-          "SELECT substr(hash, 1, 12) AS prefix FROM content_hashes WHERE hash = 'quarantined-hash'"
+          "SELECT substr(hash, 1, 12) AS prefix FROM content_hashes WHERE hash = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'"
         ).get() as { prefix: string };
         expect(store.resolveUnknown(exactPrefix.prefix, {
           outcome: 'stored', operator: 'integration-test', minAgeMs: 0,
