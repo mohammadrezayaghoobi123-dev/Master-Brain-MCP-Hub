@@ -86,18 +86,26 @@ function assertSchemaMatches(contract, runtime, tableName) {
 }
 
 function assertSchemaMutationRejected(contract, runtime, column, mutation) {
-  const altered = runtime.replace(
-    new RegExp('(ALTER TABLE content_hashes ADD COLUMN ' + column + ')\\s+[^;]+;'),
-    (_, prefix) => prefix + ' ' + mutation + ';'
-  );
-  if (altered === runtime) throw new Error('schema mutation probe could not locate content_hashes.' + column);
-  let rejected = false;
+  const lines = runtime.split('\\n');
+  const migrationPattern = /^(\\s*)(["'])ALTER TABLE content_hashes ADD COLUMN ([A-Za-z_][A-Za-z0-9_]*)\\s+([^"']+)\\2(,?)\\s*$/;
+  const index = lines.findIndex((line) => {
+    const match = migrationPattern.exec(line);
+    return match?.[3] === column;
+  });
+  if (index === -1) throw new Error('schema mutation probe could not locate content_hashes.' + column);
+
+  const match = migrationPattern.exec(lines[index]);
+  lines[index] = match[1] + match[2] + 'ALTER TABLE content_hashes ADD COLUMN ' + column + ' ' + mutation + match[2] + match[5];
+  const altered = lines.join('\\n');
+
   try {
     assertSchemaMatches(contract, altered, 'content_hashes');
-  } catch {
-    rejected = true;
+  } catch (error) {
+    const expected = 'content_hashes.' + column + ': contract/runtime declaration mismatch';
+    if (error instanceof Error && error.message.startsWith(expected)) return;
+    throw new Error('schema mutation probe failed for an unrelated reason: ' + (error instanceof Error ? error.message : String(error)));
   }
-  if (!rejected) throw new Error('schema mutation probe was not rejected: ' + mutation);
+  throw new Error('schema mutation probe was not rejected by declaration comparison: ' + mutation);
 }
 
 function verifySchemaCheckerSensitivity(contract, runtime) {
