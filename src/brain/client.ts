@@ -39,9 +39,26 @@ function brainEntryIdempotencyKey(serializedBody: string): string {
     .digest('hex');
 }
 
-// Traverse only the bounded Fetch/Undici error graph. AggregateError.errors is
-// important on current Node releases; checking only .cause misses real socket
-// failures and would leave provably pre-dispatch writes quarantined forever.
+// Only a complete error graph whose every leaf is a known pre-dispatch
+// transport failure may reopen a durable UNKNOWN claim. Mixed AggregateErrors,
+// truncated graphs, and unclassified leaves remain ambiguous and fail closed.
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  'ECONNABORTED',
+  'EADDRNOTAVAIL',
+  'EAI_FAIL',
+  'EAI_NONAME',
+  'EAI_NODATA',
+  'EHOSTDOWN',
+  'EPROTO',
+]);
 const DEFINITELY_PRE_DISPATCH_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
 const MEMORY_SOURCE_TOOLS = new Set([
@@ -88,26 +105,54 @@ function isBrainEntry(value: unknown): value is BrainEntry {
   return true;
 }
 
-function getNetworkCauseCode(error: unknown): string | undefined {
+interface NetworkCauseSummary {
+  codes: string[];
+  complete: boolean;
+}
+
+function getNetworkCauseSummary(error: unknown): NetworkCauseSummary {
   const pending: Array<{ value: unknown; depth: number }> = [{ value: error, depth: 0 }];
   const seen = new Set<object>();
+  const codes: string[] = [];
+  let complete = true;
   let visited = 0;
-  while (pending.length > 0 && visited < 32) {
+
+  while (pending.length > 0) {
+    if (visited >= 32) {
+      complete = false;
+      break;
+    }
     const current = pending.shift()!;
-    if (current.depth > 8 || !isRecord(current.value) || seen.has(current.value)) continue;
+    if (current.depth > 8 || !isRecord(current.value) || seen.has(current.value)) {
+      complete = false;
+      continue;
+    }
     seen.add(current.value);
     visited += 1;
-    if (typeof current.value.code === 'string') return current.value.code;
-    if (current.value.cause !== undefined) {
-      pending.push({ value: current.value.cause, depth: current.depth + 1 });
-    }
+
+    const children: unknown[] = [];
+    if (current.value.cause !== undefined) children.push(current.value.cause);
     if (Array.isArray(current.value.errors)) {
-      for (const nested of current.value.errors.slice(0, 16)) {
-        pending.push({ value: nested, depth: current.depth + 1 });
+      if (current.value.errors.length > 16) complete = false;
+      children.push(...current.value.errors.slice(0, 16));
+    }
+
+    if (children.length > 0) {
+      for (const child of children) {
+        pending.push({ value: child, depth: current.depth + 1 });
       }
+      continue;
+    }
+
+    if (typeof current.value.code === 'string' && NETWORK_ERROR_CODES.has(current.value.code)) {
+      codes.push(current.value.code);
+    } else {
+      // An unclassified leaf could represent an ambiguous transport outcome.
+      complete = false;
     }
   }
-  return undefined;
+
+  return { codes, complete };
 }
 
 export interface BrainClientConfig {
@@ -233,9 +278,12 @@ export class BrainClient {
           endpoint,
         });
       }
-      const networkCode = getNetworkCauseCode(error);
+      const networkSummary = getNetworkCauseSummary(error);
+      const networkCode = networkSummary.codes[0];
       const definitelyNotDispatched =
-        networkCode !== undefined && DEFINITELY_PRE_DISPATCH_CODES.has(networkCode);
+        networkSummary.complete &&
+        networkSummary.codes.length > 0 &&
+        networkSummary.codes.every((code) => DEFINITELY_PRE_DISPATCH_CODES.has(code));
       throw new AppError(
         'BRAIN_UNREACHABLE',
         error instanceof Error ? error.message : 'Brain unreachable',
