@@ -32,7 +32,7 @@ function tableBody(source, tableName, label) {
 }
 
 function splitSqlColumns(body) {
-  return body.split(/,(?![^()]*\\))/).map((line) => line.replace(/--.*$/gm, '').trim()).filter(Boolean);
+  return body.split(',').map((line) => line.replace(/--.*$/gm, '').trim()).filter(Boolean);
 }
 
 function normalizeColumnDefinition(definition) {
