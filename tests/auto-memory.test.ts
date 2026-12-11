@@ -599,7 +599,7 @@ describe('pre-dispatch transport recovery', () => {
     });
     global.fetch = vi.fn().mockRejectedValue(fetchFailure) as unknown as typeof fetch;
 
-    const hash = contentHash('aggregate eai-again request\\n---\\nresponse');
+    const hash = contentHash('aggregate eai-again request\n---\nresponse');
     try {
       await expect(mw.processInteraction('aggregate eai-again request', 'response', {
         tool: 'manual',
