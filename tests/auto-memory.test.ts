@@ -671,7 +671,7 @@ describe('pre-dispatch transport recovery', () => {
       Object.assign(new TypeError('fetch failed'), { cause: parentReset })
     ) as unknown as typeof fetch;
 
-    const hash = contentHash('parent reset with nested dns cause\\n---\\nresponse');
+    const hash = contentHash('parent reset with nested dns cause\n---\nresponse');
     try {
       const failure = await mw.processInteraction('parent reset with nested dns cause', 'response', {
         tool: 'manual',
