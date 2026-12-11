@@ -88,7 +88,7 @@ jobs:
 
   integration-contract:
     name: integration-contract-runtime-consistency
-    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13'
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -111,7 +111,7 @@ jobs:
 
   integration-backend-contract:
     name: integration-backend-contract
-    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13'
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -181,7 +181,7 @@ jobs:
 
   eai-again-dns-integration:
     name: real-eai-again-dns-fetch-classification
-    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13'
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -206,7 +206,7 @@ jobs:
 
   p1-release-gate:
     name: p1-integration-release-gate
-    if: always() && (github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13')
+    if: always() && (github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211')
     needs:
       - quality
       - dependency-audit
