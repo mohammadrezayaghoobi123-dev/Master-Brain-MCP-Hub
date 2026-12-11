@@ -60,10 +60,10 @@ function runtimeColumns(source, tableName) {
     columns.set(match[1], normalizeColumnDefinition(match[2]));
   }
   if (tableName === 'content_hashes') {
-    const migrations = [...source.matchAll(/ALTER TABLE content_hashes ADD COLUMN ([^;]+);/g)];
+    const migrations = [...source.matchAll(/^\s*(["'])ALTER TABLE content_hashes ADD COLUMN (.*?)\1,?$/gm)];
     for (const migration of migrations) {
-      const match = /^([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/.exec(migration[1].trim());
-      if (!match) throw new Error('dedup-store.ts: malformed additive migration: ' + migration[1]);
+      const match = /^([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/.exec(migration[2].trim());
+      if (!match) throw new Error('dedup-store.ts: malformed additive migration: ' + migration[2]);
       if (columns.has(match[1])) throw new Error('dedup-store.ts: duplicate runtime column: ' + match[1]);
       columns.set(match[1], normalizeColumnDefinition(match[2]));
     }
