@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - integration/pr1-pr2-pr3-pr4-aligned-2026-11-13
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -83,3 +84,150 @@ jobs:
 
       - name: Audit dependency advisories
         run: npm audit --audit-level=moderate
+
+
+  integration-contract:
+    name: integration-contract-runtime-consistency
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout full history for Main baseline comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Verify contract versions, runtime schema, and Main ancestry
+        run: |
+          node --check scripts/check-integration-contracts.mjs
+          node scripts/check-integration-contracts.mjs
+
+  integration-backend-contract:
+    name: integration-backend-contract
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: brain
+          POSTGRES_PASSWORD: brain_test_password
+          POSTGRES_DB: brain_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U brain -d brain_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      BACKEND_COMMIT: 489d086d38f46165084c7b6c5bf918be83f9fa0a
+      DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
+      BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
+      CORS_ORIGIN: https://app.example,https://admin.example
+      BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend/infra
+      BRAIN_BACKEND_DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      BRAIN_INTEGRATION_REQUIRED: "true"
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout immutable Backend main snapshot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/Master_Brain
+          ref: ${{ env.BACKEND_COMMIT }}
+          path: backend
+          persist-credentials: false
+
+      - name: Verify immutable Backend commit
+        run: test "$(git -C backend rev-parse HEAD)" = "$BACKEND_COMMIT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Install locked Hub and Backend dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend/infra --no-audit --no-fund
+
+      - name: Initialize isolated PostgreSQL schema
+        env:
+          PGPASSWORD: brain_test_password
+        run: |
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/init.sql
+
+      - name: Run real Hub integration including Backend process restart
+        run: npm exec -- vitest run tests/brain-backend.integration.test.ts
+
+  eai-again-dns-integration:
+    name: real-eai-again-dns-fetch-classification
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Install locked dependencies and build
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Verify real Fetch/Undici DNS SERVFAIL classification
+        run: sudo "$(command -v node)" scripts/test-eai-again-dns.mjs
+
+  p1-release-gate:
+    name: p1-integration-release-gate
+    if: always() && (github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13')
+    needs:
+      - quality
+      - dependency-audit
+      - integration-contract
+      - integration-backend-contract
+      - eai-again-dns-integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Fail closed unless every Integration gate passed
+        env:
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+          CONTRACT_RESULT: ${{ needs.integration-contract.result }}
+          BACKEND_RESULT: ${{ needs.integration-backend-contract.result }}
+          DNS_RESULT: ${{ needs.eai-again-dns-integration.result }}
+        run: |
+          printf 'quality=%s\\naudit=%s\\ncontract=%s\\nbackend=%s\\ndns=%s\\n' "$QUALITY_RESULT" "$AUDIT_RESULT" "$CONTRACT_RESULT" "$BACKEND_RESULT" "$DNS_RESULT"
+          test "$QUALITY_RESULT" = success
+          test "$AUDIT_RESULT" = success
+          test "$CONTRACT_RESULT" = success
+          test "$BACKEND_RESULT" = success
+          test "$DNS_RESULT" = success
+          echo "P1 Integration Release Gate passed."
