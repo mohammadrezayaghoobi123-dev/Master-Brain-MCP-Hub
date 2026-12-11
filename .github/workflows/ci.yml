@@ -224,7 +224,7 @@ jobs:
           BACKEND_RESULT: ${{ needs.integration-backend-contract.result }}
           DNS_RESULT: ${{ needs.eai-again-dns-integration.result }}
         run: |
-          printf 'quality=%s\\naudit=%s\\ncontract=%s\\nbackend=%s\\ndns=%s\\n' "$QUALITY_RESULT" "$AUDIT_RESULT" "$CONTRACT_RESULT" "$BACKEND_RESULT" "$DNS_RESULT"
+          printf 'quality=%s\naudit=%s\ncontract=%s\nbackend=%s\ndns=%s\n' "$QUALITY_RESULT" "$AUDIT_RESULT" "$CONTRACT_RESULT" "$BACKEND_RESULT" "$DNS_RESULT"
           test "$QUALITY_RESULT" = success
           test "$AUDIT_RESULT" = success
           test "$CONTRACT_RESULT" = success
