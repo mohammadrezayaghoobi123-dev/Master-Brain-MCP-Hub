@@ -95,7 +95,7 @@ function assertSchemaMutationRejected(contract, runtime, column, mutation) {
   if (index === -1) throw new Error('schema mutation probe could not locate content_hashes.' + column);
 
   const match = migrationPattern.exec(lines[index]);
-  lines[index] = match[1] + match[2] + 'ALTER TABLE content_hashes ADD COLUMN ' + column + ' ' + mutation + match[2] + match[5];
+  lines[index] = match[1] + match[2] + 'ALTER TABLE content_hashes ADD COLUMN ' + mutation + match[2] + match[5];
   const altered = lines.join('\n');
 
   try {
