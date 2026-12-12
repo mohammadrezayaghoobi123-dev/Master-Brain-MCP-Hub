@@ -4,7 +4,7 @@
   "work_package": "WP-00",
   "atomic_change": "MB-AC-WP00-001",
   "disposition": "PROVISIONALLY_SUPPORTED",
-  "observed_at": "2026-12-12T07:28:49.688Z",
+  "observed_at": "2026-12-12T07:30:15.884Z",
   "observation_method": "Read-only GitHub REST API through connected GitHub integration",
   "repositories": [
     {
@@ -4177,5 +4177,6 @@
     "https://api.github.com/repos/mohammadrezayaghoobi123-dev/master-brain-security-engine",
     "https://api.github.com/repos/mohammadrezayaghoobi123-dev/master-brain-security-engine/branches",
     "https://api.github.com/repos/mohammadrezayaghoobi123-dev/master-brain-security-engine/pulls?state=open"
-  ]
+  ],
+  "observation_window": "Completed during the recorded UTC observation timestamp; individual API reads were sequential/parallel within this capture."
 }
