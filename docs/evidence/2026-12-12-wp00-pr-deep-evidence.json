@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:43:55.530Z",
+  "observed_at": "2026-12-12T07:48:48.159Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -6006,6 +6006,77 @@
           "completed_at": "2026-12-10T15:12:24Z"
         }
       ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "pr": 672,
+      "title": "security: pin exact historical Gitleaks prose false positive",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/tenant-directory-terminal-ack-clean-20261212-r2",
+        "sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/gitleaks-exact-prose-finding-allowlist-20261212",
+        "sha": "3e0c607d6657dc9d99b746179668f3c5e3e2316a"
+      },
+      "merge_base_sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8",
+      "compare_status": "ahead",
+      "changed_paths": [
+        ".gitleaks.toml",
+        "docs/architecture/2026-12-12-tenant-directory-terminal-ack-contract.md",
+        "security/tests/test_full_history_scan_orchestration.py",
+        "security/tests/test_gitleaks_allowlist_integrity.py",
+        "security/validate_gitleaks_allowlists.py"
+      ],
+      "checks": [
+        {
+          "id": 150548381755,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "3e0c607d6657dc9d99b746179668f3c5e3e2316a",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=672",
+          "started_at": "2026-12-12T07:38:11Z",
+          "completed_at": "2026-12-12T07:38:43Z"
+        },
+        {
+          "id": 150548209241,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "3e0c607d6657dc9d99b746179668f3c5e3e2316a",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48947974239/job/150548209241",
+          "started_at": "2026-12-12T07:38:09Z",
+          "completed_at": "2026-12-12T07:39:50Z"
+        },
+        {
+          "id": 150548208971,
+          "name": "allowlist-integrity",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "3e0c607d6657dc9d99b746179668f3c5e3e2316a",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48947974201/job/150548208971",
+          "started_at": "2026-12-12T07:38:09Z",
+          "completed_at": "2026-12-12T07:38:22Z"
+        },
+        {
+          "id": 150548202095,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "3e0c607d6657dc9d99b746179668f3c5e3e2316a",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-12T07:38:05Z",
+          "completed_at": "2026-12-12T07:38:32Z"
+        }
+      ],
+      "body": "## Atomic scope\n- Add one narrowly scoped Gitleaks exception for the exact historical documentation prose finding at commit `51929104bb42e5846b068948353577b9882527ad`, line 237.\n- The finding is descriptive architecture prose, not a credential value. The exception is constrained by `generic-api-key`, one full commit SHA, one exact file path, and the exact full source line.\n- Extend the independent validator's pinned exception manifest and count, plus the integrity test count. No broad regex, path wildcard, commit range, or global suppression.\n- No runtime code, schema, key material, secrets, or deployment configuration changed.\n\n## Evidence and gates\n- PR #671's PR-range scan passed; its full-history scan failed only because this pre-existing historical line remains reachable in the base history. This PR adds an exact line-scoped exception rather than pretending a text edit removes an ancestor commit.\n- Require exact-head PR-range and full-history Gitleaks runs, allowlist integrity tests, Sonar Quality Gate, and hostile review.\n- Keep Draft/unmerged. No deploy or staging/production mutation is authorized.\n\n----\n## Summary by Gitar\n\n- **Architecture documentation:**\n    - Clarified that `OrchestratorLedger` alone consumes the one-time ACK authorization JTI; TenantDirectory’s unique constraint is defense in depth.\n\n<sub>This will update automatically on new commits.</sub>"
     }
   ],
   "coverage": {
@@ -6065,7 +6136,8 @@
       "Chat-gpt#635",
       "Chat-gpt#637",
       "Chat-gpt#638",
-      "Chat-gpt#643"
+      "Chat-gpt#643",
+      "Chat-gpt#672"
     ],
     "pending_pr_numbers": [],
     "completed_other_repo_prs": [
@@ -6099,7 +6171,8 @@
       635,
       637,
       638,
-      643
+      643,
+      672
     ]
   },
   "disposition": "PROVISIONALLY_SUPPORTED",
