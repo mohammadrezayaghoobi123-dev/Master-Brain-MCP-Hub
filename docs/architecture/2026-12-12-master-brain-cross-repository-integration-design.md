@@ -1,7 +1,7 @@
 # Master Brain Cross-Repository Integration Architecture
 
 **Document ID:** MB-ARCH-INT-001  
-**Status:** Draft for owner review — top-level architecture approved; detailed contracts and implementation plan require review  
+**Status:** Engineering specification draft — top-level architecture approved; atomic decomposition and verification controls added; owner review required before detailed execution planning  
 **Date:** 2026-12-12  
 **Design baseline:** MCP Hub Integration 31006e746545071f11fd010bbf1ba52e3d1d9127  
 **Change scope:** Documentation only in this branch. No runtime, schema, secret, Cloudflare, staging, production, merge, or deployment changes are authorized by this document.
@@ -347,8 +347,7 @@ The following transactions are independent:
 - TenantRegistry Durable Object transaction;
 - TenantDirectory Durable Object transaction;
 - OrchestratorLedger Durable Object transaction;
-- Brain Backend PostgreSQL transaction;
-- MCP Hub SQLite transaction;
+- Brain Backend PostgreSQL transaction;- MCP Hub SQLite transaction;
 - any future Artifact store transaction;
 - any Dashboard projection/read-model transaction.
 
@@ -689,3 +688,259 @@ After owner review of this design, a separate detailed implementation plan must 
 - [ ] Source and live deployment evidence are kept separate.
 - [ ] All seven acceptance gates have falsifiable evidence requirements.
 - [ ] No excluded component or unauthorized deployment scope is introduced.
+
+## 17. Engineering specification: normative atomicity
+
+This section is normative for all subsequent work. A Work Package (WP) is a coordination container, not an atomic implementation unit. No WP may be executed as one undifferentiated change.
+
+### 17.1 Atomic Change (AC) definition
+
+An Atomic Change is the smallest independently reviewable change that:
+- establishes exactly one observable behavior, evidence artifact, or governance decision;
+- has one accountable owner and one target repository (cross-repository work is split into coordinated ACs);
+- has a bounded file/path allowlist and an immutable base SHA;
+- has explicit prerequisites and produces one declared output;
+- can be tested or inspected without relying on unrecorded state;
+- has a safe revert or forward-recovery procedure;
+- can be accepted or rejected without implicitly accepting another AC.
+
+A change is NOT atomic if it combines a schema migration with unrelated behavior, changes multiple authorities at once, mixes refactoring with contract changes, hides multiple acceptance outcomes behind one CI status, or requires an unreviewed downstream change to be considered complete.
+
+### 17.2 Required Atomic Change Record (ACR)
+
+Every AC must have a record with these mandatory fields:
+
+| Field | Requirement |
+|---|---|
+| ac_id | Stable ID: MB-AC-WPnn-nnn; never reused |
+| title | One behavior or one evidence/decision deliverable |
+| owner | Named accountable repository/domain owner; UNKNOWN blocks execution |
+| repository | Exactly one repository per AC |
+| base_ref / base_sha | Branch/ref and immutable 40-character commit SHA |
+| allowed_paths | Exact path list or explicitly bounded glob; no implicit expansion |
+| forbidden_paths | Explicitly protected paths and adjacent components |
+| objective | One sentence, one behavior |
+| invariant | One falsifiable property that must always hold |
+| contract | Contract ID/version and schema digest, or NOT_APPLICABLE with reason |
+| prerequisites | AC IDs and evidence IDs required before start |
+| inputs / outputs | Typed inputs and durable outputs |
+| failure_semantics | Error classes, retryability, UNKNOWN handling, side-effect boundary |
+| threat_cases | Attack/failure IDs from the threat register |
+| tests | Test IDs, exact commands, environment, expected exit/status and assertions |
+| red_evidence | Captured valid RED output, or TDD_RED_NOT_APPLICABLE with justification |
+| green_evidence | Exact-head focused and regression results |
+| compatibility | Reader/writer version matrix and rollout constraints |
+| rollback | Revert or forward-recovery command/procedure and data safety proof |
+| evidence_record | Immutable evidence-ledger reference and artifact digest |
+| hostile_review | Counterexample attempted, result, unresolved objections |
+| exit_criteria | Boolean, observable conditions; no subjective “looks good” |
+| disposition | NOT_STARTED / IN_PROGRESS / UNKNOWN / BLOCKED / REJECTED / ACCEPTED |
+
+Missing owner, base SHA, path boundary, invariant, test oracle, or recovery strategy makes the AC BLOCKED. An absent value must never be silently inferred.
+
+### 17.3 One-change / one-commit / one-decision rule
+
+Default policy:
+- one AC maps to one commit;
+- one commit changes one repository;
+- one AC has one acceptance decision;
+- a follow-up correction creates a new commit on the same AC only when it repairs that AC and preserves its scope;
+- scope expansion creates a new AC and a new review;
+- cross-repository interfaces are implemented as separate producer and consumer ACs, joined by a contract test and shared evidence ID;
+- merge, deployment, secret/configuration mutation, and data migration are separate authorization actions, never implied by AC acceptance.
+
+Squash or multi-commit exceptions require a recorded rationale and must preserve a one-to-one trace from AC to diff and evidence. No force-push or branch rewrite is allowed under this design.
+
+### 17.4 Test-oracle and proof rules
+
+For each AC, the test specification must identify:
+1. the invariant under test;
+2. the exact stimulus and initial state;
+3. the expected observable result;
+4. the negative/counterexample stimulus;
+5. the real implementation boundary exercised;
+6. the evidence artifact and its digest.
+
+TDD applies to behavior-changing code. Documentation-only, inventory, and governance-decision ACs use a review oracle rather than fabricated runtime RED/GREEN evidence. A syntax/import/setup failure is not a valid RED. A mock may isolate a unit but cannot prove a Durable Object, PostgreSQL, Cloudflare binding, deployed Worker, or UI integration boundary.
+
+### 17.5 Isolation and transaction rules
+
+- ACs must not share mutable test state unless the shared fixture is itself versioned and immutable for the run.
+- Each persistence AC names its local transaction boundary and linearization point.
+- External side effects require an outbox/idempotency/reconciliation analysis; a timeout after dispatch is UNKNOWN until reconciled.
+- Cross-store workflows are modeled as state machines with explicit intermediate states; they are not described as atomic.
+- Every retry defines whether it reuses the same logical operation ID, idempotency key, digest, and fencing generation.
+- A compensating action is not called rollback unless its residual effects and failure modes are proven.
+- Destructive migrations require expand/migrate/contract sequencing, mixed-version tests, backup/restore evidence, and a separately approved execution window.
+
+## 18. Atomic decomposition register
+
+The following is the initial decomposition of the WPs into independently approvable evidence or implementation units. These entries are planning definitions only; they do not authorize execution or establish that a prerequisite is already satisfied. Exact file paths, commands, owners, and SHAs are frozen in the detailed execution plan after this specification is approved.
+
+### WP-00 — Baseline and authority reconciliation
+
+| AC ID | Single objective / output | Prerequisite | Acceptance oracle | Stop / recovery |
+|---|---|---|---|---|
+| MB-AC-WP00-001 | Capture immutable repository/ref/HEAD inventory | None | Every in-scope repo/ref has fetched SHA and observation timestamp; missing access is UNKNOWN | Stop if ref cannot be resolved; rerun read-only inventory |
+| MB-AC-WP00-002 | Build exact PR ancestry and dependency graph | 001 | Every active PR has base SHA, head SHA, merge-base, changed paths and dependency edges | Do not infer linearity; preserve unresolved edges |
+| MB-AC-WP00-003 | Bind CI evidence to exact candidate SHAs | 001, 002 | Each claimed check maps to repo, head SHA, workflow/run/job and conclusion | Stale/missing SHA => UNKNOWN; reacquire evidence |
+| MB-AC-WP00-004 | Produce repository/domain ownership matrix | 001 | Each authority has one named owner or explicit OWNER_UNKNOWN blocker | Escalate to declared owner; do not self-assign |
+| MB-AC-WP00-005 | Reconcile canonical decision register candidates | 004 | Every conflicting decision is ACCEPTED, REJECTED, SUPERSEDED or UNRESOLVED by authorized owner | No silent choice; preserve conflict |
+| MB-AC-WP00-006 | Establish source-vs-live configuration evidence boundary | 001, 004 | Each environment observation carries environment identity, timestamp and read-only source | No deployment or mutation; stale observation expires by policy |
+| MB-AC-WP00-007 | Publish baseline evidence ledger and risk snapshot | 001–006 | All records include source SHA, evidence digest, limitations and disposition | Incomplete record remains UNKNOWN |
+
+### WP-01 — Governance and contract authority
+
+| AC ID | Single objective / output | Prerequisite | Acceptance oracle | Stop / recovery |
+|---|---|---|---|---|
+| MB-AC-WP01-001 | Resolve Backend governance/runtime ownership conflict | WP00-004 | Explicit decision from Backend's authorized owner recorded in its authoritative register | No Hub-side governance edit |
+| MB-AC-WP01-002 | Assign one owner to each cross-repository contract | WP00-004 | Contract-owner matrix has exactly one accountable owner per contract | Duplicate/absent owner => BLOCKED |
+| MB-AC-WP01-003 | Reconcile Task Admission decision | WP00-005 | Canonical decision ID, selected option, rationale and supersession links recorded | Unresolved conflict remains BLOCKED |
+| MB-AC-WP01-004 | Reconcile Trusted Reconciliation Authority decision | WP00-005 | Canonical decision ID and explicit scope of authority recorded | No inferred A/B/C selection |
+| MB-AC-WP01-005 | Define contract lifecycle/versioning policy | WP01-002 | Compatibility, deprecation, support window and breaking-change rules approved | No producer/consumer implementation before approval |
+| MB-AC-WP01-006 | Define issuer/key-purpose authority registry requirements | WP01-002 | Issuer, key owner, purpose, rotation/revocation authority and verifier owner explicit | Unknown trust root => BLOCKED |
+
+### WP-02 — Registry-to-Directory-to-Ledger Task Admission
+
+| AC ID | Single objective / output | Prerequisite | Acceptance oracle | Stop / recovery |
+|---|---|---|---|---|
+| MB-AC-WP02-001 | Reconcile canonical Registry claim/reservation path | WP00-002, WP01-002 | One selected producer path; duplicate implementations explicitly dispositioned | No bridge implementation before selection |
+| MB-AC-WP02-002 | Specify canonical Registry linkage schema and digest vectors | 001, WP01-005 | Versioned schema plus positive/negative golden vectors independently reproduced | Ambiguous canonicalization => BLOCKED |
+| MB-AC-WP02-003 | Specify Task-scope seal state machine | 001, 002 | Transition table covers unbound/bound, conflict, replay, expiry, corruption and migration | Any unmodeled transition => BLOCKED |
+| MB-AC-WP02-004 | Verify persisted reservation proof in Directory | 002, 006 | Real DO tests prove signature, scope, key status, replay and tamper rejection | Mock-only evidence => UNKNOWN |
+| MB-AC-WP02-005 | Verify Scheduler forwards exact sealed scope | 003, 004 | Real request-path test proves no caller substitution or late-root attachment | Missing end-to-end path => UNKNOWN |
+| MB-AC-WP02-006 | Verify Ledger consumes one admission grant atomically | 002–005 | DO transaction tests prove one-time JTI, exact scope and durable receipt under races | Cross-DO atomicity must not be claimed |
+| MB-AC-WP02-007 | Verify admission recovery after ambiguous response | 006 | Crash/timeout/replay tests prove same logical operation reconciliation without duplicate Task | Ambiguous state remains UNKNOWN; no fresh operation |
+
+### WP-03 — Terminal Registry reconciliation and ACK
+
+| AC ID | Single objective / output | Prerequisite | Acceptance oracle | Stop / recovery |
+|---|---|---|---|---|
+| MB-AC-WP03-001 | Observe and record valid RED for missing ACK verifier contract | WP02 accepted; PR #670 test setup verified | Focused test fails only because intended verifier/contract is absent | Setup/syntax failure is invalid RED; stop and repair test harness |
+| MB-AC-WP03-002 | Freeze ACK contract and version compatibility | 001, WP01-005, terminal receipt authority confirmed | Schema, issuer, scope, digest, JTI, expiry and error semantics approved | No verifier implementation while contract unresolved |
+| MB-AC-WP03-003 | Implement independent ACK evidence verifier | 001, 002 | Positive and adversarial tests pass against real contract fixtures | Revert only this AC if verification fails |
+| MB-AC-WP03-004 | Verify Directory one-time ACK persistence | 002, 003 | Real Directory DO proves exact replay, conflicting replay rejection and durable state | Mock mismatch => UNKNOWN |
+| MB-AC-WP03-005 | Verify TenantRegistry ACK/retry orchestration | 004 | Real Registry + Directory + Ledger path proves Ledger-only terminal authorization | No Registry self-authorization |
+| MB-AC-WP03-006 | Verify crash, timeout and terminal-state recovery | 003–005 | Failure injection proves no false COMPLETED/ACKNOWLEDGED transition | UNKNOWN quarantined for reconciliation |
+
+### WP-04 — Brain Backend and MCP Hub
+
+| AC ID | Single objective / output | Prerequisite | Acceptance oracle | Stop / recovery |
+|---|---|---|---|---|
+| MB-AC-WP04-001 | Freeze Backend API contract from immutable source | WP00-001, WP01-005 | OpenAPI/schema or equivalent digest tied to exact Backend SHA | Source drift => regenerate and re-review |
+| MB-AC-WP04-002 | Freeze Hub-to-Backend canonical request/digest vectors | 001 | Independent producer/consumer implementations agree on golden vectors | Any digest mismatch => BLOCKED |
+| MB-AC-WP04-003 | Verify Backend idempotency transaction semantics | 001, 002 | Disposable PostgreSQL tests prove same-key replay and changed-payload conflict | No production data use |
+| MB-AC-WP04-004 | Verify Hub UNKNOWN quarantine and reconciliation | 002, 003 | Fault injection across response-loss/restart preserves quarantine and no unsafe retry | Never auto-retry ambiguous write |
+| MB-AC-WP04-005 | Verify SQLite migration and mixed-version behavior | 004 | Upgrade/downgrade compatibility tests and backup restore pass | No destructive migration without separate approval |
+| MB-AC-WP04-006 | Verify deployed conformance in staging | 001–005 plus separate staging approval | Exact deployed revision/config and authorized contract probes match | Not authorized by this design; otherwise UNKNOWN |
+
+### WP-05 — Artifact lifecycle and Dashboard
+
+| AC ID | Single objective / output | Prerequisite | Acceptance oracle | Stop / recovery |
+|---|---|---|---|---|
+| MB-AC-WP05-001 | Identify authoritative Artifact owner/store/API | WP00-004, WP01-002 | Named owner, store, API, retention and deletion authority documented | No speculative store creation |
+| MB-AC-WP05-002 | Specify Task-to-Artifact provenance contract | 001, WP01-005 | Immutable Task/source/producer/digest/retention linkage schema approved | No unbound artifact acceptance |
+| MB-AC-WP05-003 | Verify Artifact write/readback and integrity | 002, WP02 accepted | Integration tests prove durable readback and digest match | Missing durable readback => UNKNOWN |
+| MB-AC-WP05-004 | Identify Dashboard authoritative read model | WP00-004, WP01-002 | Source API, freshness, projection owner and staleness semantics documented | Dashboard cannot become authority |
+| MB-AC-WP05-005 | Verify Dashboard stale-state and provenance display | 003, 004 | E2E tests show source revision, freshness and UNKNOWN visibly | Stale projection never rendered as success |
+
+### WP-06 — Trusted Security Engine
+
+| AC ID | Single objective / output | Prerequisite | Acceptance oracle | Stop / recovery |
+|---|---|---|---|---|
+| MB-AC-WP06-001 | Approve independent trust-root and threat boundary | WP00-004, WP01-006 | Security owner approves issuer, key custody and target isolation model | No signing implementation without owner |
+| MB-AC-WP06-002 | Specify immutable PR intake envelope | 001 | Envelope binds repo, PR, base/head SHA, workflow and policy/scanner digests | Missing identity => reject intake |
+| MB-AC-WP06-003 | Implement isolated untrusted-source scanner | 002 | Isolation tests prove target code is not executed/imported and network/secrets are denied | Any escape => stop and revoke run |
+| MB-AC-WP06-004 | Implement signed bounded evidence publisher | 001–003 | Signature and canonical payload vectors verify independently | Private key never enters target repo |
+| MB-AC-WP06-005 | Implement independent evidence verifier | 004 | Negative tests reject wrong target/issuer/key, tampering, expiry and incomplete evidence | No self-attested trusted PASS |
+| MB-AC-WP06-006 | Verify trusted gate publication and revocation | 005 | Independent consumer accepts only current valid evidence and rejects revoked evidence | Revocation ambiguity => UNKNOWN |
+
+### WP-07 — End-to-end and operational acceptance
+
+| AC ID | Single objective / output | Prerequisite | Acceptance oracle | Stop / recovery |
+|---|---|---|---|---|
+| MB-AC-WP07-001 | Define canonical cross-domain Task trace | WP02, WP03, WP04, WP05, WP06 accepted | One trace schema maps stable Task identity and evidence IDs across domains | Missing domain => no E2E claim |
+| MB-AC-WP07-002 | Verify end-to-end Task and Artifact trace | 001 | Real E2E test proves admission-to-readback lineage on one Task | Any mock boundary => partial/UNKNOWN |
+| MB-AC-WP07-003 | Verify failure-injection and recovery scenario | 002 | Injected failures prove no duplicate logical Task and correct UNKNOWN quarantine | Unsafe retry => REJECTED |
+| MB-AC-WP07-004 | Verify staging operational readiness | 002, 003 plus separate staging approval | Environment identity, migration, backup/restore, monitoring and rollback evidence | No production action |
+| MB-AC-WP07-005 | Prepare production-readiness decision packet | 004 plus separate production authorization process | All gates, risks, owners, residuals and approvals explicit | Packet is not deployment authorization |
+
+## 19. Cross-repository contract control
+
+Every cross-repository contract must have a single canonical contract record with:
+- contract_id, semantic version, status and schema/content digest;
+- provider repository/owner and consumer repository/owner;
+- producer and consumer AC IDs;
+- canonical serialization and digest algorithm/version;
+- authentication, authorization, replay, expiry and revocation rules;
+- error taxonomy and retryability;
+- compatibility matrix for supported producer/consumer versions;
+- golden positive, negative, boundary and adversarial vectors;
+- deprecation and migration procedure.
+
+Contract evolution uses an expand/compatibility/contract sequence:
+1. publish a backward-compatible contract revision and golden vectors;
+2. implement consumer tolerance/validation in an isolated AC;
+3. implement producer behavior in a separate AC;
+4. prove interoperability against the same vectors and actual boundary;
+5. observe compatibility during an approved rollout window;
+6. remove the old contract only through a separately approved breaking-change AC.
+
+No repository may unilaterally redefine a shared contract based only on its local tests.
+
+## 20. Verification matrix and acceptance evidence
+
+Each AC must select applicable test layers; not every layer is relevant to every AC, but omissions require a reason.
+
+| Layer | Required purpose | Evidence required |
+|---|---|---|
+| Static/schema | Type, schema, canonicalization, forbidden dependency and policy checks | Exact command, tool/version, target SHA, output digest |
+| Unit | Pure deterministic logic and edge cases | Test IDs, assertions, coverage of positive/negative cases |
+| Contract | Producer/consumer agreement and golden vectors | Both implementations, vector digest, mismatch tests |
+| Persistence | Transaction, uniqueness, migration, restart and corruption behavior | Real DB/DO environment identity and state assertions |
+| Concurrency | Race, replay, fencing, duplicate delivery and ordering | Reproducible schedule/seed and invariant results |
+| Fault injection | Timeout, process crash, response loss, partial failure and recovery | Injection point, observed state, reconciliation evidence |
+| Security | Authentication, authorization, isolation, key status and tampering | Threat ID, attack stimulus, expected denial and actual result |
+| Integration/E2E | Actual request path across component boundary | Exact source revisions, environment, trace/evidence IDs |
+| Operational | Backup/restore, monitoring, rollback and mixed-version behavior | Rehearsal record, recovery time/result and residual risk |
+| UI/accessibility | Dashboard truthfulness, stale-state visibility and operator actions | E2E trace, accessibility checks and source freshness proof |
+
+A green test suite is scoped only to its recorded commit, environment and test layer. It does not imply omitted layers passed.
+
+## 21. Rollback, recovery, and promotion protocol
+
+For every AC, the recovery plan must classify the change:
+- **Code-only reversible:** revert the exact AC commit; verify the previous contract and tests.
+- **Additive schema:** retain old readers/writers during compatibility window; revert code without dropping additive data.
+- **Destructive schema/data:** prohibited until backup restore and forward-recovery are rehearsed and a separate migration approval is recorded.
+- **External side effect:** use an idempotent compensating action only if its semantics are proven; otherwise quarantine as UNKNOWN and reconcile manually.
+- **Key/policy change:** define overlap, revocation, emergency disable and recovery authority before activation.
+- **Projection/UI change:** restore prior projection version and ensure stale/unknown data is not displayed as authoritative success.
+
+Promotion is a state transition, not an informal statement:
+NOT_STARTED → IN_PROGRESS → VERIFIED → HOSTILE_REVIEWED → ACCEPTED.
+Any failure may transition to BLOCKED, UNKNOWN or REJECTED. ACCEPTED does not imply MERGED or DEPLOYED. Those require separate explicit authorization and separate evidence.
+
+## 22. Specification completion criteria and review questions
+
+This engineering specification is ready for detailed execution planning only when all of the following are resolved or explicitly accepted as blocking UNKNOWN items:
+- [ ] Every in-scope repository and environment has a current immutable baseline or an explicit access limitation.
+- [ ] Every authority and contract has one accountable owner or a named owner-resolution blocker.
+- [ ] The active PR dependency graph preserves parallel branches and exact ancestry.
+- [ ] The authorization freshness/revocation model is selected by the canonical owner.
+- [ ] Task Admission and Terminal ACK remain distinct, versioned protocols.
+- [ ] Artifact store and Dashboard read-model ownership are identified before their implementation.
+- [ ] Security Engine trust-root ownership and target-isolation model are approved.
+- [ ] Each AC has one objective, one repo, bounded paths, invariant, oracle, recovery and exit criteria.
+- [ ] Verification layers and omitted-layer justifications are defined per AC in the execution plan.
+- [ ] No global exactly-once, cross-store transaction, source-to-live, or self-attested security claim is made.
+- [ ] Stop conditions and separate merge/deploy approvals are retained.
+
+Owner review questions:
+1. Does the AC granularity enforce one behavior/evidence deliverable per change, with one repository and one acceptance decision?
+2. Are the WP-00 through WP-07 AC boundaries and dependency edges correct?
+3. Should any AC be split further because it contains more than one independently falsifiable behavior?
+4. Are the named unresolved authorities correctly treated as blockers rather than inferred decisions?
+5. Is the promotion rule correctly separated from merge and deployment authorization?
+
+**Review disposition:** DRAFT — no execution plan or implementation is authorized until the owner approves this engineering specification.
