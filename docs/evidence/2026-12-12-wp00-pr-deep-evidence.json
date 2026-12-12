@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:43:44.830Z",
+  "observed_at": "2026-12-12T07:43:55.530Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -6753,6 +6753,7 @@
       "skipped": 72,
       "failure": 25
     },
-    "head_sha_mismatches": 397
+    "head_sha_mismatches": 0,
+    "head_sha_mismatch_examples": []
   }
 }
