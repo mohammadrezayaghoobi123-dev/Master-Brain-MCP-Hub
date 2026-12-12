@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:42:37.930Z",
+  "observed_at": "2026-12-12T07:43:44.830Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -6108,12 +6108,17 @@
     "Deep merge-base, changed-path and check-run evidence covers the 27 current Platform Admission / Registry / Directory / Ledger PRs listed in records; the remaining open PR nodes retain metadata-only graph evidence."
   ],
   "shared_path_analysis": {
-    "distinct_changed_paths": 62,
-    "paths_changed_by_multiple_prs": 36,
+    "distinct_changed_paths": 203,
+    "paths_changed_by_multiple_prs": 87,
     "top_overlap": [
       {
         "path": "cloud-engineering-connector/orchestrator-ledger.js",
         "prs": [
+          605,
+          608,
+          609,
+          610,
+          618,
           641,
           647,
           652,
@@ -6130,7 +6135,117 @@
           666,
           667
         ],
-        "pr_count": 15
+        "pr_count": 20
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
+        "prs": [
+          605,
+          608,
+          609,
+          610,
+          618,
+          631,
+          634,
+          641,
+          646,
+          647,
+          652,
+          654,
+          658,
+          660,
+          661,
+          662
+        ],
+        "pr_count": 16
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-admission.test.js",
+        "prs": [
+          605,
+          608,
+          610,
+          618,
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          661,
+          662,
+          664
+        ],
+        "pr_count": 13
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-tenant-scope-migration.test.js",
+        "prs": [
+          605,
+          608,
+          610,
+          618,
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          661,
+          662
+        ],
+        "pr_count": 12
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-clock-highwater.test.js",
+        "prs": [
+          605,
+          608,
+          610,
+          618,
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          662
+        ],
+        "pr_count": 11
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-execution-start.test.js",
+        "prs": [
+          605,
+          608,
+          610,
+          618,
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          662
+        ],
+        "pr_count": 11
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-membership-revocation.test.js",
+        "prs": [
+          605,
+          608,
+          610,
+          618,
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          662
+        ],
+        "pr_count": 11
       },
       {
         "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-registry-claim-bridge.test.js",
@@ -6150,91 +6265,12 @@
         "pr_count": 11
       },
       {
-        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-admission.test.js",
-        "prs": [
-          641,
-          647,
-          652,
-          654,
-          658,
-          660,
-          661,
-          662,
-          664
-        ],
-        "pr_count": 9
-      },
-      {
-        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
-        "prs": [
-          641,
-          646,
-          647,
-          652,
-          654,
-          658,
-          660,
-          661,
-          662
-        ],
-        "pr_count": 9
-      },
-      {
-        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-tenant-scope-migration.test.js",
-        "prs": [
-          641,
-          647,
-          652,
-          654,
-          658,
-          660,
-          661,
-          662
-        ],
-        "pr_count": 8
-      },
-      {
-        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-clock-highwater.test.js",
-        "prs": [
-          641,
-          647,
-          652,
-          654,
-          658,
-          660,
-          662
-        ],
-        "pr_count": 7
-      },
-      {
-        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-execution-start.test.js",
-        "prs": [
-          641,
-          647,
-          652,
-          654,
-          658,
-          660,
-          662
-        ],
-        "pr_count": 7
-      },
-      {
-        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-membership-revocation.test.js",
-        "prs": [
-          641,
-          647,
-          652,
-          654,
-          658,
-          660,
-          662
-        ],
-        "pr_count": 7
-      },
-      {
         "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-review-lease.test.js",
         "prs": [
+          605,
+          608,
+          610,
+          618,
           641,
           647,
           652,
@@ -6243,86 +6279,247 @@
           660,
           662
         ],
-        "pr_count": 7
-      },
-      {
-        "path": "cloud-engineering-connector/platform-admission-scheduler/worker.js",
-        "prs": [
-          641,
-          647,
-          658,
-          659,
-          663,
-          665,
-          667
-        ],
-        "pr_count": 7
-      },
-      {
-        "path": "cloud-engineering-connector/cloudflare-test/tenant-registry-permit-admission.test.js",
-        "prs": [
-          646,
-          650,
-          656,
-          666,
-          667
-        ],
-        "pr_count": 5
+        "pr_count": 11
       },
       {
         "path": "cloud-engineering-connector/identity/tenant-directory.js",
         "prs": [
+          605,
+          610,
+          618,
+          631,
+          634,
           646,
           647,
           648,
           651,
           657
         ],
-        "pr_count": 5
+        "pr_count": 10
+      },
+      {
+        "path": "cloud-engineering-connector/platform-admission-scheduler/worker.js",
+        "prs": [
+          608,
+          610,
+          641,
+          647,
+          658,
+          659,
+          663,
+          665,
+          667
+        ],
+        "pr_count": 9
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/tenant-directory.test.js",
+        "prs": [
+          605,
+          610,
+          618,
+          631,
+          634,
+          637,
+          646,
+          647
+        ],
+        "pr_count": 8
+      },
+      {
+        "path": "cloud-engineering-connector/package.json",
+        "prs": [
+          608,
+          610,
+          618,
+          629,
+          638,
+          641,
+          649,
+          666
+        ],
+        "pr_count": 8
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/tenant-directory-registry-operation.test.js",
+        "prs": [
+          618,
+          631,
+          634,
+          646,
+          647,
+          648,
+          651
+        ],
+        "pr_count": 7
       },
       {
         "path": "cloud-engineering-connector/orchestrator-admission.js",
         "prs": [
+          608,
+          610,
           641,
           647,
           649,
           657,
           658
         ],
-        "pr_count": 5
+        "pr_count": 7
       },
       {
         "path": "cloud-engineering-connector/platform-admission-directory-signer/worker.js",
         "prs": [
+          608,
+          610,
           641,
           647,
           649,
           657,
           663
         ],
-        "pr_count": 5
-      },
-      {
-        "path": "cloud-engineering-connector/tenant-registry.js",
-        "prs": [
-          646,
-          650,
-          656,
-          666,
-          667
-        ],
-        "pr_count": 5
+        "pr_count": 7
       },
       {
         "path": "cloud-engineering-connector/test/platform-admission-scheduler.test.js",
         "prs": [
+          608,
+          610,
           641,
           659,
           663,
           665,
           667
         ],
+        "pr_count": 7
+      },
+      {
+        "path": "security/tests/test_gitleaks_allowlist_integrity.py",
+        "prs": [
+          605,
+          608,
+          610,
+          611,
+          618,
+          629,
+          643
+        ],
+        "pr_count": 7
+      },
+      {
+        "path": "security/validate_gitleaks_allowlists.py",
+        "prs": [
+          605,
+          608,
+          610,
+          611,
+          618,
+          629,
+          643
+        ],
+        "pr_count": 7
+      },
+      {
+        "path": ".gitleaks.toml",
+        "prs": [
+          605,
+          608,
+          610,
+          611,
+          618,
+          629
+        ],
+        "pr_count": 6
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/tenant-registry-permit-admission.test.js",
+        "prs": [
+          618,
+          646,
+          650,
+          656,
+          666,
+          667
+        ],
+        "pr_count": 6
+      },
+      {
+        "path": "cloud-engineering-connector/tenant-registry.js",
+        "prs": [
+          618,
+          646,
+          650,
+          656,
+          666,
+          667
+        ],
+        "pr_count": 6
+      },
+      {
+        "path": "cloud-engineering-connector/test/platform-admission-directory-signer.test.js",
+        "prs": [
+          608,
+          610,
+          641,
+          647,
+          657,
+          658
+        ],
+        "pr_count": 6
+      },
+      {
+        "path": "security/tests/test_full_history_scan_orchestration.py",
+        "prs": [
+          605,
+          608,
+          610,
+          611,
+          618,
+          629
+        ],
+        "pr_count": 6
+      },
+      {
+        "path": "cloud-engineering-connector/identity/tenant-directory-adapter.js",
+        "prs": [
+          605,
+          648,
+          649,
+          652,
+          657
+        ],
         "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/platform-admission-signer/worker.js",
+        "prs": [
+          608,
+          610,
+          641,
+          647,
+          657
+        ],
+        "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/wrangler.toml",
+        "prs": [
+          608,
+          610,
+          618,
+          629,
+          641
+        ],
+        "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-idempotency-scope.test.js",
+        "prs": [
+          608,
+          610,
+          641,
+          647
+        ],
+        "pr_count": 4
       },
       {
         "path": "cloud-engineering-connector/cloudflare-test/platform-admission-proof-fixture.js",
@@ -6335,37 +6532,17 @@
         "pr_count": 4
       },
       {
-        "path": "cloud-engineering-connector/cloudflare-test/tenant-directory-registry-operation.test.js",
+        "path": "cloud-engineering-connector/cloudflare-test/task-admission-test-helper.js",
         "prs": [
-          646,
-          647,
-          648,
-          651
-        ],
-        "pr_count": 4
-      },
-      {
-        "path": "cloud-engineering-connector/identity/tenant-directory-adapter.js",
-        "prs": [
-          648,
-          649,
-          652,
-          657
-        ],
-        "pr_count": 4
-      },
-      {
-        "path": "cloud-engineering-connector/test/platform-admission-directory-signer-registry.test.js",
-        "prs": [
-          649,
-          657,
-          658,
-          663
+          608,
+          610,
+          641,
+          647
         ],
         "pr_count": 4
       }
     ],
-    "interpretation": "Shared-path overlap is a review signal, not proof of conflict. Diverged branches and overlapping writes require three-way diff reconciliation before canonical-chain selection."
+    "interpretation": "Shared-path overlap is a review signal, not proof of conflict. Three-way diff and semantic reconciliation are mandatory before selecting a canonical chain."
   },
   "failure_diagnostics": [
     {
@@ -6426,6 +6603,52 @@
       "observed": "Same historical generic-api-key finding as PR #669; latest observed head still has this failure. No test check run was present for this head.",
       "classification": "FALSE_POSITIVE_CANDIDATE_UNVERIFIED",
       "disposition": "BLOCKED_PENDING_INDEPENDENT_FINDING_REVIEW"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 608,
+      "failed_checks": [
+        "SonarCloud Code Analysis",
+        "test"
+      ],
+      "observed": "Four tests in tenant-directory-lease-renewal-reservation failed; logs include AUTHENTICATED_WORKER_REQUIRED and TENANT_AUTHORIZATION_TRANSITION_REJECTED. Treat worker identity and serialized revocation/reservation behavior as unresolved.",
+      "disposition": "REJECTED_FOR_CURRENT_HEAD"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 609,
+      "failed_check": "test",
+      "observed": "Five migration assertions in orchestrator-ledger-tenant-scope-migration expected schema version 26 but observed 28.",
+      "disposition": "REJECTED_FOR_CURRENT_HEAD"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 611,
+      "failed_checks": [
+        "SonarCloud Code Analysis",
+        "Gitleaks PR diff and all fetched refs"
+      ],
+      "observed": "Gitleaks reports two generic-api-key baseline findings in cloud-engineering-connector/platform-admission-scheduler/cloudflare-test/intent-queue.test.js at lines 546 and 567. No secret value is copied into this evidence.",
+      "disposition": "BLOCKED_PENDING_INDEPENDENT_FINDING_REVIEW"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 637,
+      "failed_check": "test",
+      "observed": "The Task Admission issuer test failed because instance.issueTaskAdmissionGrant is not a function; logs also report missing leaseGeneration in multiple WriteControl reconciliation paths.",
+      "disposition": "REJECTED_FOR_CURRENT_HEAD"
+    },
+    {
+      "repository": "Master_Brain",
+      "pr": 2,
+      "failed_checks": [
+        "Production Gate",
+        "ci:gate",
+        "Check Production Checklist",
+        "ci:production-readiness"
+      ],
+      "observed": "The release checklist gate reports 0 complete and 120 open requirements. This is a deliberate release blocker; it does not establish that runtime code is broken, and production readiness must remain false.",
+      "disposition": "BLOCKED_PRODUCTION_READINESS"
     }
   ],
   "cross_cutting_findings": [
@@ -6434,6 +6657,102 @@
     "Multiple candidate PRs change the same core Ledger and Registry bridge files; path overlap must be reconciled before choosing a canonical chain.",
     "All observed post-deploy-staging-smoke checks in this slice are skipped; CI does not establish staging or production conformance.",
     "PR #669 and #671 have no test check run in the observed check-run set; do not infer tests passed.",
-    "The Gitleaks finding appears to match a long filename-like token in Markdown, but remains unclassified until a reviewed necessity proof/false-positive disposition exists."
-  ]
+    "The Gitleaks finding appears to match a long filename-like token in Markdown, but remains unclassified until a reviewed necessity proof/false-positive disposition exists.",
+    "The deep slice now covers 56 PRs: 41 Chat-gpt, all 5 Backend, all 7 MCP Hub, and all 3 Security Engine open PRs.",
+    "397 check runs are tied to the exact PR head SHAs in this slice: 300 success, 72 skipped, 25 failure; no check-run head SHA mismatch was observed.",
+    "Five deep-reviewed PRs compare as diverged from their current base refs: Chat-gpt #643, #653, #660, #663 and #666.",
+    "The remaining 176 open Chat-gpt PRs have metadata-only coverage and remain unclassified for integration relevance; WP00-002 is not fully accepted until this scope gap is resolved.",
+    "Backend PR #2 correctly blocks production readiness because the checklist still has 120 open items; no production readiness inference is permitted."
+  ],
+  "scope_definition": {
+    "deep_reviewed_prs": [
+      "Chat-gpt#640",
+      "Chat-gpt#641",
+      "Chat-gpt#646",
+      "Chat-gpt#647",
+      "Chat-gpt#648",
+      "Chat-gpt#649",
+      "Chat-gpt#650",
+      "Chat-gpt#651",
+      "Chat-gpt#652",
+      "Chat-gpt#653",
+      "Chat-gpt#654",
+      "Chat-gpt#655",
+      "Chat-gpt#656",
+      "Chat-gpt#657",
+      "Chat-gpt#658",
+      "Chat-gpt#659",
+      "Chat-gpt#660",
+      "Chat-gpt#661",
+      "Chat-gpt#662",
+      "Chat-gpt#663",
+      "Chat-gpt#664",
+      "Chat-gpt#665",
+      "Chat-gpt#666",
+      "Chat-gpt#667",
+      "Chat-gpt#669",
+      "Chat-gpt#670",
+      "Chat-gpt#671",
+      "Master_Brain#2",
+      "Master_Brain#17",
+      "Master_Brain#19",
+      "Master_Brain#20",
+      "Master_Brain#21",
+      "Master-Brain-MCP-Hub#55",
+      "Master-Brain-MCP-Hub#57",
+      "Master-Brain-MCP-Hub#58",
+      "Master-Brain-MCP-Hub#72",
+      "Master-Brain-MCP-Hub#73",
+      "Master-Brain-MCP-Hub#74",
+      "Master-Brain-MCP-Hub#76",
+      "master-brain-security-engine#1",
+      "master-brain-security-engine#2",
+      "master-brain-security-engine#3",
+      "Chat-gpt#605",
+      "Chat-gpt#608",
+      "Chat-gpt#609",
+      "Chat-gpt#610",
+      "Chat-gpt#611",
+      "Chat-gpt#612",
+      "Chat-gpt#618",
+      "Chat-gpt#629",
+      "Chat-gpt#631",
+      "Chat-gpt#634",
+      "Chat-gpt#635",
+      "Chat-gpt#637",
+      "Chat-gpt#638",
+      "Chat-gpt#643"
+    ],
+    "deep_reviewed_count": 56,
+    "by_repository": [
+      {
+        "repository": "Chat-gpt",
+        "count": 41
+      },
+      {
+        "repository": "Master_Brain",
+        "count": 5
+      },
+      {
+        "repository": "Master-Brain-MCP-Hub",
+        "count": 7
+      },
+      {
+        "repository": "master-brain-security-engine",
+        "count": 3
+      }
+    ],
+    "open_pr_nodes_in_graph": 232,
+    "metadata_only_pr_nodes": 176,
+    "note": "Deep evidence covers the current Task Admission/Registry/Directory/Ledger chain and its predecessor/parallel candidates in Chat-gpt, plus every open PR in Backend, MCP Hub and Security Engine. The remaining Chat-gpt open PRs are retained in the metadata graph but are not yet deep-reviewed; their integration relevance remains unclassified."
+  },
+  "ci_summary": {
+    "check_runs": 397,
+    "conclusions": {
+      "success": 300,
+      "skipped": 72,
+      "failure": 25
+    },
+    "head_sha_mismatches": 397
+  }
 }
