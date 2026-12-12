@@ -1,0 +1,147 @@
+{
+  "schema_version": "1.0.0",
+  "evidence_id": "MB-EV-WP00-004-20261212",
+  "atomic_change": "MB-AC-WP00-004",
+  "work_package": "WP-00",
+  "observed_at": "2026-12-12T07:45:41.192Z",
+  "method": "Read-only repository documentation and CODEOWNERS inspection",
+  "disposition": "BLOCKED_OWNER_RESOLUTION_REQUIRED",
+  "repositories": [
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master_Brain",
+      "default_branch_sha": "489d086d38f46165084c7b6c5bf918be83f9fa0a",
+      "documented_owner": "Denis Selmanovic",
+      "owner_source": {
+        "path": "docs/PROJECT_BRIEF.md",
+        "blob_sha": "5bad09e333f9ff47b447fba166159b805a7590b3"
+      },
+      "default_codeowner": "@dsactivi-2",
+      "codeowners_source": {
+        "path": ".github/CODEOWNERS",
+        "blob_sha": "3f62af1f8301601823db12a7c5fe3f7b4c3f9336"
+      },
+      "identity_relation": "UNVERIFIED",
+      "runtime_governance": "CONFLICTED",
+      "conflict_evidence": [
+        {
+          "path": "docs/PROJECT_BRIEF.md",
+          "claim": "N/A runtime service; non-deployable governance repository."
+        },
+        {
+          "path": "README.md",
+          "blob_sha": "188329ca0f41dc4ea2ffdaa562234f64de91130a",
+          "claim": "Repository structure explicitly includes Runtime and infra/ Docker Infrastructure."
+        },
+        {
+          "path": "infra/README.md",
+          "blob_sha": "7c30b48b6e54ea151d954ab07459f7e9d8072780",
+          "claim": "Describes Brain API Runtime, Docker Compose, PostgreSQL, migrations and deployment procedure."
+        }
+      ],
+      "owner_disposition": "Documented owner exists, but identity mapping to default CODEOWNER and runtime authority must be confirmed by authorized owner."
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+      "default_branch_sha": "07c0a5c392a50fbd1b4adde93be033f406e76243",
+      "documented_owner": null,
+      "default_codeowner": null,
+      "codeowners_checks": {
+        "root": "NOT_FOUND",
+        "github": "NOT_FOUND"
+      },
+      "repository_readme": {
+        "path": "README.md",
+        "blob_sha": "ff87cd81242b0fb04db7fbee13b24c60721118ec",
+        "claim": "Author Activi-AI; status In Development; no accountable individual/domain owner declared."
+      },
+      "owner_disposition": "OWNER_UNKNOWN"
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "default_branch_sha": "c17d5385a62d2d1ea3be7ff7577b52be7ffafb8b",
+      "documented_owner": null,
+      "default_codeowner": null,
+      "codeowners_checks": {
+        "root": "NOT_FOUND",
+        "github": "NOT_FOUND"
+      },
+      "repository_readme": {
+        "path": "README.md",
+        "blob_sha": "bbf997aeec8a3312719f3b9a7d89d9561add750d",
+        "claim": "Title-only README; no accountable owner declared."
+      },
+      "owner_disposition": "OWNER_UNKNOWN"
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+      "visibility": "private",
+      "default_branch_sha": "1a4efaf72683c1b3309030e663d79cf22d50a1e8",
+      "documented_owner": null,
+      "default_codeowner": null,
+      "codeowners_checks": {
+        "root": "NOT_FOUND",
+        "github": "NOT_FOUND",
+        "github_directory": "NOT_FOUND"
+      },
+      "repository_readme": {
+        "path": "README.md",
+        "blob_sha": "09e0a249a780ed7d53c47b128063734b048523ff",
+        "claim": "Isolated trusted execution plane; bootstrap only; scanner, dispatch, signing and verifier not implemented."
+      },
+      "owner_disposition": "OWNER_UNKNOWN"
+    }
+  ],
+  "domain_authorities": [
+    {
+      "domain": "Platform Task Admission / independent Signer",
+      "repository": "Chat-gpt",
+      "owner": "OWNER_UNKNOWN"
+    },
+    {
+      "domain": "TenantRegistry / TenantDirectory / OrchestratorLedger / Scheduler",
+      "repository": "Chat-gpt",
+      "owner": "OWNER_UNKNOWN"
+    },
+    {
+      "domain": "Brain Backend API and PostgreSQL runtime",
+      "repository": "Master_Brain",
+      "owner": "OWNER_UNKNOWN_PENDING_BACKEND_RUNTIME_GOVERNANCE_RESOLUTION"
+    },
+    {
+      "domain": "MCP Hub API contract and dedup store",
+      "repository": "Master-Brain-MCP-Hub",
+      "owner": "OWNER_UNKNOWN"
+    },
+    {
+      "domain": "Trusted Security Engine issuer, keys and verifier",
+      "repository": "master-brain-security-engine",
+      "owner": "OWNER_UNKNOWN"
+    },
+    {
+      "domain": "Artifact Store, retention and deletion authority",
+      "repository": "UNIDENTIFIED",
+      "owner": "OWNER_UNKNOWN"
+    },
+    {
+      "domain": "Dashboard authoritative read model and UI",
+      "repository": "UNIDENTIFIED",
+      "owner": "OWNER_UNKNOWN"
+    },
+    {
+      "domain": "Cross-repository canonical decision register",
+      "repository": "UNIDENTIFIED",
+      "owner": "OWNER_UNKNOWN"
+    }
+  ],
+  "blockers": [
+    "Backend Project Brief owner and default CODEOWNER are not proven to be the same identity.",
+    "Backend Project Brief says non-deployable/no runtime while README and infra/ describe an executable API runtime and deployment procedure.",
+    "MCP Hub, Chat-gpt and Security Engine have no discovered CODEOWNERS file and no accountable domain owner in the reviewed repository-level documentation.",
+    "No authoritative owner for Artifact Store or Dashboard has been identified."
+  ],
+  "limitations": [
+    "A missing CODEOWNERS file does not prove that no owner exists outside the repository; it means repository-local ownership evidence is absent.",
+    "PR authors, repository owner account and commit authorship are not treated as domain-owner authority.",
+    "No access-control or collaborator permission mutation was performed."
+  ]
+}
