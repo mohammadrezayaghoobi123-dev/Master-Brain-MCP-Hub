@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:33:46.987Z",
+  "observed_at": "2026-12-12T07:33:59.892Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -866,6 +866,416 @@
           "completed_at": "2026-12-11T21:58:47Z"
         }
       ]
+    },
+    {
+      "pr": 654,
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feature/ledger-registry-claim-bridge-20261211",
+        "sha": "3ee68157339ce85dbdc5ce30cd09b8da176784ec"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "fix/registry-claim-before-task-admission-20261212",
+        "sha": "7dbcd16a49807840c867f0a01a52a1be80c1292a"
+      },
+      "merge_base_sha": "3ee68157339ce85dbdc5ce30cd09b8da176784ec",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-admission.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-clock-highwater.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-execution-start.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-membership-revocation.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-registry-claim-bridge.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-review-lease.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-tenant-scope-migration.test.js",
+        "cloud-engineering-connector/orchestrator-ledger.js"
+      ],
+      "checks": [
+        {
+          "id": 150307420408,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "7dbcd16a49807840c867f0a01a52a1be80c1292a",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=654",
+          "started_at": "2026-12-11T21:11:20Z",
+          "completed_at": "2026-12-11T21:12:22Z"
+        },
+        {
+          "id": 150306897444,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "7dbcd16a49807840c867f0a01a52a1be80c1292a",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48876567543/job/150306897444",
+          "started_at": "2026-12-11T21:11:33Z",
+          "completed_at": "2026-12-11T21:13:26Z"
+        },
+        {
+          "id": 150306742031,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "7dbcd16a49807840c867f0a01a52a1be80c1292a",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48876567551/job/150306742031",
+          "started_at": "2026-12-11T21:11:15Z",
+          "completed_at": "2026-12-11T21:11:15Z"
+        },
+        {
+          "id": 150306740227,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "7dbcd16a49807840c867f0a01a52a1be80c1292a",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48876567551/job/150306740227",
+          "started_at": "2026-12-11T21:11:17Z",
+          "completed_at": "2026-12-11T21:12:30Z"
+        },
+        {
+          "id": 150306706646,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "7dbcd16a49807840c867f0a01a52a1be80c1292a",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-11T21:11:12Z",
+          "completed_at": "2026-12-11T21:11:37Z"
+        }
+      ]
+    },
+    {
+      "pr": 655,
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "fix/registry-claim-before-task-admission-20261212",
+        "sha": "7dbcd16a49807840c867f0a01a52a1be80c1292a"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "fix/registry-claim-expired-replay-on-v31-20261212",
+        "sha": "2d68daaa06d045d4c480c31d3e369813bb9e4205"
+      },
+      "merge_base_sha": "7dbcd16a49807840c867f0a01a52a1be80c1292a",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-registry-claim-bridge.test.js",
+        "cloud-engineering-connector/orchestrator-ledger.js"
+      ],
+      "checks": [
+        {
+          "id": 150338252812,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "2d68daaa06d045d4c480c31d3e369813bb9e4205",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=655",
+          "started_at": "2026-12-11T22:04:32Z",
+          "completed_at": "2026-12-11T22:05:09Z"
+        },
+        {
+          "id": 150337862636,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "2d68daaa06d045d4c480c31d3e369813bb9e4205",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48885435625/job/150337862636",
+          "started_at": "2026-12-11T22:04:29Z",
+          "completed_at": "2026-12-11T22:04:29Z"
+        },
+        {
+          "id": 150337860812,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "2d68daaa06d045d4c480c31d3e369813bb9e4205",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48885435655/job/150337860812",
+          "started_at": "2026-12-11T22:04:32Z",
+          "completed_at": "2026-12-11T22:06:49Z"
+        },
+        {
+          "id": 150337860714,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "2d68daaa06d045d4c480c31d3e369813bb9e4205",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-11T22:04:29Z",
+          "completed_at": "2026-12-11T22:05:10Z"
+        },
+        {
+          "id": 150337860559,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "2d68daaa06d045d4c480c31d3e369813bb9e4205",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48885435625/job/150337860559",
+          "started_at": "2026-12-11T22:04:32Z",
+          "completed_at": "2026-12-11T22:06:11Z"
+        }
+      ]
+    },
+    {
+      "pr": 656,
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "fix/registry-claim-expired-replay-on-v31-20261212",
+        "sha": "2d68daaa06d045d4c480c31d3e369813bb9e4205"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/registry-claim-task-scope-selector-20261212",
+        "sha": "726949aa3e06f5dfb2c43096e163896f9b683f28"
+      },
+      "merge_base_sha": "2d68daaa06d045d4c480c31d3e369813bb9e4205",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-registry-claim-bridge.test.js",
+        "cloud-engineering-connector/cloudflare-test/tenant-registry-permit-admission.test.js",
+        "cloud-engineering-connector/orchestrator-ledger.js",
+        "cloud-engineering-connector/orchestrator-protocol.js",
+        "cloud-engineering-connector/tenant-registry.js"
+      ],
+      "checks": [
+        {
+          "id": 150346418731,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "726949aa3e06f5dfb2c43096e163896f9b683f28",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=656",
+          "started_at": "2026-12-11T22:18:47Z",
+          "completed_at": "2026-12-11T22:19:30Z"
+        },
+        {
+          "id": 150345996913,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "726949aa3e06f5dfb2c43096e163896f9b683f28",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48887762472/job/150345996913",
+          "started_at": "2026-12-11T22:18:46Z",
+          "completed_at": "2026-12-11T22:18:46Z"
+        },
+        {
+          "id": 150345994629,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "726949aa3e06f5dfb2c43096e163896f9b683f28",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48887762472/job/150345994629",
+          "started_at": "2026-12-11T22:18:48Z",
+          "completed_at": "2026-12-11T22:20:04Z"
+        },
+        {
+          "id": 150345993981,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "726949aa3e06f5dfb2c43096e163896f9b683f28",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48887762378/job/150345993981",
+          "started_at": "2026-12-11T22:18:48Z",
+          "completed_at": "2026-12-11T22:20:37Z"
+        },
+        {
+          "id": 150345954007,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "726949aa3e06f5dfb2c43096e163896f9b683f28",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-11T22:18:41Z",
+          "completed_at": "2026-12-11T22:19:44Z"
+        }
+      ]
+    },
+    {
+      "pr": 657,
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/registry-claim-task-scope-selector-20261212",
+        "sha": "726949aa3e06f5dfb2c43096e163896f9b683f28"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/directory-policy-reservation-verification-20261212",
+        "sha": "a53375d66750c01f1cf4ed415ce3f2452715c274"
+      },
+      "merge_base_sha": "726949aa3e06f5dfb2c43096e163896f9b683f28",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "cloud-engineering-connector/cloudflare-test/platform-admission-proof-fixture.js",
+        "cloud-engineering-connector/cloudflare-test/tenant-directory-registry-admission-reservation.test.js",
+        "cloud-engineering-connector/identity/tenant-directory-adapter.js",
+        "cloud-engineering-connector/identity/tenant-directory.js",
+        "cloud-engineering-connector/orchestrator-admission.js",
+        "cloud-engineering-connector/platform-admission-directory-signer/worker.js",
+        "cloud-engineering-connector/platform-admission-signer/worker.js",
+        "cloud-engineering-connector/test/platform-admission-directory-signer-registry.test.js",
+        "cloud-engineering-connector/test/platform-admission-directory-signer.test.js",
+        "cloud-engineering-connector/test/platform-admission-signer.test.js"
+      ],
+      "checks": [
+        {
+          "id": 150371805495,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "a53375d66750c01f1cf4ed415ce3f2452715c274",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=657",
+          "started_at": "2026-12-11T23:07:25Z",
+          "completed_at": "2026-12-11T23:08:07Z"
+        },
+        {
+          "id": 150371422673,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "a53375d66750c01f1cf4ed415ce3f2452715c274",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48895099028/job/150371422673",
+          "started_at": "2026-12-11T23:07:22Z",
+          "completed_at": "2026-12-11T23:07:21Z"
+        },
+        {
+          "id": 150371420494,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "a53375d66750c01f1cf4ed415ce3f2452715c274",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48895098971/job/150371420494",
+          "started_at": "2026-12-11T23:07:24Z",
+          "completed_at": "2026-12-11T23:09:12Z"
+        },
+        {
+          "id": 150371420326,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "a53375d66750c01f1cf4ed415ce3f2452715c274",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48895099028/job/150371420326",
+          "started_at": "2026-12-11T23:07:23Z",
+          "completed_at": "2026-12-11T23:08:33Z"
+        },
+        {
+          "id": 150371401640,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "a53375d66750c01f1cf4ed415ce3f2452715c274",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-11T23:07:19Z",
+          "completed_at": "2026-12-11T23:08:01Z"
+        }
+      ]
+    },
+    {
+      "pr": 658,
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/directory-policy-reservation-verification-20261212",
+        "sha": "21ac4488137e906ed8c63416d219181acd07336d"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/scheduler-ledger-registry-admission-linkage-20261212",
+        "sha": "2c687fc9e8156975650ff0852c911bfe8bae614d"
+      },
+      "merge_base_sha": "21ac4488137e906ed8c63416d219181acd07336d",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-admission.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-clock-highwater.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-execution-start.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-membership-revocation.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-registry-claim-bridge.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-review-lease.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-tenant-scope-migration.test.js",
+        "cloud-engineering-connector/cloudflare-test/platform-admission-proof-fixture.js",
+        "cloud-engineering-connector/orchestrator-admission.js",
+        "cloud-engineering-connector/orchestrator-ledger.js",
+        "cloud-engineering-connector/platform-admission-scheduler/worker.js",
+        "cloud-engineering-connector/test/platform-admission-directory-signer-registry.test.js",
+        "cloud-engineering-connector/test/platform-admission-directory-signer.test.js"
+      ],
+      "checks": [
+        {
+          "id": 150371385977,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "2c687fc9e8156975650ff0852c911bfe8bae614d",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=658",
+          "started_at": "2026-12-11T23:06:36Z",
+          "completed_at": "2026-12-11T23:07:16Z"
+        },
+        {
+          "id": 150371076037,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "2c687fc9e8156975650ff0852c911bfe8bae614d",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48894979968/job/150371076037",
+          "started_at": "2026-12-11T23:06:40Z",
+          "completed_at": "2026-12-11T23:06:40Z"
+        },
+        {
+          "id": 150371074028,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "2c687fc9e8156975650ff0852c911bfe8bae614d",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48894979968/job/150371074028",
+          "started_at": "2026-12-11T23:06:42Z",
+          "completed_at": "2026-12-11T23:07:49Z"
+        },
+        {
+          "id": 150371018618,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "2c687fc9e8156975650ff0852c911bfe8bae614d",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48894979999/job/150371018618",
+          "started_at": "2026-12-11T23:06:35Z",
+          "completed_at": "2026-12-11T23:08:27Z"
+        },
+        {
+          "id": 150371002018,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "2c687fc9e8156975650ff0852c911bfe8bae614d",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-11T23:06:31Z",
+          "completed_at": "2026-12-11T23:12:41Z"
+        }
+      ]
     }
   ],
   "coverage": {
@@ -879,14 +1289,14 @@
       650,
       651,
       652,
-      653
-    ],
-    "pending_pr_numbers": [
+      653,
       654,
       655,
       656,
       657,
-      658,
+      658
+    ],
+    "pending_pr_numbers": [
       659,
       660,
       661,
