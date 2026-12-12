@@ -1,0 +1,267 @@
+{
+  "schema_version": "1.0.0",
+  "evidence_id": "MB-EV-WP00-007-20261212",
+  "atomic_change": "MB-AC-WP00-007",
+  "work_package": "WP-00",
+  "observed_at": "2026-12-12T07:53:15.787Z",
+  "method": "Consolidated read-back of the seven WP-00 evidence artifacts; JSON parse, SHA-shape, graph-integrity, exact-head CI and branch-diff verification",
+  "disposition": "PROVISIONALLY_SUPPORTED_WITH_BLOCKERS",
+  "branch": {
+    "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+    "name": "work/wp00-baseline-evidence-20261212",
+    "base_ref": "Integration baseline",
+    "base_sha": "31006e746545071f11fd010bbf1ba52e3d1d9127",
+    "main_sha_observed": "07c0a5c392a50fbd1b4adde93be033f406e76243",
+    "integration_sha_observed": "31006e746545071f11fd010bbf1ba52e3d1d9127",
+    "pre_ledger_head_sha": "f8e5747894525cdebc37a54ce7683fc86ec22e60"
+  },
+  "evidence_artifacts": [
+    {
+      "ac_id": "MB-AC-WP00-001",
+      "path": "docs/evidence/2026-12-12-wp00-repository-ref-inventory.json",
+      "blob_sha": "b539468670cfe2c36a736d68c5fe225d554ae484",
+      "bytes": 249346,
+      "commit_sha": "f8e5747894525cdebc37a54ce7683fc86ec22e60",
+      "disposition": "SUPPORTED",
+      "summary": "4 repositories; 868 branches; 232 open PRs; 253 unique repository refs; 0 duplicate PR IDs; all pinned refs use 40-hex SHAs."
+    },
+    {
+      "ac_id": "MB-AC-WP00-002",
+      "path": "docs/evidence/2026-12-12-wp00-open-pr-dependency-graph.json",
+      "blob_sha": "09aead44e001d51aaa7e0fdab7233068c49b9e12",
+      "bytes": 235872,
+      "commit_sha": "922f0869470c6fc54f8cae87d7450440ece9664e",
+      "disposition": "BLOCKED_SCOPE_CLASSIFICATION_REQUIRED",
+      "summary": "232 PR nodes; 160 exact SHA dependency edges; 24 branch-name/SHA mismatches; no duplicate IDs, dangling edges or cycles. Deep merge-base/changed-path coverage is incomplete for 175 Chat-gpt PRs."
+    },
+    {
+      "ac_id": "MB-AC-WP00-003",
+      "path": "docs/evidence/2026-12-12-wp00-ci-evidence-summary.json",
+      "blob_sha": "8ad31c940c1adc5c8b3b6f2c77006d4a9c89a48f",
+      "bytes": 14125,
+      "commit_sha": "8c7dfc30609227b1f5c7b73417150cdc3a853b26",
+      "disposition": "PROVISIONALLY_SUPPORTED_SCOPE_LIMITED",
+      "summary": "401 exact-head check runs across 57 deeply reviewed PRs; 304 success, 72 skipped, 25 failure, 0 head-SHA mismatches. 44 post-deploy-staging-smoke checks are skipped."
+    },
+    {
+      "ac_id": "MB-AC-WP00-004",
+      "path": "docs/evidence/2026-12-12-wp00-owner-authority-matrix.json",
+      "blob_sha": "dd385d3594dd0767a865deb366c4a5d51204808c",
+      "bytes": 5706,
+      "commit_sha": "ff612cd3806ad05e9dab4ac63b7202c043dc83c8",
+      "disposition": "BLOCKED_OWNER_RESOLUTION_REQUIRED",
+      "summary": "4 repositories and 8 domain authorities reviewed; Backend owner/CODEOWNER identity and runtime governance conflict unresolved; Hub, Chat-gpt, Security Engine, Artifact and Dashboard owners remain unknown."
+    },
+    {
+      "ac_id": "MB-AC-WP00-005",
+      "path": "docs/evidence/2026-12-12-wp00-decision-register-audit.json",
+      "blob_sha": "de32d8fbb0c35cfd5b5b787daf5e60587985ae75",
+      "bytes": 7124,
+      "commit_sha": "4a3f3b336b3495f3c441e61da37e2a024bb3e2f6",
+      "disposition": "BLOCKED_DECISION_RECONCILIATION_REQUIRED",
+      "summary": "Task Admission Architecture B has an owner-approved Draft spec; TRA Option C vs repository Hybrid A+B+C remains unresolved; canonical decision register and Trusted Security Gate design reference are incomplete."
+    },
+    {
+      "ac_id": "MB-AC-WP00-006",
+      "path": "docs/evidence/2026-12-12-wp00-live-vs-source-config.json",
+      "blob_sha": "242818379358064b5457bd1391646e9ad84c3402",
+      "bytes": 8166,
+      "commit_sha": "5735f8ac22b7874ad39a52d8fac08550bfefeff5",
+      "disposition": "SUPPORTED_OBSERVATION_CONFIGURATION_DRIFT_CONFIRMED",
+      "summary": "Read-only Cloudflare inspection found six source-declared bindings/vars absent in live production and six absent in live staging, including ORCHESTRATOR_LEDGER and TENANT_DIRECTORY; live versions are not bound to a Git SHA."
+    },
+    {
+      "ac_id": "MB-AC-WP00-007",
+      "path": "docs/evidence/2026-12-12-wp00-evidence-ledger-and-risk-snapshot.json",
+      "disposition": "IN_PROGRESS",
+      "summary": "This consolidated ledger and risk snapshot."
+    }
+  ],
+  "validation": {
+    "json_parse": "All seven input evidence artifacts parsed successfully.",
+    "pinned_sha_format": "0 malformed SHA values across 253 PR refs and all deep-reviewed PR base/head refs.",
+    "pr_graph": {
+      "nodes": 232,
+      "edges": 160,
+      "duplicate_pr_ids": 0,
+      "dangling_edges": 0,
+      "cycles": 0,
+      "branch_name_sha_mismatches": 24
+    },
+    "deep_pr_review": {
+      "records": 57,
+      "by_repository": {
+        "Chat-gpt": 42,
+        "Master_Brain": 5,
+        "Master-Brain-MCP-Hub": 7,
+        "master-brain-security-engine": 3
+      },
+      "metadata_only_chat_gpt_prs": 175,
+      "changed_paths": 203,
+      "shared_paths": 87,
+      "diverged_prs": [
+        "Chat-gpt#643",
+        "Chat-gpt#653",
+        "Chat-gpt#660",
+        "Chat-gpt#663",
+        "Chat-gpt#666"
+      ]
+    },
+    "ci": {
+      "check_runs": 401,
+      "success": 304,
+      "skipped": 72,
+      "failure": 25,
+      "head_sha_mismatches": 0
+    },
+    "branch_comparison_before_ledger": {
+      "base_sha": "31006e746545071f11fd010bbf1ba52e3d1d9127",
+      "head_sha": "f8e5747894525cdebc37a54ce7683fc86ec22e60",
+      "ahead_by": 30,
+      "behind_by": 0,
+      "changed_files": 7,
+      "all_files_added_under": "docs/evidence/"
+    },
+    "protected_refs": {
+      "hub_main": "07c0a5c392a50fbd1b4adde93be033f406e76243",
+      "hub_integration": "31006e746545071f11fd010bbf1ba52e3d1d9127",
+      "main_and_integration_unchanged": true
+    }
+  },
+  "acceptance_decisions": [
+    {
+      "ac_id": "MB-AC-WP00-001",
+      "status": "ACCEPTED",
+      "reason": "Inventory and immutable refs are present and validated."
+    },
+    {
+      "ac_id": "MB-AC-WP00-002",
+      "status": "BLOCKED",
+      "reason": "175 Chat-gpt open PRs remain metadata-only; integration relevance and deep merge-base/changed-path evidence are not fully classified."
+    },
+    {
+      "ac_id": "MB-AC-WP00-003",
+      "status": "PROVISIONALLY_SUPPORTED",
+      "reason": "All checks in the 57-PR deep slice are tied to exact head SHAs; full open-PR CI coverage is not claimed."
+    },
+    {
+      "ac_id": "MB-AC-WP00-004",
+      "status": "BLOCKED",
+      "reason": "Accountable owners and repository/domain authority boundaries are not fully resolved."
+    },
+    {
+      "ac_id": "MB-AC-WP00-005",
+      "status": "BLOCKED",
+      "reason": "Canonical decision register is missing/incomplete and TRA authority choice requires explicit reconciliation."
+    },
+    {
+      "ac_id": "MB-AC-WP00-006",
+      "status": "ACCEPTED_AS_READ_ONLY_EVIDENCE",
+      "reason": "Source/live comparison is timestamped and identifies real configuration drift; it does not authorize or prove deployment."
+    },
+    {
+      "ac_id": "MB-AC-WP00-007",
+      "status": "PROVISIONALLY_SUPPORTED",
+      "reason": "Evidence ledger is consolidated, but WP-00 remains blocked by AC-002, AC-004 and AC-005."
+    }
+  ],
+  "risk_snapshot": [
+    {
+      "id": "R-WP00-01",
+      "severity": "CRITICAL",
+      "risk": "Production and staging Worker settings lack source-declared OAUTH_KV, OAUTH_ISSUER, MCP_RESOURCE_URL, KNOWLEDGE_STORE, ORCHESTRATOR_LEDGER and TENANT_DIRECTORY; Task Admission live bindings are absent.",
+      "required_action": "Do not claim runtime integration or deploy; obtain owner-approved binding/config plan and separate staging authorization."
+    },
+    {
+      "id": "R-WP00-02",
+      "severity": "HIGH",
+      "risk": "175 open Chat-gpt PRs have metadata-only coverage and unclassified integration relevance.",
+      "required_action": "Classify in-scope/out-of-scope PRs, then deep-capture merge-base, changed paths and exact-head CI for every in-scope PR."
+    },
+    {
+      "id": "R-WP00-03",
+      "severity": "HIGH",
+      "risk": "Five deep-reviewed PRs are diverged from current base refs (#643, #653, #660, #663, #666).",
+      "required_action": "No stacking/merging; perform three-way diff and select one canonical chain."
+    },
+    {
+      "id": "R-WP00-04",
+      "severity": "HIGH",
+      "risk": "24 branch-name matches have mismatched immutable SHAs.",
+      "required_action": "Treat them as candidate relationships only; verify ancestry and semantic compatibility."
+    },
+    {
+      "id": "R-WP00-05",
+      "severity": "HIGH",
+      "risk": "25 failed check runs remain across 17 PRs.",
+      "required_action": "Repair or explicitly disposition each failing head; do not promote failed PRs."
+    },
+    {
+      "id": "R-WP00-06",
+      "severity": "HIGH",
+      "risk": "44 post-deploy-staging-smoke checks are skipped; no staging conformance is proven.",
+      "required_action": "Require separate staging authorization and exact deployed revision/config evidence before smoke tests."
+    },
+    {
+      "id": "R-WP00-07",
+      "severity": "HIGH",
+      "risk": "Backend Project Brief conflicts with runtime source; named owner and default CODEOWNER identity are not reconciled.",
+      "required_action": "Obtain Backend owner decision and update its authoritative governance record."
+    },
+    {
+      "id": "R-WP00-08",
+      "severity": "HIGH",
+      "risk": "Trusted Reconciliation Authority Option C versus Hybrid A+B+C is unresolved in canonical governance.",
+      "required_action": "Obtain explicit owner/user decision and record supersession; do not silently select."
+    },
+    {
+      "id": "R-WP00-09",
+      "severity": "HIGH",
+      "risk": "Hub, Chat-gpt, Security Engine, Artifact and Dashboard owners are not established in repository-local governance.",
+      "required_action": "Assign one accountable owner per authority and contract."
+    },
+    {
+      "id": "R-WP00-10",
+      "severity": "HIGH",
+      "risk": "Artifact Store and Dashboard authoritative read model are unidentified.",
+      "required_action": "No speculative store/UI implementation until owner, API, retention and freshness contract are established."
+    },
+    {
+      "id": "R-WP00-11",
+      "severity": "CRITICAL",
+      "risk": "Security Engine remains bootstrap-only; independent intake, scanner, signing and verifier are not implemented.",
+      "required_action": "Approve trust-root ownership and threat model before implementation."
+    },
+    {
+      "id": "R-WP00-12",
+      "severity": "HIGH",
+      "risk": "No global exactly-once or cross-store ACID guarantee exists.",
+      "required_action": "Retain local transaction boundaries, idempotency and UNKNOWN reconciliation; do not overstate guarantees."
+    },
+    {
+      "id": "R-WP00-13",
+      "severity": "MEDIUM",
+      "risk": "Gitleaks historical prose finding is remediated only in Draft PR #672 with a narrow exception.",
+      "required_action": "Hostile-review exact line/commit/path exception; keep unmerged until accepted."
+    },
+    {
+      "id": "R-WP00-14",
+      "severity": "MEDIUM",
+      "risk": "Older PR #584 body still mentions OpenClaw as optional/deferred, contrary to current scope exclusion.",
+      "required_action": "Treat older wording as historical/stale; do not reintroduce OpenClaw into current architecture."
+    }
+  ],
+  "safety_and_change_control": {
+    "code_changes": 0,
+    "contract_changes": 0,
+    "secret_changes": 0,
+    "cloudflare_mutations": 0,
+    "db_migrations": 0,
+    "staging_deployments": 0,
+    "production_deployments": 0,
+    "merges": 0,
+    "force_pushes": 0,
+    "tests_executed": "No runtime tests were run because this WP-00 branch adds evidence-only JSON documents. JSON parsing, SHA shape, graph integrity and exact-head evidence reconciliation were performed.",
+    "authorization_boundary": "No WP-01 work or implementation may start until WP-00 blockers are resolved and a separate approval is obtained. Merge and deployment remain separately authorized actions."
+  }
+}
