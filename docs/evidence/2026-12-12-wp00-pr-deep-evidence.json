@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:48:48.159Z",
+  "observed_at": "2026-12-12T07:49:44.402Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -6414,6 +6414,47 @@
         "pr_count": 8
       },
       {
+        "path": "security/tests/test_gitleaks_allowlist_integrity.py",
+        "prs": [
+          605,
+          608,
+          610,
+          611,
+          618,
+          629,
+          643,
+          672
+        ],
+        "pr_count": 8
+      },
+      {
+        "path": "security/validate_gitleaks_allowlists.py",
+        "prs": [
+          605,
+          608,
+          610,
+          611,
+          618,
+          629,
+          643,
+          672
+        ],
+        "pr_count": 8
+      },
+      {
+        "path": ".gitleaks.toml",
+        "prs": [
+          605,
+          608,
+          610,
+          611,
+          618,
+          629,
+          672
+        ],
+        "pr_count": 7
+      },
+      {
         "path": "cloud-engineering-connector/cloudflare-test/tenant-directory-registry-operation.test.js",
         "prs": [
           618,
@@ -6466,7 +6507,7 @@
         "pr_count": 7
       },
       {
-        "path": "security/tests/test_gitleaks_allowlist_integrity.py",
+        "path": "security/tests/test_full_history_scan_orchestration.py",
         "prs": [
           605,
           608,
@@ -6474,34 +6515,9 @@
           611,
           618,
           629,
-          643
+          672
         ],
         "pr_count": 7
-      },
-      {
-        "path": "security/validate_gitleaks_allowlists.py",
-        "prs": [
-          605,
-          608,
-          610,
-          611,
-          618,
-          629,
-          643
-        ],
-        "pr_count": 7
-      },
-      {
-        "path": ".gitleaks.toml",
-        "prs": [
-          605,
-          608,
-          610,
-          611,
-          618,
-          629
-        ],
-        "pr_count": 6
       },
       {
         "path": "cloud-engineering-connector/cloudflare-test/tenant-registry-permit-admission.test.js",
@@ -6536,18 +6552,6 @@
           647,
           657,
           658
-        ],
-        "pr_count": 6
-      },
-      {
-        "path": "security/tests/test_full_history_scan_orchestration.py",
-        "prs": [
-          605,
-          608,
-          610,
-          611,
-          618,
-          629
         ],
         "pr_count": 6
       },
@@ -6735,7 +6739,8 @@
     "397 check runs are tied to the exact PR head SHAs in this slice: 300 success, 72 skipped, 25 failure; no check-run head SHA mismatch was observed.",
     "Five deep-reviewed PRs compare as diverged from their current base refs: Chat-gpt #643, #653, #660, #663 and #666.",
     "The remaining 176 open Chat-gpt PRs have metadata-only coverage and remain unclassified for integration relevance; WP00-002 is not fully accepted until this scope gap is resolved.",
-    "Backend PR #2 correctly blocks production readiness because the checklist still has 120 open items; no production readiness inference is permitted."
+    "Backend PR #2 correctly blocks production readiness because the checklist still has 120 open items; no production readiness inference is permitted.",
+    "PR #672 is a child of PR #671 at the exact base SHA and proposes a narrowly pinned historical prose false-positive exception; all four observed checks pass on its head, but it remains Draft/unmerged."
   ],
   "scope_definition": {
     "deep_reviewed_prs": [
@@ -6794,13 +6799,14 @@
       "Chat-gpt#635",
       "Chat-gpt#637",
       "Chat-gpt#638",
-      "Chat-gpt#643"
+      "Chat-gpt#643",
+      "Chat-gpt#672"
     ],
-    "deep_reviewed_count": 56,
+    "deep_reviewed_count": 57,
     "by_repository": [
       {
         "repository": "Chat-gpt",
-        "count": 41
+        "count": 42
       },
       {
         "repository": "Master_Brain",
@@ -6816,17 +6822,41 @@
       }
     ],
     "open_pr_nodes_in_graph": 232,
-    "metadata_only_pr_nodes": 176,
-    "note": "Deep evidence covers the current Task Admission/Registry/Directory/Ledger chain and its predecessor/parallel candidates in Chat-gpt, plus every open PR in Backend, MCP Hub and Security Engine. The remaining Chat-gpt open PRs are retained in the metadata graph but are not yet deep-reviewed; their integration relevance remains unclassified."
+    "metadata_only_pr_nodes": 175,
+    "note": "Deep evidence covers the current Task Admission/Registry/Directory/Ledger chain and predecessor/parallel candidates in Chat-gpt, plus every open PR in Backend, MCP Hub and Security Engine. Remaining Chat-gpt open PRs retain metadata-only graph evidence and are not yet classified for integration relevance."
   },
   "ci_summary": {
-    "check_runs": 397,
+    "check_runs": 401,
     "conclusions": {
-      "success": 300,
+      "success": 304,
       "skipped": 72,
       "failure": 25
     },
-    "head_sha_mismatches": 0,
-    "head_sha_mismatch_examples": []
+    "head_sha_mismatches": 0
+  },
+  "remediation_review": {
+    "pr": 672,
+    "head_sha": "3e0c607d6657dc9d99b746179668f3c5e3e2316a",
+    "base_sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8",
+    "finding": "Historical Gitleaks generic-api-key false positive at commit 51929104bb42e5846b068948353577b9882527ad, path docs/architecture/2026-12-12-tenant-directory-terminal-ack-contract.md, line 237.",
+    "review": "Candidate adds one exact rule+commit+path+full-line exception. The independent validator pins the exact (commit,path,line) tuple and recomputes the regex from the historical source line; tests reject broad regex, changed commit/path/line, and mutated source line.",
+    "changed_paths": [
+      ".gitleaks.toml",
+      "docs/architecture/2026-12-12-tenant-directory-terminal-ack-contract.md",
+      "security/tests/test_full_history_scan_orchestration.py",
+      "security/tests/test_gitleaks_allowlist_integrity.py",
+      "security/validate_gitleaks_allowlists.py"
+    ],
+    "checks": [
+      "SonarCloud Code Analysis: success",
+      "Gitleaks PR diff and all fetched refs: success",
+      "allowlist-integrity: success",
+      "Gitar: success"
+    ],
+    "disposition": "PROVISIONALLY_ACCEPTABLE_NARROW_EXCEPTION_PENDING_HOSTILE_REVIEW",
+    "limitations": [
+      "PR #672 remains open and Draft; the finding is not considered resolved on main until a separately authorized merge.",
+      "The exception does not authorize broad Gitleaks suppression or blanket trust of future similar findings."
+    ]
   }
 }
