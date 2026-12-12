@@ -1,0 +1,138 @@
+{
+  "schema_version": "1.0.0",
+  "evidence_id": "MB-EV-WP00-005-20261212",
+  "atomic_change": "MB-AC-WP00-005",
+  "work_package": "WP-00",
+  "observed_at": "2026-12-12T07:46:14.845Z",
+  "method": "Read-only decision-register and design-record inspection",
+  "disposition": "BLOCKED_DECISION_RECONCILIATION_REQUIRED",
+  "canonical_registers": [
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master_Brain",
+      "path": "docs/DECISIONS.md",
+      "blob_sha": "bf1771fb23aa62eb61159ec79dad22d8aa7f064b",
+      "main_sha": "489d086d38f46165084c7b6c5bf918be83f9fa0a",
+      "entries": [
+        "DEC-001 Monorepo for documentation (accepted)",
+        "DEC-002 No secrets in repo (accepted)"
+      ],
+      "finding": "No Task Admission, Trusted Reconciliation Authority, Artifact, Dashboard, or cross-repository authority decision is recorded here."
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master_Brain",
+      "path": "ops/DECISIONS.md",
+      "finding": "NOT_FOUND; docs/ARCHITECTURE.md points to this path as the place where architecture decisions are documented."
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "path": "docs/DECISIONS.md",
+      "finding": "NOT_FOUND"
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+      "path": "docs/DECISIONS.md",
+      "finding": "NOT_FOUND"
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+      "path": "README.md",
+      "blob_sha": "09e0a249a780ed7d53c47b128063734b048523ff",
+      "finding": "README says the project Decision Register is maintained separately but does not identify its canonical location."
+    }
+  ],
+  "decision_candidates": [
+    {
+      "decision_id": "ADR-003",
+      "topic": "Platform Task Admission architecture",
+      "selected_option": "Architecture B — Independent Platform Admission Signer",
+      "status": "OWNER_APPROVED_IN_DRAFT_SPEC",
+      "source": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "path": "docs/specs/2026-12-05-platform-task-admission-design.md",
+        "blob_sha": "3aba86a881f5f5e876f3d07e3af47ffcdb4f067e",
+        "source_commit": "606e0676466a033df4ca62a87e282c5a979b184e",
+        "pr": 584,
+        "pr_state": "open",
+        "draft": true
+      },
+      "corroborating_source": {
+        "path": "docs/architecture/2026-12-10-platform-admission-registry-ledger-integration-contract.md",
+        "blob_sha": "9e71cfc8607dbca0bebc7d028d017526dc1271e0",
+        "pr": 640,
+        "head_sha": "949270560de41437ba04d70dccb4bcd31e246a8e"
+      },
+      "limitations": [
+        "The decision is explicitly described as owner-approved in an open Draft PR and candidate spec; it is not present in the merged Backend Decision Register.",
+        "The PR body contains an older optional/deferred OpenClaw reference. The user's later explicit scope decision removes OpenClaw entirely from the current Master Brain architecture; that stale PR wording must not reintroduce it.",
+        "The spec itself states Production authorization NONE and Deployment authorization NONE."
+      ]
+    },
+    {
+      "decision_id": "TRA-ARCH",
+      "topic": "Trusted Reconciliation Authority",
+      "selected_option_in_repository": "Hybrid A+B+C",
+      "status": "REPOSITORY_SPEC_CONSISTENT_BUT_REGISTER_MISSING",
+      "sources": [
+        {
+          "path": "cloud-engineering-connector/docs/specs/2026-12-03-trusted-reconciliation-authority-design-v2.md",
+          "blob_sha": "00c780db47485a94517188622dc8f9fde1ac1742",
+          "baseline_recorded_in_doc": "main@8c362b76f9ced21ce53bac3f7a9d036911afaf03"
+        },
+        {
+          "path": "cloud-engineering-connector/docs/specs/2026-12-02-trusted-reconciliation-authority-current-main-audit.md",
+          "blob_sha": "2f3d2000a0405ab67dd5b7c3e23ea9e6e623cf95"
+        },
+        {
+          "path": "docs/architecture/2026-12-12-tenant-directory-terminal-ack-contract.md",
+          "blob_sha": "78e67e9114e4573cf7dc009f01e9947f38e0a388",
+          "pr": 669,
+          "head_sha": "8ebcac1fc88e7f1de4ab73305b9da2da5895554f"
+        }
+      ],
+      "conflict": "Prior user-approved decision context records Option C, while current repository design records Hybrid A+B+C. The authoritative decision and whether later owner approval superseded the earlier choice are not established in the canonical Decision Register.",
+      "required_action": "Authorized owner/user must explicitly confirm the current choice and record the supersession chain; do not silently select or rewrite."
+    },
+    {
+      "decision_id": "TRUSTED-SECURITY-GATE-DESIGN",
+      "topic": "Trusted Security Gate A/B design",
+      "status": "REFERENCE_UNRESOLVED",
+      "source_claim": {
+        "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+        "path": "README.md",
+        "claim": "Approved design is at docs/specs/2026-12-09-trusted-security-gate-a-b-design.md in the Master Brain target repository."
+      },
+      "checks": [
+        "Path not found in Master_Brain main docs/specs",
+        "Path not found in Chat-gpt main docs/specs",
+        "Security Engine README does not identify the separate Decision Register location"
+      ],
+      "required_action": "Resolve the canonical design file and decision register location before trusting the stated approval."
+    }
+  ],
+  "scope_conflicts": [
+    {
+      "topic": "OpenClaw",
+      "older_reference": "PR #584 describes OpenClaw as optional/deferred in target architecture.",
+      "current_user_scope": "OpenClaw is excluded entirely from the current Master Brain architecture and integration requirements.",
+      "disposition": "CURRENT_SCOPE_EXCLUDES_OPENCLAW; older wording is historical/stale and must not be used to add a dependency."
+    },
+    {
+      "topic": "Backend runtime governance",
+      "older_reference": "Master_Brain docs/PROJECT_BRIEF.md says no runtime service/deployment.",
+      "counter_evidence": "README and infra/README describe runtime API, Docker Compose, PostgreSQL, migrations and deployment.",
+      "disposition": "OWNER_DECISION_REQUIRED"
+    }
+  ],
+  "blockers": [
+    "No canonical cross-repository decision register was identified.",
+    "Trusted Reconciliation Authority Option C versus Hybrid A+B+C must be resolved by an authorized decision owner.",
+    "The Trusted Security Gate design reference in Security Engine README cannot be resolved at the documented path.",
+    "Task Admission Architecture B is supported by an owner-approved draft spec, but the canonical merged decision register is missing.",
+    "OpenClaw wording in the older PR #584 body is stale relative to the user's later explicit scope exclusion."
+  ],
+  "limitations": [
+    "A decision written in an open Draft PR is a candidate/owner-approved design record, not proof of merged implementation.",
+    "The current TRA v2 document records an older baseline SHA and must be revalidated against current source before implementation.",
+    "No decision record was changed or superseded during this read-only audit."
+  ]
+}
