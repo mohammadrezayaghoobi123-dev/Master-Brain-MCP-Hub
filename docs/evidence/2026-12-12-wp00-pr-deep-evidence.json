@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:37:34.203Z",
+  "observed_at": "2026-12-12T07:37:51.230Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -3687,6 +3687,434 @@
           "completed_at": "2026-12-11T13:14:55Z"
         }
       ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+      "pr": 55,
+      "title": "docs: hostile review of semantic search contract mismatch",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+        "ref": "main",
+        "sha": "07c0a5c392a50fbd1b4adde93be033f406e76243"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+        "ref": "audit/semantic-search-contract-reconciliation-20261203",
+        "sha": "82d6c64aeccdf892e1d52b852bfdacf22c027f75"
+      },
+      "merge_base_sha": "07c0a5c392a50fbd1b4adde93be033f406e76243",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "docs/architecture/2026-12-03-semantic-search-contract-hostile-review.md"
+      ],
+      "checks": [
+        {
+          "id": 145876507574,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "82d6c64aeccdf892e1d52b852bfdacf22c027f75",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Master-Brain-MCP-Hub&pullRequest=55",
+          "started_at": "2026-12-05T23:50:28Z",
+          "completed_at": "2026-12-05T23:50:44Z"
+        },
+        {
+          "id": 145269173268,
+          "name": "quality-node-24",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "82d6c64aeccdf892e1d52b852bfdacf22c027f75",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47398170971/job/145269173268",
+          "started_at": "2026-12-04T18:29:00Z",
+          "completed_at": "2026-12-04T18:29:29Z"
+        },
+        {
+          "id": 145269173180,
+          "name": "quality-node-26",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "82d6c64aeccdf892e1d52b852bfdacf22c027f75",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47398170971/job/145269173180",
+          "started_at": "2026-12-04T18:28:59Z",
+          "completed_at": "2026-12-04T18:29:30Z"
+        },
+        {
+          "id": 145269173116,
+          "name": "quality-node-22.14.0",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "82d6c64aeccdf892e1d52b852bfdacf22c027f75",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47398170971/job/145269173116",
+          "started_at": "2026-12-04T18:29:00Z",
+          "completed_at": "2026-12-04T18:29:28Z"
+        },
+        {
+          "id": 145269172592,
+          "name": "Real Hub client against current pinned Backend",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "82d6c64aeccdf892e1d52b852bfdacf22c027f75",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47398171036/job/145269172592",
+          "started_at": "2026-12-04T18:28:59Z",
+          "completed_at": "2026-12-04T18:29:53Z"
+        },
+        {
+          "id": 145269172553,
+          "name": "npm-audit-moderate-plus",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "82d6c64aeccdf892e1d52b852bfdacf22c027f75",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47398170971/job/145269172553",
+          "started_at": "2026-12-04T18:28:59Z",
+          "completed_at": "2026-12-04T18:29:17Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+      "pr": 57,
+      "title": "fix(deps): upgrade cross-spawn to patched 7.1.2",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+        "ref": "main",
+        "sha": "07c0a5c392a50fbd1b4adde93be033f406e76243"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+        "ref": "fix/cross-spawn-security-20261205",
+        "sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0"
+      },
+      "merge_base_sha": "07c0a5c392a50fbd1b4adde93be033f406e76243",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "package-lock.json",
+        "package.json"
+      ],
+      "checks": [
+        {
+          "id": 148224280028,
+          "name": "Real Hub client against current pinned Backend",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48281298105/job/148224280028",
+          "started_at": "2026-12-09T10:27:30Z",
+          "completed_at": "2026-12-09T10:28:31Z"
+        },
+        {
+          "id": 148224279773,
+          "name": "npm-audit-moderate-plus",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48281297910/job/148224279773",
+          "started_at": "2026-12-09T10:27:30Z",
+          "completed_at": "2026-12-09T10:27:44Z"
+        },
+        {
+          "id": 148224279673,
+          "name": "quality-node-26",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48281297910/job/148224279673",
+          "started_at": "2026-12-09T10:27:31Z",
+          "completed_at": "2026-12-09T10:27:57Z"
+        },
+        {
+          "id": 148224279662,
+          "name": "quality-node-22.14.0",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48281297910/job/148224279662",
+          "started_at": "2026-12-09T10:27:31Z",
+          "completed_at": "2026-12-09T10:27:57Z"
+        },
+        {
+          "id": 148224278993,
+          "name": "quality-node-24",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48281297910/job/148224278993",
+          "started_at": "2026-12-09T10:27:31Z",
+          "completed_at": "2026-12-09T10:28:00Z"
+        },
+        {
+          "id": 145876525839,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Master-Brain-MCP-Hub&pullRequest=57",
+          "started_at": "2026-12-05T23:50:29Z",
+          "completed_at": "2026-12-05T23:50:48Z"
+        },
+        {
+          "id": 145666240388,
+          "name": "quality-node-22.14.0",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47517512737/job/145666240388",
+          "started_at": "2026-12-05T12:02:19Z",
+          "completed_at": "2026-12-05T12:03:00Z"
+        },
+        {
+          "id": 145666240358,
+          "name": "quality-node-26",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47517512737/job/145666240358",
+          "started_at": "2026-12-05T12:02:19Z",
+          "completed_at": "2026-12-05T12:02:42Z"
+        },
+        {
+          "id": 145666240277,
+          "name": "npm-audit-moderate-plus",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47517512737/job/145666240277",
+          "started_at": "2026-12-05T12:02:19Z",
+          "completed_at": "2026-12-05T12:02:35Z"
+        },
+        {
+          "id": 145666240128,
+          "name": "Real Hub client against current pinned Backend",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47517512731/job/145666240128",
+          "started_at": "2026-12-05T12:02:19Z",
+          "completed_at": "2026-12-05T12:03:13Z"
+        },
+        {
+          "id": 145666240113,
+          "name": "quality-node-24",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "45ab8147a6ba994c919f181df31b1634e10a9ac0",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/47517512737/job/145666240113",
+          "started_at": "2026-12-05T12:02:20Z",
+          "completed_at": "2026-12-05T12:02:47Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+      "pr": 58,
+      "title": "fix(search): integrate truthful search modes and patched cross-spawn",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+        "ref": "main",
+        "sha": "07c0a5c392a50fbd1b4adde93be033f406e76243"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+        "ref": "integration/search-mode-plus-cross-spawn-20261205",
+        "sha": "ff1579b2d5dbda6c9411080e3e41f71cc5d8b185"
+      },
+      "merge_base_sha": "07c0a5c392a50fbd1b4adde93be033f406e76243",
+      "compare_status": "ahead",
+      "changed_paths": [
+        ".github/workflows/backend-contract-integration.yml",
+        "CONTRACTS/api_contract.md",
+        "README.md",
+        "package-lock.json",
+        "package.json",
+        "src/brain/client.ts",
+        "src/tools/search.ts",
+        "src/types/index.ts",
+        "tests/brain-backend.integration.test.ts",
+        "tests/search-mode-contract.test.ts"
+      ],
+      "checks": [
+        {
+          "id": 148248192159,
+          "name": "quality-node-22.14.0",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "ff1579b2d5dbda6c9411080e3e41f71cc5d8b185",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48288142040/job/148248192159",
+          "started_at": "2026-12-09T11:07:23Z",
+          "completed_at": "2026-12-09T11:07:48Z"
+        },
+        {
+          "id": 148248192094,
+          "name": "quality-node-26",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "ff1579b2d5dbda6c9411080e3e41f71cc5d8b185",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48288142040/job/148248192094",
+          "started_at": "2026-12-09T11:07:23Z",
+          "completed_at": "2026-12-09T11:07:47Z"
+        },
+        {
+          "id": 148248192043,
+          "name": "quality-node-24",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "ff1579b2d5dbda6c9411080e3e41f71cc5d8b185",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48288142040/job/148248192043",
+          "started_at": "2026-12-09T11:07:24Z",
+          "completed_at": "2026-12-09T11:07:57Z"
+        },
+        {
+          "id": 148248191773,
+          "name": "npm-audit-moderate-plus",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "ff1579b2d5dbda6c9411080e3e41f71cc5d8b185",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48288142040/job/148248191773",
+          "started_at": "2026-12-09T11:07:23Z",
+          "completed_at": "2026-12-09T11:07:39Z"
+        },
+        {
+          "id": 148248191445,
+          "name": "Real Hub client against current pinned Backend",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "ff1579b2d5dbda6c9411080e3e41f71cc5d8b185",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48288142168/job/148248191445",
+          "started_at": "2026-12-09T11:07:23Z",
+          "completed_at": "2026-12-09T11:08:26Z"
+        },
+        {
+          "id": 148248173059,
+          "name": "Real Hub client against current pinned Backend",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "ff1579b2d5dbda6c9411080e3e41f71cc5d8b185",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48288136499/job/148248173059",
+          "started_at": "2026-12-09T11:07:22Z",
+          "completed_at": "2026-12-09T11:08:40Z"
+        },
+        {
+          "id": 148248169377,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "ff1579b2d5dbda6c9411080e3e41f71cc5d8b185",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-09T11:07:19Z",
+          "completed_at": "2026-12-09T11:08:19Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+      "pr": 72,
+      "title": "docs(audit): revalidate TenantDirectory reconciliation evidence",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+        "ref": "integration/pr1-pr2-pr3-pr4-aligned-2026-11-13",
+        "sha": "31006e746545071f11fd010bbf1ba52e3d1d9127"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+        "ref": "docs/revalidate-tenant-registry-reconciliation-20261210",
+        "sha": "9e4381dec2bca131680658cc6a37c90e7b33807d"
+      },
+      "merge_base_sha": "31006e746545071f11fd010bbf1ba52e3d1d9127",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "docs/architecture/2026-12-10-cross-repository-integration-gap-audit.md"
+      ],
+      "checks": [
+        {
+          "id": 149067072529,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "9e4381dec2bca131680658cc6a37c90e7b33807d",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-10T10:09:37Z",
+          "completed_at": "2026-12-10T10:10:33Z"
+        },
+        {
+          "id": 149067071046,
+          "name": "quality-node-24",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "9e4381dec2bca131680658cc6a37c90e7b33807d",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48522054389/job/149067071046",
+          "started_at": "2026-12-10T10:09:39Z",
+          "completed_at": "2026-12-10T10:10:17Z"
+        },
+        {
+          "id": 149067070963,
+          "name": "quality-node-22.14.0",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "9e4381dec2bca131680658cc6a37c90e7b33807d",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48522054389/job/149067070963",
+          "started_at": "2026-12-10T10:09:39Z",
+          "completed_at": "2026-12-10T10:10:04Z"
+        },
+        {
+          "id": 149067070959,
+          "name": "quality-node-26",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "9e4381dec2bca131680658cc6a37c90e7b33807d",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48522054389/job/149067070959",
+          "started_at": "2026-12-10T10:09:39Z",
+          "completed_at": "2026-12-10T10:10:08Z"
+        },
+        {
+          "id": 149067070537,
+          "name": "npm-audit-moderate-plus",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "9e4381dec2bca131680658cc6a37c90e7b33807d",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48522054389/job/149067070537",
+          "started_at": "2026-12-10T10:09:40Z",
+          "completed_at": "2026-12-10T10:10:00Z"
+        },
+        {
+          "id": 149067070228,
+          "name": "Real Hub client against current pinned Backend",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "9e4381dec2bca131680658cc6a37c90e7b33807d",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/actions/runs/48522054381/job/149067070228",
+          "started_at": "2026-12-10T10:09:39Z",
+          "completed_at": "2026-12-10T10:10:50Z"
+        }
+      ]
     }
   ],
   "coverage": {
@@ -3722,7 +4150,11 @@
       "Master_Brain#17",
       "Master_Brain#19",
       "Master_Brain#20",
-      "Master_Brain#21"
+      "Master_Brain#21",
+      "Master-Brain-MCP-Hub#55",
+      "Master-Brain-MCP-Hub#57",
+      "Master-Brain-MCP-Hub#58",
+      "Master-Brain-MCP-Hub#72"
     ],
     "pending_pr_numbers": [],
     "completed_other_repo_prs": [
@@ -3730,7 +4162,11 @@
       "Master_Brain#17",
       "Master_Brain#19",
       "Master_Brain#20",
-      "Master_Brain#21"
+      "Master_Brain#21",
+      "Master-Brain-MCP-Hub#55",
+      "Master-Brain-MCP-Hub#57",
+      "Master-Brain-MCP-Hub#58",
+      "Master-Brain-MCP-Hub#72"
     ]
   },
   "disposition": "PROVISIONALLY_SUPPORTED",
