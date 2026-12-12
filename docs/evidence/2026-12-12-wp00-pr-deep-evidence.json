@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:34:40.273Z",
+  "observed_at": "2026-12-12T07:36:52.762Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -2259,5 +2259,334 @@
   "limitations": [
     "This detailed slice supplements the all-open-PR metadata graph; it is not a full deep audit of every open PR.",
     "Deep merge-base, changed-path and check-run evidence covers the 27 current Platform Admission / Registry / Directory / Ledger PRs listed in records; the remaining open PR nodes retain metadata-only graph evidence."
+  ],
+  "shared_path_analysis": {
+    "distinct_changed_paths": 62,
+    "paths_changed_by_multiple_prs": 36,
+    "top_overlap": [
+      {
+        "path": "cloud-engineering-connector/orchestrator-ledger.js",
+        "prs": [
+          641,
+          647,
+          652,
+          653,
+          654,
+          655,
+          656,
+          658,
+          660,
+          661,
+          662,
+          664,
+          665,
+          666,
+          667
+        ],
+        "pr_count": 15
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-registry-claim-bridge.test.js",
+        "prs": [
+          652,
+          653,
+          654,
+          655,
+          656,
+          658,
+          660,
+          664,
+          665,
+          666,
+          667
+        ],
+        "pr_count": 11
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-admission.test.js",
+        "prs": [
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          661,
+          662,
+          664
+        ],
+        "pr_count": 9
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
+        "prs": [
+          641,
+          646,
+          647,
+          652,
+          654,
+          658,
+          660,
+          661,
+          662
+        ],
+        "pr_count": 9
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-tenant-scope-migration.test.js",
+        "prs": [
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          661,
+          662
+        ],
+        "pr_count": 8
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-clock-highwater.test.js",
+        "prs": [
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          662
+        ],
+        "pr_count": 7
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-execution-start.test.js",
+        "prs": [
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          662
+        ],
+        "pr_count": 7
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-membership-revocation.test.js",
+        "prs": [
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          662
+        ],
+        "pr_count": 7
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-review-lease.test.js",
+        "prs": [
+          641,
+          647,
+          652,
+          654,
+          658,
+          660,
+          662
+        ],
+        "pr_count": 7
+      },
+      {
+        "path": "cloud-engineering-connector/platform-admission-scheduler/worker.js",
+        "prs": [
+          641,
+          647,
+          658,
+          659,
+          663,
+          665,
+          667
+        ],
+        "pr_count": 7
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/tenant-registry-permit-admission.test.js",
+        "prs": [
+          646,
+          650,
+          656,
+          666,
+          667
+        ],
+        "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/identity/tenant-directory.js",
+        "prs": [
+          646,
+          647,
+          648,
+          651,
+          657
+        ],
+        "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/orchestrator-admission.js",
+        "prs": [
+          641,
+          647,
+          649,
+          657,
+          658
+        ],
+        "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/platform-admission-directory-signer/worker.js",
+        "prs": [
+          641,
+          647,
+          649,
+          657,
+          663
+        ],
+        "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/tenant-registry.js",
+        "prs": [
+          646,
+          650,
+          656,
+          666,
+          667
+        ],
+        "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/test/platform-admission-scheduler.test.js",
+        "prs": [
+          641,
+          659,
+          663,
+          665,
+          667
+        ],
+        "pr_count": 5
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/platform-admission-proof-fixture.js",
+        "prs": [
+          641,
+          647,
+          657,
+          658
+        ],
+        "pr_count": 4
+      },
+      {
+        "path": "cloud-engineering-connector/cloudflare-test/tenant-directory-registry-operation.test.js",
+        "prs": [
+          646,
+          647,
+          648,
+          651
+        ],
+        "pr_count": 4
+      },
+      {
+        "path": "cloud-engineering-connector/identity/tenant-directory-adapter.js",
+        "prs": [
+          648,
+          649,
+          652,
+          657
+        ],
+        "pr_count": 4
+      },
+      {
+        "path": "cloud-engineering-connector/test/platform-admission-directory-signer-registry.test.js",
+        "prs": [
+          649,
+          657,
+          658,
+          663
+        ],
+        "pr_count": 4
+      }
+    ],
+    "interpretation": "Shared-path overlap is a review signal, not proof of conflict. Diverged branches and overlapping writes require three-way diff reconciliation before canonical-chain selection."
+  },
+  "failure_diagnostics": [
+    {
+      "pr": 658,
+      "head_sha": "2c687fc9e8156975650ff0852c911bfe8bae614d",
+      "failed_check": "test",
+      "observed": "Registry-linked Task Admission rejected with TASK_ADMISSION_INVALID; the bridge test also logged an existing Registry admission reservation with different linkage. The test suite recorded 1 failure and 47 passing files.",
+      "disposition": "REJECTED_FOR_CURRENT_HEAD"
+    },
+    {
+      "pr": 661,
+      "head_sha": "3683b48df116b874a3373e7149034780b1c31495",
+      "failed_check": "test",
+      "observed": "Several migration/readiness assertions expected schemaVersion 31 but the implementation returned 32.",
+      "disposition": "REJECTED_FOR_CURRENT_HEAD"
+    },
+    {
+      "pr": 663,
+      "head_sha": "3fdf3eee2bd6a01d18d750b29d32a5f0e5be1e82",
+      "failed_check": "test",
+      "observed": "One signer negative test expected HTTP 409 but received 401; another scheduler test file failed module parsing with SyntaxError. 293 passed and 2 failed.",
+      "disposition": "REJECTED_FOR_CURRENT_HEAD"
+    },
+    {
+      "pr": 666,
+      "head_sha": "af63f7746ee92ee0d37c5f19f4ec374d64d248d0",
+      "failed_check": "test",
+      "observed": "Three Registry Claim bridge tests failed; logs include ReferenceError isRecord is not defined and a bridge lookup returned found=false where found=true was expected.",
+      "disposition": "REJECTED_FOR_CURRENT_HEAD"
+    },
+    {
+      "pr": 669,
+      "head_sha": "8ebcac1fc88e7f1de4ab73305b9da2da5895554f",
+      "failed_check": "Gitleaks PR diff and all fetched refs",
+      "observed": "Full-history scan stopped on one generic-api-key finding in a historical version of docs/architecture/2026-12-12-tenant-directory-terminal-ack-contract.md at commit 51929104bb42e5846b068948353577b9882527ad, line 237, columns 753-794.",
+      "classification": "FALSE_POSITIVE_CANDIDATE_UNVERIFIED",
+      "disposition": "BLOCKED_PENDING_INDEPENDENT_FINDING_REVIEW"
+    },
+    {
+      "pr": 670,
+      "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+      "failed_check": "test",
+      "observed": "The new registry-ack-evidence.test.js suite cannot import ../registry-ack-evidence.js. This is a missing-module/setup failure, not a valid behavior-level TDD RED.",
+      "disposition": "TDD_RED_NOT_OBSERVED"
+    },
+    {
+      "pr": 670,
+      "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+      "failed_check": "Gitleaks PR diff and all fetched refs",
+      "observed": "Same historical generic-api-key finding as PR #669; the scan stops before downstream necessity proof.",
+      "classification": "FALSE_POSITIVE_CANDIDATE_UNVERIFIED",
+      "disposition": "BLOCKED_PENDING_INDEPENDENT_FINDING_REVIEW"
+    },
+    {
+      "pr": 671,
+      "head_sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8",
+      "failed_check": "Gitleaks PR diff and all fetched refs",
+      "observed": "Same historical generic-api-key finding as PR #669; latest observed head still has this failure. No test check run was present for this head.",
+      "classification": "FALSE_POSITIVE_CANDIDATE_UNVERIFIED",
+      "disposition": "BLOCKED_PENDING_INDEPENDENT_FINDING_REVIEW"
+    }
+  ],
+  "cross_cutting_findings": [
+    "Four current-chain PRs (#653, #660, #663, #666) compare as diverged from their current base refs; do not merge them as a linear chain.",
+    "Three PRs (#658, #660, #663) use base refs whose names match another PR head branch but whose base SHAs do not match that head; the graph records this explicitly.",
+    "Multiple candidate PRs change the same core Ledger and Registry bridge files; path overlap must be reconciled before choosing a canonical chain.",
+    "All observed post-deploy-staging-smoke checks in this slice are skipped; CI does not establish staging or production conformance.",
+    "PR #669 and #671 have no test check run in the observed check-run set; do not infer tests passed.",
+    "The Gitleaks finding appears to match a long filename-like token in Markdown, but remains unclassified until a reviewed necessity proof/false-positive disposition exists."
   ]
 }
