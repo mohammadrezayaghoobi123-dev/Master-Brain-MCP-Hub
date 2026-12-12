@@ -4,13 +4,14 @@
   "work_package": "WP-00",
   "atomic_change": "MB-AC-WP00-002",
   "disposition": "PROVISIONALLY_SUPPORTED",
-  "observed_at": "2026-12-12T07:30:58.521Z",
+  "observed_at": "2026-12-12T07:48:32.214Z",
   "method": "Read-only GitHub REST API; dependency edges require exact immutable SHA match. Branch-name-only matches are recorded separately and are not accepted as edges.",
   "totals": {
     "repositories": 4,
     "open_pr_nodes": 232,
     "exact_dependency_edges": 160,
     "branch_name_sha_mismatches": 24,
+    "unique_repository_refs": 253,
     "duplicate_pr_ids": 0
   },
   "by_repository": {
@@ -5683,9 +5684,9 @@
       "head": {
         "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
         "ref": "integration/gitleaks-exact-prose-finding-allowlist-20261212",
-        "sha": "00a22e676b26ac83d2b698eee5169fce2819438e"
+        "sha": "3e0c607d6657dc9d99b746179668f3c5e3e2316a"
       },
-      "updated_at": "2026-12-12T07:29:35Z",
+      "updated_at": "2026-12-12T07:38:45Z",
       "url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/pull/672"
     },
     {
@@ -5989,11 +5990,16 @@
       "url": "https://github.com/mohammadrezayaghoobi123-dev/master-brain-security-engine/pull/3"
     }
   ],
+  "deep_review_scope": {
+    "pr_count": 56,
+    "coverage_file": "docs/evidence/2026-12-12-wp00-pr-deep-evidence.json",
+    "remaining_chat_gpt_open_prs_metadata_only": 176,
+    "classification": "UNCLASSIFIED_FOR_INTEGRATION_RELEVANCE"
+  },
   "limitations": [
     "GitHub API reports current base/head refs and SHAs at observation time; PR branch movement can change graph edges.",
     "An exact SHA match proves a base/head ancestry point, not semantic compatibility or merge safety.",
-    "The graph does not claim that every PR in the repository is part of the Master Brain integration scope.",
-    "The graph includes all open PRs returned by the repository API at observation time, including unrelated dependency/security work.",
+    "Deep merge-base, changed paths and check-run evidence covers 56 selected integration-relevant PRs; 176 remaining Chat-gpt open PRs retain metadata-only graph evidence and are not yet classified for integration relevance.",
     "Mergeability and mergeable_state may be null while GitHub computes them; null is UNKNOWN, not mergeable."
   ],
   "source_endpoints": [
