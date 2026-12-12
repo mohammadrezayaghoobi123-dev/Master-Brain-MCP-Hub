@@ -4,7 +4,7 @@
   "work_package": "WP-00",
   "atomic_change": "MB-AC-WP00-002",
   "disposition": "PROVISIONALLY_SUPPORTED",
-  "observed_at": "2026-12-12T07:48:32.214Z",
+  "observed_at": "2026-12-12T07:49:53.053Z",
   "method": "Read-only GitHub REST API; dependency edges require exact immutable SHA match. Branch-name-only matches are recorded separately and are not accepted as edges.",
   "totals": {
     "repositories": 4,
@@ -5991,10 +5991,11 @@
     }
   ],
   "deep_review_scope": {
-    "pr_count": 56,
+    "pr_count": 57,
     "coverage_file": "docs/evidence/2026-12-12-wp00-pr-deep-evidence.json",
-    "remaining_chat_gpt_open_prs_metadata_only": 176,
-    "classification": "UNCLASSIFIED_FOR_INTEGRATION_RELEVANCE"
+    "remaining_chat_gpt_open_prs_metadata_only": 175,
+    "classification": "UNCLASSIFIED_FOR_INTEGRATION_RELEVANCE",
+    "note": "PR #672 is now included in the deep evidence slice; it is a child of #671 at an exact base/head SHA match."
   },
   "limitations": [
     "GitHub API reports current base/head refs and SHAs at observation time; PR branch movement can change graph edges.",
