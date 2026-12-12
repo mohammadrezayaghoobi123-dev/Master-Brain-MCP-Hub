@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:38:07.512Z",
+  "observed_at": "2026-12-12T07:38:21.747Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -4454,6 +4454,112 @@
           "completed_at": "2026-12-11T13:12:36Z"
         }
       ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+      "pr": 1,
+      "title": "feat: add trusted scan request preflight workflow",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+        "ref": "main",
+        "sha": "1a4efaf72683c1b3309030e663d79cf22d50a1e8"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+        "ref": "work/at03-trusted-scan-workflow-20261209",
+        "sha": "40bde16df79b99b87360a54a65617ed3acb06fad"
+      },
+      "merge_base_sha": "1a4efaf72683c1b3309030e663d79cf22d50a1e8",
+      "compare_status": "ahead",
+      "changed_paths": [
+        ".gitattributes",
+        ".github/workflows/trusted-scan.yml",
+        ".gitignore",
+        "docs/AT-03-TRUSTED-WORKFLOW.md",
+        "scripts/validate_request_envelope.py",
+        "tests/test_request_envelope.py"
+      ],
+      "checks": [
+        {
+          "id": 148483894876,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "40bde16df79b99b87360a54a65617ed3acb06fad",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-09T16:52:22Z",
+          "completed_at": "2026-12-09T16:53:05Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+      "pr": 2,
+      "title": "docs: define authenticated B-to-A authorization boundary",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+        "ref": "main",
+        "sha": "1a4efaf72683c1b3309030e663d79cf22d50a1e8"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+        "ref": "design/at03b-b-to-a-auth-boundary-20261209",
+        "sha": "c98ead00bfaafec4663e0c94ae4530f5db9ba735"
+      },
+      "merge_base_sha": "1a4efaf72683c1b3309030e663d79cf22d50a1e8",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "docs/AT-03B-B-TO-A-AUTHENTICATION.md"
+      ],
+      "checks": [
+        {
+          "id": 148483808140,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "c98ead00bfaafec4663e0c94ae4530f5db9ba735",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-09T16:52:15Z",
+          "completed_at": "2026-12-09T16:53:13Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+      "pr": 3,
+      "title": "docs: define authenticated B-to-A dispatch boundary",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+        "ref": "main",
+        "sha": "1a4efaf72683c1b3309030e663d79cf22d50a1e8"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/master-brain-security-engine",
+        "ref": "design/b-to-a-auth-boundary-20261209",
+        "sha": "1cfaebd3098928af539406f90c986b8dc76facb5"
+      },
+      "merge_base_sha": "1a4efaf72683c1b3309030e663d79cf22d50a1e8",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "README.md",
+        "docs/B-TO-A-AUTHENTICATED-DISPATCH.md",
+        "docs/B-TO-A-DURABLE-OBJECT-HOSTILE-REVIEW.md"
+      ],
+      "checks": [
+        {
+          "id": 148756278573,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "1cfaebd3098928af539406f90c986b8dc76facb5",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-09T23:28:01Z",
+          "completed_at": "2026-12-09T23:28:41Z"
+        }
+      ]
     }
   ],
   "coverage": {
@@ -4496,7 +4602,10 @@
       "Master-Brain-MCP-Hub#72",
       "Master-Brain-MCP-Hub#73",
       "Master-Brain-MCP-Hub#74",
-      "Master-Brain-MCP-Hub#76"
+      "Master-Brain-MCP-Hub#76",
+      "master-brain-security-engine#1",
+      "master-brain-security-engine#2",
+      "master-brain-security-engine#3"
     ],
     "pending_pr_numbers": [],
     "completed_other_repo_prs": [
@@ -4511,7 +4620,10 @@
       "Master-Brain-MCP-Hub#72",
       "Master-Brain-MCP-Hub#73",
       "Master-Brain-MCP-Hub#74",
-      "Master-Brain-MCP-Hub#76"
+      "Master-Brain-MCP-Hub#76",
+      "master-brain-security-engine#1",
+      "master-brain-security-engine#2",
+      "master-brain-security-engine#3"
     ]
   },
   "disposition": "PROVISIONALLY_SUPPORTED",
