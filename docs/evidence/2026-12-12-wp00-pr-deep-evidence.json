@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:34:26.363Z",
+  "observed_at": "2026-12-12T07:34:40.273Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -2016,6 +2016,211 @@
           "completed_at": "2026-12-12T00:57:31Z"
         }
       ]
+    },
+    {
+      "pr": 669,
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/tenant-registry-task-scope-seal-20261212",
+        "sha": "9eea256b6e34d862e666b1cb407f61a1047c82e6"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/tenant-directory-terminal-ack-contract-clean-20261212",
+        "sha": "8ebcac1fc88e7f1de4ab73305b9da2da5895554f"
+      },
+      "merge_base_sha": "9eea256b6e34d862e666b1cb407f61a1047c82e6",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "docs/architecture/2026-12-12-tenant-directory-terminal-ack-contract.md",
+        "docs/security/2026-12-10-tenant-registry-worker-identity-contract.md"
+      ],
+      "checks": [
+        {
+          "id": 150430437124,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "8ebcac1fc88e7f1de4ab73305b9da2da5895554f",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=669",
+          "started_at": "2026-12-12T01:21:07Z",
+          "completed_at": "2026-12-12T01:21:45Z"
+        },
+        {
+          "id": 150430258838,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "8ebcac1fc88e7f1de4ab73305b9da2da5895554f",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48912202851/job/150430258838",
+          "started_at": "2026-12-12T01:21:21Z",
+          "completed_at": "2026-12-12T01:23:36Z"
+        },
+        {
+          "id": 150430146906,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "8ebcac1fc88e7f1de4ab73305b9da2da5895554f",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-12T01:21:01Z",
+          "completed_at": "2026-12-12T07:24:44Z"
+        }
+      ]
+    },
+    {
+      "pr": 670,
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/tenant-registry-task-scope-seal-20261212",
+        "sha": "9eea256b6e34d862e666b1cb407f61a1047c82e6"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/registry-ack-evidence-contract-20261212",
+        "sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b"
+      },
+      "merge_base_sha": "9eea256b6e34d862e666b1cb407f61a1047c82e6",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "cloud-engineering-connector/cloudflare-test/registry-ack-evidence.test.js"
+      ],
+      "checks": [
+        {
+          "id": 150520299884,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=670",
+          "started_at": "2026-12-12T06:01:11Z",
+          "completed_at": "2026-12-12T06:01:56Z"
+        },
+        {
+          "id": 150520156041,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48939284121/job/150520156041",
+          "started_at": "2026-12-12T06:01:28Z",
+          "completed_at": "2026-12-12T06:01:21Z"
+        },
+        {
+          "id": 150520124392,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48939284121/job/150520124392",
+          "started_at": "2026-12-12T06:01:26Z",
+          "completed_at": "2026-12-12T06:02:42Z"
+        },
+        {
+          "id": 150520120084,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48939284133/job/150520120084",
+          "started_at": "2026-12-12T06:01:25Z",
+          "completed_at": "2026-12-12T06:03:36Z"
+        },
+        {
+          "id": 150520112853,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48939282017/job/150520112853",
+          "started_at": "2026-12-12T06:01:19Z",
+          "completed_at": "2026-12-12T06:01:19Z"
+        },
+        {
+          "id": 150520111705,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48939282017/job/150520111705",
+          "started_at": "2026-12-12T06:01:21Z",
+          "completed_at": "2026-12-12T06:02:37Z"
+        },
+        {
+          "id": 150520038295,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-12T06:01:05Z",
+          "completed_at": "2026-12-12T06:07:35Z"
+        }
+      ]
+    },
+    {
+      "pr": 671,
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/tenant-registry-task-scope-seal-20261212",
+        "sha": "9eea256b6e34d862e666b1cb407f61a1047c82e6"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/tenant-directory-terminal-ack-clean-20261212-r2",
+        "sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8"
+      },
+      "merge_base_sha": "9eea256b6e34d862e666b1cb407f61a1047c82e6",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "docs/architecture/2026-12-12-tenant-directory-terminal-ack-contract.md",
+        "docs/security/2026-12-10-tenant-registry-worker-identity-contract.md"
+      ],
+      "checks": [
+        {
+          "id": 150542839044,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=671",
+          "started_at": "2026-12-12T07:18:48Z",
+          "completed_at": "2026-12-12T07:19:23Z"
+        },
+        {
+          "id": 150542652799,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-12T07:18:45Z",
+          "completed_at": "2026-12-12T07:24:45Z"
+        },
+        {
+          "id": 150542650046,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48946247549/job/150542650046",
+          "started_at": "2026-12-12T07:18:47Z",
+          "completed_at": "2026-12-12T07:21:05Z"
+        }
+      ]
     }
   ],
   "coverage": {
@@ -2043,16 +2248,16 @@
       664,
       665,
       666,
-      667
-    ],
-    "pending_pr_numbers": [
+      667,
       669,
       670,
       671
-    ]
+    ],
+    "pending_pr_numbers": []
   },
-  "disposition": "IN_PROGRESS",
+  "disposition": "PROVISIONALLY_SUPPORTED",
   "limitations": [
-    "This detailed slice supplements the all-open-PR metadata graph; it is not a full deep audit of every open PR."
+    "This detailed slice supplements the all-open-PR metadata graph; it is not a full deep audit of every open PR.",
+    "Deep merge-base, changed-path and check-run evidence covers the 27 current Platform Admission / Registry / Directory / Ledger PRs listed in records; the remaining open PR nodes retain metadata-only graph evidence."
   ]
 }
