@@ -3,7 +3,7 @@
   "evidence_id": "MB-EV-WP00-002-DETAIL-20261212",
   "atomic_change": "MB-AC-WP00-002",
   "work_package": "WP-00",
-  "observed_at": "2026-12-12T07:38:21.747Z",
+  "observed_at": "2026-12-12T07:42:09.609Z",
   "scope": "Current Platform Admission / Registry / Directory / Ledger PR chain in Chat-gpt",
   "records": [
     {
@@ -4560,6 +4560,604 @@
           "completed_at": "2026-12-09T23:28:41Z"
         }
       ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "pr": 605,
+      "title": "feat(security): complete Ledger-backed membership revocation finalization",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/atomic-membership-revocation-fence-20261204",
+        "sha": "5525cd44979b67fc42a3a74575f8a8181c4cd954"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/tenant-directory-revocation-final-20261206",
+        "sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f"
+      },
+      "merge_base_sha": "5525cd44979b67fc42a3a74575f8a8181c4cd954",
+      "compare_status": "ahead",
+      "changed_paths": [
+        ".gitleaks.toml",
+        "cloud-engineering-connector/admission-signer/worker.js",
+        "cloud-engineering-connector/cloudflare-test/admission-signer.test.js",
+        "cloud-engineering-connector/cloudflare-test/membership-revocation-test-helper.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-lease-renewal-permit.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-admission.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-claim-candidate-lease-lifecycle.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-clock-highwater.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-eviction-recovery.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-execution-start.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-lease-renewal-eligibility.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-membership-revocation.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-reconciliation-evidence.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-review-lease.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-tenant-scope-migration.test.js",
+        "cloud-engineering-connector/cloudflare-test/sqlite-migration-helpers.test.js",
+        "cloud-engineering-connector/cloudflare-test/tenant-directory-execution-start.test.js",
+        "cloud-engineering-connector/cloudflare-test/tenant-directory-lease-renewal-reservation.test.js",
+        "cloud-engineering-connector/cloudflare-test/tenant-directory.test.js",
+        "cloud-engineering-connector/identity/tenant-directory-adapter.js",
+        "cloud-engineering-connector/identity/tenant-directory-assertion.js",
+        "cloud-engineering-connector/identity/tenant-directory-signer-assertion.js",
+        "cloud-engineering-connector/identity/tenant-directory.js",
+        "cloud-engineering-connector/orchestrator-authorization-transition.js",
+        "cloud-engineering-connector/orchestrator-execution-permit.js",
+        "cloud-engineering-connector/orchestrator-ledger.js",
+        "cloud-engineering-connector/orchestrator-worker-identity.js",
+        "cloud-engineering-connector/sqlite-migration-helpers.js",
+        "docs/architecture/2026-12-05-membership-revocation-transition-signing.md",
+        "docs/architecture/2026-12-07-directory-serialized-lease-renewal-design.md",
+        "security/tests/test_full_history_scan_orchestration.py",
+        "security/tests/test_gitleaks_allowlist_integrity.py",
+        "security/validate_gitleaks_allowlists.py"
+      ],
+      "checks": [
+        {
+          "id": 146535422114,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=605",
+          "started_at": "2026-12-07T09:36:06Z",
+          "completed_at": "2026-12-07T09:36:48Z"
+        },
+        {
+          "id": 146535008078,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47791612018/job/146535008078",
+          "started_at": "2026-12-07T09:36:08Z",
+          "completed_at": "2026-12-07T09:37:51Z"
+        },
+        {
+          "id": 146535002891,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47791611969/job/146535002891",
+          "started_at": "2026-12-07T09:36:05Z",
+          "completed_at": "2026-12-07T09:36:05Z"
+        },
+        {
+          "id": 146535000472,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47791611969/job/146535000472",
+          "started_at": "2026-12-07T09:36:08Z",
+          "completed_at": "2026-12-07T09:36:49Z"
+        },
+        {
+          "id": 146534966923,
+          "name": "allowlist-integrity",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47791612444/job/146534966923",
+          "started_at": "2026-12-07T09:36:04Z",
+          "completed_at": "2026-12-07T09:36:14Z"
+        },
+        {
+          "id": 146534955700,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-07T09:36:01Z",
+          "completed_at": "2026-12-07T19:30:55Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "pr": 608,
+      "title": "[DRAFT] integration: reconcile completion evidence and platform admission",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/tenant-directory-revocation-final-20261206",
+        "sha": "971f5b0216756d11b21d512471659a5b764119fa"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/candidate-20261207",
+        "sha": "a41ff5ddc838ec29b89312198a7066c3091adc9e"
+      },
+      "merge_base_sha": "971f5b0216756d11b21d512471659a5b764119fa",
+      "compare_status": "ahead",
+      "changed_paths": [
+        ".gitleaks.toml",
+        "cloud-engineering-connector/admission-signer/worker.js",
+        "cloud-engineering-connector/cloudflare-test/admission-signer.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-admission.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-clock-highwater.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-execution-start.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-idempotency-scope.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-lease-renewal-eligibility.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-membership-revocation.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-review-lease.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-review-submission.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-tenant-scope-migration.test.js",
+        "cloud-engineering-connector/cloudflare-test/task-admission-test-helper.js",
+        "cloud-engineering-connector/identity/tenant-directory-signer-assertion.js",
+        "cloud-engineering-connector/orchestrator-admission.js",
+        "cloud-engineering-connector/orchestrator-completion-evidence.js",
+        "cloud-engineering-connector/orchestrator-ledger.js",
+        "cloud-engineering-connector/orchestrator-protocol.js",
+        "cloud-engineering-connector/package.json",
+        "cloud-engineering-connector/platform-admission-directory-signer/worker.js",
+        "cloud-engineering-connector/platform-admission-directory-signer/wrangler.toml",
+        "cloud-engineering-connector/platform-admission-scheduler/OPERATIONS.md",
+        "cloud-engineering-connector/platform-admission-scheduler/cloudflare-test/intent-queue.test.js",
+        "cloud-engineering-connector/platform-admission-scheduler/vitest.config.js",
+        "cloud-engineering-connector/platform-admission-scheduler/worker.js",
+        "cloud-engineering-connector/platform-admission-scheduler/wrangler.test.toml",
+        "cloud-engineering-connector/platform-admission-scheduler/wrangler.toml",
+        "cloud-engineering-connector/platform-admission-signer/cloudflare-test/issuance-registry.test.js",
+        "cloud-engineering-connector/platform-admission-signer/vitest.config.js",
+        "cloud-engineering-connector/platform-admission-signer/worker.js",
+        "cloud-engineering-connector/platform-admission-signer/wrangler.toml",
+        "cloud-engineering-connector/test/cloudflare-workers-stub.js",
+        "cloud-engineering-connector/test/orchestrator-admission.test.js",
+        "cloud-engineering-connector/test/platform-admission-directory-signer.test.js",
+        "cloud-engineering-connector/test/platform-admission-issuer.test.js",
+        "cloud-engineering-connector/test/platform-admission-proof-fixture.js",
+        "cloud-engineering-connector/test/platform-admission-scheduler-assertion.test.js",
+        "cloud-engineering-connector/test/platform-admission-scheduler.test.js",
+        "cloud-engineering-connector/test/platform-admission-signer.test.js",
+        "cloud-engineering-connector/test/worker.test.js",
+        "cloud-engineering-connector/vitest.config.js",
+        "cloud-engineering-connector/worker.js",
+        "cloud-engineering-connector/wrangler.toml",
+        "docs/architecture/2026-12-07-directory-serialized-lease-renewal-design.md",
+        "docs/evidence/2026-12-07-atomic-integration-candidate-baseline.md",
+        "docs/evidence/2026-12-07-atomic-integration-candidate-hostile-review.md",
+        "docs/evidence/2026-12-07-cross-repository-contract-audit.md",
+        "docs/security/2026-12-07-platform-admission-key-contract.md",
+        "docs/superpowers/plans/2026-12-07-master-brain-atomic-integration-candidate.md",
+        "security/tests/test_full_history_scan_orchestration.py",
+        "security/tests/test_gitleaks_allowlist_integrity.py",
+        "security/validate_gitleaks_allowlists.py"
+      ],
+      "checks": [
+        {
+          "id": 146491694717,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "a41ff5ddc838ec29b89312198a7066c3091adc9e",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=608",
+          "started_at": "2026-12-07T08:13:59Z",
+          "completed_at": "2026-12-07T08:14:40Z"
+        },
+        {
+          "id": 146491313794,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "a41ff5ddc838ec29b89312198a7066c3091adc9e",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47778452471/job/146491313794",
+          "started_at": "2026-12-07T08:13:55Z",
+          "completed_at": "2026-12-07T08:13:55Z"
+        },
+        {
+          "id": 146491310867,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "a41ff5ddc838ec29b89312198a7066c3091adc9e",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47778452471/job/146491310867",
+          "started_at": "2026-12-07T08:13:57Z",
+          "completed_at": "2026-12-07T08:14:30Z"
+        },
+        {
+          "id": 146491310604,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "a41ff5ddc838ec29b89312198a7066c3091adc9e",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47778452413/job/146491310604",
+          "started_at": "2026-12-07T08:13:57Z",
+          "completed_at": "2026-12-07T08:16:01Z"
+        },
+        {
+          "id": 146491288502,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "a41ff5ddc838ec29b89312198a7066c3091adc9e",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-07T08:13:52Z",
+          "completed_at": "2026-12-07T08:20:36Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "pr": 609,
+      "title": "test(ledger): reproduce migration v26 lineage collision",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/tenant-directory-revocation-final-20261206",
+        "sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/platform-admission-reconciliation-20261207",
+        "sha": "85e6726a075938ee1ae2e32259f0530be615e9c3"
+      },
+      "merge_base_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+      "compare_status": "ahead",
+      "changed_paths": [
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-migration-identity-reconciliation.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
+        "cloud-engineering-connector/orchestrator-ledger.js",
+        "docs/architecture/2026-12-07-ledger-migration-identity-reconciliation-design.md",
+        "docs/superpowers/plans/2026-12-07-ledger-migration-identity-reconciliation.md"
+      ],
+      "checks": [
+        {
+          "id": 146558955683,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=609",
+          "started_at": "2026-12-07T10:17:01Z",
+          "completed_at": "2026-12-07T10:17:53Z"
+        },
+        {
+          "id": 146558418853,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47798558126/job/146558418853",
+          "started_at": "2026-12-07T10:16:58Z",
+          "completed_at": "2026-12-07T10:16:57Z"
+        },
+        {
+          "id": 146558416370,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47798558126/job/146558416370",
+          "started_at": "2026-12-07T10:16:59Z",
+          "completed_at": "2026-12-07T10:17:37Z"
+        },
+        {
+          "id": 146558415738,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47798557862/job/146558415738",
+          "started_at": "2026-12-07T10:16:59Z",
+          "completed_at": "2026-12-07T10:19:06Z"
+        },
+        {
+          "id": 146558401697,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47798552835/job/146558401697",
+          "started_at": "2026-12-07T10:16:56Z",
+          "completed_at": "2026-12-07T10:16:55Z"
+        },
+        {
+          "id": 146558399262,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47798552835/job/146558399262",
+          "started_at": "2026-12-07T10:16:58Z",
+          "completed_at": "2026-12-07T10:17:39Z"
+        },
+        {
+          "id": 146558398580,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-07T10:16:55Z",
+          "completed_at": "2026-12-07T10:23:20Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "pr": 610,
+      "title": "Draft: Reconcile Admission and Completion Evidence on current PR #605 parent",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/tenant-directory-revocation-final-20261206",
+        "sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "integration/atomic-reconciliation-from-pr605-20261207",
+        "sha": "69c7464b4bba5a1697ac0f4e409a3b1b9da64530"
+      },
+      "merge_base_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+      "compare_status": "ahead",
+      "changed_paths": [
+        ".github/workflows/secret-history-scan.yml",
+        ".gitleaks.toml",
+        "cloud-engineering-connector/cloudflare-test/membership-revocation-test-helper.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-admission.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-clock-highwater.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-execution-start.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-idempotency-scope.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-membership-revocation.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-migration-v26-v27-compatibility.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-readiness.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-review-lease.test.js",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-tenant-scope-migration.test.js",
+        "cloud-engineering-connector/cloudflare-test/task-admission-test-helper.js",
+        "cloud-engineering-connector/cloudflare-test/tenant-directory-execution-start.test.js",
+        "cloud-engineering-connector/cloudflare-test/tenant-directory-lease-renewal-reservation.test.js",
+        "cloud-engineering-connector/cloudflare-test/tenant-directory.test.js",
+        "cloud-engineering-connector/identity/tenant-directory.js",
+        "cloud-engineering-connector/orchestrator-admission.js",
+        "cloud-engineering-connector/orchestrator-ledger.js",
+        "cloud-engineering-connector/orchestrator-protocol.js",
+        "cloud-engineering-connector/orchestrator-worker-identity.js",
+        "cloud-engineering-connector/package.json",
+        "cloud-engineering-connector/platform-admission-directory-signer/worker.js",
+        "cloud-engineering-connector/platform-admission-directory-signer/wrangler.toml",
+        "cloud-engineering-connector/platform-admission-scheduler/OPERATIONS.md",
+        "cloud-engineering-connector/platform-admission-scheduler/cloudflare-test/intent-queue.test.js",
+        "cloud-engineering-connector/platform-admission-scheduler/cloudflare-test/test-worker.js",
+        "cloud-engineering-connector/platform-admission-scheduler/vitest.config.js",
+        "cloud-engineering-connector/platform-admission-scheduler/worker.js",
+        "cloud-engineering-connector/platform-admission-scheduler/wrangler.test.toml",
+        "cloud-engineering-connector/platform-admission-scheduler/wrangler.toml",
+        "cloud-engineering-connector/platform-admission-signer/cloudflare-test/issuance-registry.test.js",
+        "cloud-engineering-connector/platform-admission-signer/vitest.config.js",
+        "cloud-engineering-connector/platform-admission-signer/worker.js",
+        "cloud-engineering-connector/platform-admission-signer/wrangler.toml",
+        "cloud-engineering-connector/test/cloudflare-workers-stub.js",
+        "cloud-engineering-connector/test/orchestrator-admission.test.js",
+        "cloud-engineering-connector/test/platform-admission-directory-signer.test.js",
+        "cloud-engineering-connector/test/platform-admission-issuer.test.js",
+        "cloud-engineering-connector/test/platform-admission-proof-fixture.js",
+        "cloud-engineering-connector/test/platform-admission-scheduler.test.js",
+        "cloud-engineering-connector/test/platform-admission-signer.test.js",
+        "cloud-engineering-connector/test/worker.test.js",
+        "cloud-engineering-connector/worker.js",
+        "cloud-engineering-connector/wrangler.toml",
+        "docs/architecture/2026-12-05-membership-revocation-transition-signing.md",
+        "docs/architecture/2026-12-07-ledger-migration-v26-v27-reconciliation.md",
+        "docs/evidence/2026-12-07-admission-keyset-commit-boundary-hostile-review.md",
+        "docs/evidence/2026-12-07-admission-response-boundary-hostile-review.md",
+        "docs/evidence/2026-12-07-gitleaks-allowlist-retirement-13.md",
+        "docs/evidence/2026-12-07-gitleaks-necessity-manifest-review.md",
+        "docs/evidence/2026-12-07-platform-admission-completion-evidence-hostile-audit.md",
+        "docs/superpowers/plans/2026-12-07-pr608-current-parent-integration.md",
+        "security/gitleaks-necessity-manifest.json",
+        "security/gitleaks_necessity_matrix.py",
+        "security/run_full_history_secret_scan.sh",
+        "security/tests/test_full_history_scan_orchestration.py",
+        "security/tests/test_gitleaks_allowlist_integrity.py",
+        "security/tests/test_gitleaks_necessity_identity.py",
+        "security/tests/test_gitleaks_necessity_matrix.py",
+        "security/validate_gitleaks_allowlists.py"
+      ],
+      "checks": [
+        {
+          "id": 147331257359,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "69c7464b4bba5a1697ac0f4e409a3b1b9da64530",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=610",
+          "started_at": "2026-12-08T08:52:07Z",
+          "completed_at": "2026-12-08T08:52:55Z"
+        },
+        {
+          "id": 147330786048,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "69c7464b4bba5a1697ac0f4e409a3b1b9da64530",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48023662987/job/147330786048",
+          "started_at": "2026-12-08T08:52:04Z",
+          "completed_at": "2026-12-08T08:52:03Z"
+        },
+        {
+          "id": 147330785120,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "69c7464b4bba5a1697ac0f4e409a3b1b9da64530",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48023663146/job/147330785120",
+          "started_at": "2026-12-08T08:52:05Z",
+          "completed_at": "2026-12-08T08:55:17Z"
+        },
+        {
+          "id": 147330783922,
+          "name": "allowlist-integrity",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "69c7464b4bba5a1697ac0f4e409a3b1b9da64530",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48023662940/job/147330783922",
+          "started_at": "2026-12-08T08:52:06Z",
+          "completed_at": "2026-12-08T08:52:26Z"
+        },
+        {
+          "id": 147330783868,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "69c7464b4bba5a1697ac0f4e409a3b1b9da64530",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48023662987/job/147330783868",
+          "started_at": "2026-12-08T08:52:05Z",
+          "completed_at": "2026-12-08T08:52:52Z"
+        },
+        {
+          "id": 147330754862,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "69c7464b4bba5a1697ac0f4e409a3b1b9da64530",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-08T08:52:00Z",
+          "completed_at": "2026-12-08T08:52:31Z"
+        }
+      ]
+    },
+    {
+      "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "pr": 611,
+      "title": "feat: add scoped TenantDirectory control plane",
+      "base": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feat/tenant-directory-revocation-final-20261206",
+        "sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f"
+      },
+      "head": {
+        "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+        "ref": "feature/tenant-directory-control-plane-20261207",
+        "sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb"
+      },
+      "merge_base_sha": "8cf79c819fac274dbcc10c9c0c3302b89032dd8f",
+      "compare_status": "ahead",
+      "changed_paths": [
+        ".gitleaks.toml",
+        "cloud-engineering-connector/cloudflare-test/orchestrator-ledger-eviction-recovery.test.js",
+        "cloud-engineering-connector/test/mcp-name-header.test.js",
+        "cloud-engineering-connector/test/tenant-directory-control.test.js",
+        "cloud-engineering-connector/worker.js",
+        "docs/architecture/2026-12-07-tenant-directory-control-plane.md",
+        "docs/architecture/2026-12-07-tenant-registry-design.md",
+        "security/tests/test_full_history_scan_orchestration.py",
+        "security/tests/test_gitleaks_allowlist_integrity.py",
+        "security/validate_gitleaks_allowlists.py"
+      ],
+      "checks": [
+        {
+          "id": 148229948347,
+          "name": "SonarCloud Code Analysis",
+          "app": "sonarqubecloud",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb",
+          "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=611",
+          "started_at": "2026-12-09T10:35:56Z",
+          "completed_at": "2026-12-09T10:36:48Z"
+        },
+        {
+          "id": 148229385417,
+          "name": "post-deploy-staging-smoke",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "skipped",
+          "head_sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48282762061/job/148229385417",
+          "started_at": "2026-12-09T10:35:52Z",
+          "completed_at": "2026-12-09T10:35:51Z"
+        },
+        {
+          "id": 148229382568,
+          "name": "test",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48282762061/job/148229382568",
+          "started_at": "2026-12-09T10:35:54Z",
+          "completed_at": "2026-12-09T10:36:30Z"
+        },
+        {
+          "id": 148229382216,
+          "name": "Gitleaks PR diff and all fetched refs",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48282761961/job/148229382216",
+          "started_at": "2026-12-09T10:35:53Z",
+          "completed_at": "2026-12-09T10:37:11Z"
+        },
+        {
+          "id": 148229382146,
+          "name": "allowlist-integrity",
+          "app": "github-actions",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb",
+          "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48282761988/job/148229382146",
+          "started_at": "2026-12-09T10:35:55Z",
+          "completed_at": "2026-12-09T10:36:12Z"
+        },
+        {
+          "id": 148229363258,
+          "name": "Gitar",
+          "app": "gitar-bot",
+          "status": "completed",
+          "conclusion": "success",
+          "head_sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb",
+          "details_url": "https://app.gitar.ai",
+          "started_at": "2026-12-09T10:35:49Z",
+          "completed_at": "2026-12-09T10:42:18Z"
+        }
+      ]
     }
   ],
   "coverage": {
@@ -4605,7 +5203,12 @@
       "Master-Brain-MCP-Hub#76",
       "master-brain-security-engine#1",
       "master-brain-security-engine#2",
-      "master-brain-security-engine#3"
+      "master-brain-security-engine#3",
+      "Chat-gpt#605",
+      "Chat-gpt#608",
+      "Chat-gpt#609",
+      "Chat-gpt#610",
+      "Chat-gpt#611"
     ],
     "pending_pr_numbers": [],
     "completed_other_repo_prs": [
@@ -4624,6 +5227,13 @@
       "master-brain-security-engine#1",
       "master-brain-security-engine#2",
       "master-brain-security-engine#3"
+    ],
+    "completed_chat_prs": [
+      605,
+      608,
+      609,
+      610,
+      611
     ]
   },
   "disposition": "PROVISIONALLY_SUPPORTED",
