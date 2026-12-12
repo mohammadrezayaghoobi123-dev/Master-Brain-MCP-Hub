@@ -4,7 +4,7 @@
   "work_package": "WP-00",
   "atomic_change": "MB-AC-WP00-001",
   "disposition": "PROVISIONALLY_SUPPORTED",
-  "observed_at": "2026-12-12T07:30:15.884Z",
+  "observed_at": "2026-12-12T07:48:10.066Z",
   "observation_method": "Read-only GitHub REST API through connected GitHub integration",
   "repositories": [
     {
@@ -28,7 +28,8 @@
           "ref": "work/wp00-baseline-evidence-20261212",
           "sha": "31006e746545071f11fd010bbf1ba52e3d1d9127"
         }
-      ]
+      ],
+      "additional_pinned_refs": []
     },
     {
       "repository": "mohammadrezayaghoobi123-dev/Master_Brain",
@@ -4178,5 +4179,16 @@
     "https://api.github.com/repos/mohammadrezayaghoobi123-dev/master-brain-security-engine/branches",
     "https://api.github.com/repos/mohammadrezayaghoobi123-dev/master-brain-security-engine/pulls?state=open"
   ],
-  "observation_window": "Completed during the recorded UTC observation timestamp; individual API reads were sequential/parallel within this capture."
+  "observation_window": "Repository main refs, branch inventories, and open PR inventories were captured during the 2026-12-12 UTC WP-00 run; per-request times are not separately recorded.",
+  "scope": {
+    "repositories": [
+      "mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub",
+      "mohammadrezayaghoobi123-dev/Master_Brain",
+      "mohammadrezayaghoobi123-dev/Chat-gpt",
+      "mohammadrezayaghoobi123-dev/master-brain-security-engine"
+    ],
+    "work_branch_name": "work/wp00-baseline-evidence-20261212",
+    "work_branch_creation_base_sha": "31006e746545071f11fd010bbf1ba52e3d1d9127",
+    "note": "The WP-00 work branch was created from the Integration baseline; its moving HEAD is not treated as an immutable inventory ref."
+  }
 }
