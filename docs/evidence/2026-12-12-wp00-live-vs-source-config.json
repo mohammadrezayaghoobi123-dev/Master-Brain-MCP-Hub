@@ -1,0 +1,282 @@
+{
+  "schema_version": "1.0.0",
+  "evidence_id": "MB-EV-WP00-006-20261212",
+  "atomic_change": "MB-AC-WP00-006",
+  "work_package": "WP-00",
+  "observed_at": "2026-12-12T07:46:53.828Z",
+  "method": "Read-only Cloudflare Workers API inspection; no secrets values requested or returned; no deployment or mutation",
+  "disposition": "BLOCKED_SOURCE_LIVE_CONFIGURATION_MISMATCH",
+  "environment_identity": {
+    "provider": "Cloudflare",
+    "account_count": 1,
+    "account_identifier": "WITHHELD_FROM_PUBLIC_EVIDENCE",
+    "environment_scope": "Connected account's Worker scripts and deployed settings"
+  },
+  "source": {
+    "repository": "mohammadrezayaghoobi123-dev/Chat-gpt",
+    "ref": "main",
+    "commit_sha": "c17d5385a62d2d1ea3be7ff7577b52be7ffafb8b",
+    "file": "cloud-engineering-connector/wrangler.toml",
+    "blob_sha": "29017471a2589d8dfae43318df1dc39418c57d9a",
+    "production": {
+      "worker_name": "chat-gpt111",
+      "vars": [
+        "SERVICE_MODE",
+        "OAUTH_ISSUER",
+        "MCP_RESOURCE_URL"
+      ],
+      "kv_bindings": [
+        "OAUTH_KV"
+      ],
+      "rate_limit_bindings": [
+        "MCP_RATE_LIMITER"
+      ],
+      "durable_object_bindings": [
+        {
+          "name": "KNOWLEDGE_STORE",
+          "class_name": "KnowledgeStore"
+        },
+        {
+          "name": "ORCHESTRATOR_LEDGER",
+          "class_name": "OrchestratorLedger"
+        },
+        {
+          "name": "TENANT_DIRECTORY",
+          "class_name": "TenantDirectory"
+        }
+      ]
+    },
+    "staging": {
+      "worker_name": "chat-gpt111-staging",
+      "vars": [
+        "SERVICE_MODE",
+        "OAUTH_ISSUER",
+        "MCP_RESOURCE_URL"
+      ],
+      "kv_bindings": [
+        "OAUTH_KV"
+      ],
+      "rate_limit_bindings": [
+        "MCP_RATE_LIMITER"
+      ],
+      "durable_object_bindings": [
+        {
+          "name": "KNOWLEDGE_STORE",
+          "class_name": "KnowledgeStore"
+        },
+        {
+          "name": "ORCHESTRATOR_LEDGER",
+          "class_name": "OrchestratorLedger"
+        },
+        {
+          "name": "TENANT_DIRECTORY",
+          "class_name": "TenantDirectory"
+        },
+        {
+          "name": "WRITE_CONTROL",
+          "class_name": "WriteControl"
+        }
+      ]
+    }
+  },
+  "live": {
+    "discovered_workers": [
+      "chat-gpt111",
+      "chat-gpt111-staging",
+      "master-brain-cloud-agent"
+    ],
+    "production": {
+      "worker_name": "chat-gpt111",
+      "compatibility_date": "2026-10-23",
+      "usage_model": "standard",
+      "last_modified": "2026-11-03T14:29:40.273955Z",
+      "latest_deployment": {
+        "created_on": "2026-11-03T14:29:40.273955Z",
+        "version_id": "b4667a11-aa74-49ca-8d29-2f7b62608de0",
+        "source": "api",
+        "traffic_percentage": 100
+      },
+      "bindings": [
+        {
+          "name": "GITHUB_READONLY_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "GITHUB_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "MCP_ALLOWED_ORIGINS",
+          "type": "secret_text"
+        },
+        {
+          "name": "MCP_AUTH_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "MCP_RATE_LIMITER",
+          "type": "ratelimit"
+        },
+        {
+          "name": "PUBLIC_READ_ONLY",
+          "type": "secret_text"
+        },
+        {
+          "name": "SERVICE_MODE",
+          "type": "secret_text"
+        }
+      ],
+      "durable_object_bindings": [],
+      "kv_bindings": []
+    },
+    "staging": {
+      "worker_name": "chat-gpt111-staging",
+      "compatibility_date": "2026-10-23",
+      "usage_model": "standard",
+      "last_modified": "2026-11-02T19:15:04.279819Z",
+      "latest_deployment": {
+        "created_on": "2026-11-02T19:15:06.136487Z",
+        "version_id": "2a3283f0-f443-4d51-885c-e30e4ff7434a",
+        "source": "dash",
+        "traffic_percentage": 100
+      },
+      "bindings": [
+        {
+          "name": "GITHUB_READONLY_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "GITHUB_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "MCP_ALLOWED_ORIGINS",
+          "type": "secret_text"
+        },
+        {
+          "name": "MCP_AUTH_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "MCP_RATE_LIMITER",
+          "type": "ratelimit"
+        },
+        {
+          "name": "PUBLIC_READ_ONLY",
+          "type": "plain_text"
+        },
+        {
+          "name": "SERVICE_MODE",
+          "type": "plain_text"
+        },
+        {
+          "name": "WRITE_CONTROL",
+          "type": "durable_object_namespace",
+          "class_name": "WriteControl"
+        }
+      ],
+      "durable_object_bindings": [
+        {
+          "name": "WRITE_CONTROL",
+          "class_name": "WriteControl"
+        }
+      ],
+      "kv_bindings": []
+    },
+    "other_worker": {
+      "worker_name": "master-brain-cloud-agent",
+      "compatibility_date": "2026-10-31",
+      "bindings": [
+        {
+          "name": "AGENT_AUTH_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "AGENT_BUDGET",
+          "type": "durable_object_namespace",
+          "class_name": "AgentBudget"
+        },
+        {
+          "name": "AGENT_RATE_LIMITER",
+          "type": "ratelimit"
+        },
+        {
+          "name": "AGENT_SESSIONS",
+          "type": "durable_object_namespace",
+          "class_name": "AgentSession"
+        },
+        {
+          "name": "AI",
+          "type": "ai"
+        }
+      ]
+    }
+  },
+  "parity_findings": [
+    {
+      "environment": "production",
+      "source_declared_missing_live": [
+        "OAUTH_KV",
+        "OAUTH_ISSUER",
+        "MCP_RESOURCE_URL",
+        "KNOWLEDGE_STORE",
+        "ORCHESTRATOR_LEDGER",
+        "TENANT_DIRECTORY"
+      ],
+      "severity": "CRITICAL_FOR_TASK_ADMISSION"
+    },
+    {
+      "environment": "staging",
+      "source_declared_missing_live": [
+        "OAUTH_KV",
+        "OAUTH_ISSUER",
+        "MCP_RESOURCE_URL",
+        "KNOWLEDGE_STORE",
+        "ORCHESTRATOR_LEDGER",
+        "TENANT_DIRECTORY"
+      ],
+      "severity": "CRITICAL_FOR_TASK_ADMISSION"
+    },
+    {
+      "environment": "staging",
+      "live_only_bindings": [
+        "WRITE_CONTROL"
+      ],
+      "interpretation": "WRITE_CONTROL is also declared in source staging; it is absent from production source and live production settings."
+    },
+    {
+      "environment": "production",
+      "type_mismatches": [
+        {
+          "name": "SERVICE_MODE",
+          "source_type": "plain_text var",
+          "live_type": "secret_text"
+        },
+        {
+          "name": "PUBLIC_READ_ONLY",
+          "source_type": "not declared in this source file",
+          "live_type": "secret_text"
+        }
+      ],
+      "severity": "REVIEW_REQUIRED"
+    }
+  ],
+  "deployment_observations": [
+    "Production chat-gpt111 latest observed deployment is dated 2026-11-03; staging latest observed deployment is dated 2026-11-02.",
+    "Cloudflare deployment metadata does not bind these live versions to a Git commit SHA in the inspected response; source-to-live revision identity remains UNKNOWN.",
+    "No Task Admission Durable Object namespaces are present in either live production or live staging settings at this observation.",
+    "A successful CI run or source Wrangler declaration is not evidence that these bindings are live."
+  ],
+  "safety": [
+    "Only GET/list settings and deployment metadata were read.",
+    "No secret values, token contents, or environment variable values were read.",
+    "No Worker code, bindings, secrets, routes, schedules, or deployments were modified.",
+    "No staging smoke request or production request was sent."
+  ],
+  "limitations": [
+    "This is a point-in-time account observation and must be refreshed before any staging/production action.",
+    "The Cloudflare account identifier is intentionally withheld from this public evidence file.",
+    "Live settings do not prove traffic reachability, request success, or runtime behavior.",
+    "The live Worker versions could not be tied to a Git SHA from the inspected deployment metadata."
+  ]
+}
