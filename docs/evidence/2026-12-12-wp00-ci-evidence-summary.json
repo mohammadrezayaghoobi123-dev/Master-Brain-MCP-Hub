@@ -1,0 +1,399 @@
+{
+  "schema_version": "1.0.0",
+  "evidence_id": "MB-EV-WP00-003-20261212",
+  "atomic_change": "MB-AC-WP00-003",
+  "work_package": "WP-00",
+  "observed_at": "2026-12-12T07:50:54.278Z",
+  "method": "GitHub Check Runs API, each record bound to immutable PR head SHA; selected workflow job logs inspected for failure diagnostics",
+  "disposition": "PROVISIONALLY_SUPPORTED",
+  "coverage": {
+    "deep_reviewed_prs": [
+      "Chat-gpt#640",
+      "Chat-gpt#641",
+      "Chat-gpt#646",
+      "Chat-gpt#647",
+      "Chat-gpt#648",
+      "Chat-gpt#649",
+      "Chat-gpt#650",
+      "Chat-gpt#651",
+      "Chat-gpt#652",
+      "Chat-gpt#653",
+      "Chat-gpt#654",
+      "Chat-gpt#655",
+      "Chat-gpt#656",
+      "Chat-gpt#657",
+      "Chat-gpt#658",
+      "Chat-gpt#659",
+      "Chat-gpt#660",
+      "Chat-gpt#661",
+      "Chat-gpt#662",
+      "Chat-gpt#663",
+      "Chat-gpt#664",
+      "Chat-gpt#665",
+      "Chat-gpt#666",
+      "Chat-gpt#667",
+      "Chat-gpt#669",
+      "Chat-gpt#670",
+      "Chat-gpt#671",
+      "Master_Brain#2",
+      "Master_Brain#17",
+      "Master_Brain#19",
+      "Master_Brain#20",
+      "Master_Brain#21",
+      "Master-Brain-MCP-Hub#55",
+      "Master-Brain-MCP-Hub#57",
+      "Master-Brain-MCP-Hub#58",
+      "Master-Brain-MCP-Hub#72",
+      "Master-Brain-MCP-Hub#73",
+      "Master-Brain-MCP-Hub#74",
+      "Master-Brain-MCP-Hub#76",
+      "master-brain-security-engine#1",
+      "master-brain-security-engine#2",
+      "master-brain-security-engine#3",
+      "Chat-gpt#605",
+      "Chat-gpt#608",
+      "Chat-gpt#609",
+      "Chat-gpt#610",
+      "Chat-gpt#611",
+      "Chat-gpt#612",
+      "Chat-gpt#618",
+      "Chat-gpt#629",
+      "Chat-gpt#631",
+      "Chat-gpt#634",
+      "Chat-gpt#635",
+      "Chat-gpt#637",
+      "Chat-gpt#638",
+      "Chat-gpt#643",
+      "Chat-gpt#672"
+    ],
+    "deep_reviewed_count": 57,
+    "open_pr_nodes_in_graph": 232,
+    "metadata_only_chat_gpt_prs": 175,
+    "scope_limit": "CI checks for 175 remaining Chat-gpt open PRs were not deep-collected because their integration relevance is not yet classified."
+  },
+  "totals": {
+    "check_runs": 401,
+    "success": 304,
+    "skipped": 72,
+    "failure": 25,
+    "head_sha_mismatches": 0
+  },
+  "by_repository": [
+    {
+      "repository": "Chat-gpt",
+      "pr_count": 42,
+      "check_runs": 224,
+      "success": 159,
+      "skipped": 44,
+      "failure": 21
+    },
+    {
+      "repository": "Master_Brain",
+      "pr_count": 5,
+      "check_runs": 120,
+      "success": 92,
+      "skipped": 24,
+      "failure": 4
+    },
+    {
+      "repository": "Master-Brain-MCP-Hub",
+      "pr_count": 7,
+      "check_runs": 54,
+      "success": 50,
+      "skipped": 4,
+      "failure": 0
+    },
+    {
+      "repository": "master-brain-security-engine",
+      "pr_count": 3,
+      "check_runs": 3,
+      "success": 3,
+      "skipped": 0,
+      "failure": 0
+    }
+  ],
+  "failures": [
+    {
+      "repository": "Chat-gpt",
+      "pr": 646,
+      "head_sha": "d7d69b9baeff0da358c83c145d28ef3adca92dd3",
+      "check_run_id": 149620026625,
+      "check_name": "SonarCloud Code Analysis",
+      "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=646",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 648,
+      "head_sha": "3ff296aaf15e892a610b359c66ac0ca9c978bdd5",
+      "check_run_id": 150027820266,
+      "check_name": "SonarCloud Code Analysis",
+      "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=648",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 649,
+      "head_sha": "9cdb3635aaa675256f9bf0bfd06192747aadc19b",
+      "check_run_id": 150040641982,
+      "check_name": "SonarCloud Code Analysis",
+      "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=649",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 658,
+      "head_sha": "2c687fc9e8156975650ff0852c911bfe8bae614d",
+      "check_run_id": 150371074028,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48894979968/job/150371074028",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 661,
+      "head_sha": "3683b48df116b874a3373e7149034780b1c31495",
+      "check_run_id": 150378825340,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48897240904/job/150378825340",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 663,
+      "head_sha": "3fdf3eee2bd6a01d18d750b29d32a5f0e5be1e82",
+      "check_run_id": 150380677731,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48897780573/job/150380677731",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 666,
+      "head_sha": "af63f7746ee92ee0d37c5f19f4ec374d64d248d0",
+      "check_run_id": 150396647070,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48902439623/job/150396647070",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 669,
+      "head_sha": "8ebcac1fc88e7f1de4ab73305b9da2da5895554f",
+      "check_run_id": 150430258838,
+      "check_name": "Gitleaks PR diff and all fetched refs",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48912202851/job/150430258838",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 670,
+      "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+      "check_run_id": 150520124392,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48939284121/job/150520124392",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 670,
+      "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+      "check_run_id": 150520120084,
+      "check_name": "Gitleaks PR diff and all fetched refs",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48939284133/job/150520120084",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 670,
+      "head_sha": "4c33b8d110eb746a64a934b3e5493413a6c1d75b",
+      "check_run_id": 150520111705,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48939282017/job/150520111705",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 671,
+      "head_sha": "5aac7e86c64c85902677a1db2aacd9d2527aeca8",
+      "check_run_id": 150542650046,
+      "check_name": "Gitleaks PR diff and all fetched refs",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48946247549/job/150542650046",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Master_Brain",
+      "pr": 2,
+      "head_sha": "fa99a5e662d8c6d903296af4ee670beb4131df6a",
+      "check_run_id": 145252167620,
+      "check_name": "Production Gate",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master_Brain/actions/runs/47393252570/job/145252167620",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Master_Brain",
+      "pr": 2,
+      "head_sha": "fa99a5e662d8c6d903296af4ee670beb4131df6a",
+      "check_run_id": 145252111213,
+      "check_name": "ci:gate",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master_Brain/actions/runs/47393252340/job/145252111213",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Master_Brain",
+      "pr": 2,
+      "head_sha": "fa99a5e662d8c6d903296af4ee670beb4131df6a",
+      "check_run_id": 145251923913,
+      "check_name": "Check Production Checklist",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master_Brain/actions/runs/47393252570/job/145251923913",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Master_Brain",
+      "pr": 2,
+      "head_sha": "fa99a5e662d8c6d903296af4ee670beb4131df6a",
+      "check_run_id": 145251917389,
+      "check_name": "ci:production-readiness",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Master_Brain/actions/runs/47393252340/job/145251917389",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 608,
+      "head_sha": "a41ff5ddc838ec29b89312198a7066c3091adc9e",
+      "check_run_id": 146491694717,
+      "check_name": "SonarCloud Code Analysis",
+      "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=608",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 608,
+      "head_sha": "a41ff5ddc838ec29b89312198a7066c3091adc9e",
+      "check_run_id": 146491310867,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47778452471/job/146491310867",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 609,
+      "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+      "check_run_id": 146558416370,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47798558126/job/146558416370",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 609,
+      "head_sha": "85e6726a075938ee1ae2e32259f0530be615e9c3",
+      "check_run_id": 146558399262,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/47798552835/job/146558399262",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 611,
+      "head_sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb",
+      "check_run_id": 148229948347,
+      "check_name": "SonarCloud Code Analysis",
+      "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=611",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 611,
+      "head_sha": "c953b6ba5b47048927cd7dc8eb5112607bca5fcb",
+      "check_run_id": 148229382216,
+      "check_name": "Gitleaks PR diff and all fetched refs",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48282761961/job/148229382216",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 631,
+      "head_sha": "d4d2e4e05c677edfc99714447d3d2d51ddb257ed",
+      "check_run_id": 148804884539,
+      "check_name": "SonarCloud Code Analysis",
+      "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=631",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 637,
+      "head_sha": "90ffd78dc518b3d35cae91ee39b79f3d2391be0d",
+      "check_run_id": 149079451718,
+      "check_name": "test",
+      "details_url": "https://github.com/mohammadrezayaghoobi123-dev/Chat-gpt/actions/runs/48525616416/job/149079451718",
+      "conclusion": "failure"
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 638,
+      "head_sha": "04569cc637dfe4c844aab670b3f608dc36f3a43e",
+      "check_run_id": 149196068149,
+      "check_name": "SonarCloud Code Analysis",
+      "details_url": "https://sonarcloud.io/dashboard?id=mohammadrezayaghoobi123-dev_Chat-gpt&pullRequest=638",
+      "conclusion": "failure"
+    }
+  ],
+  "skipped_check_summary": {
+    "post-deploy-staging-smoke": 44,
+    "Production Gate": 6,
+    "Check User Guide": 6,
+    "Check Production Checklist": 6,
+    "Check Branch Name": 5,
+    "ci:production-readiness": 1,
+    "p1-integration-release-gate": 1,
+    "integration-contract-runtime-consistency": 1,
+    "integration-backend-contract": 1,
+    "real-eai-again-dns-fetch-classification": 1
+  },
+  "diagnostics": [
+    {
+      "repository": "Chat-gpt",
+      "prs": [
+        608,
+        609,
+        611,
+        637,
+        658,
+        661,
+        663,
+        666,
+        669,
+        670,
+        671
+      ],
+      "finding": "Test, SonarCloud or Gitleaks failures are recorded in the deep evidence file; the test failures include worker-auth/tenant-transition rejection, schema version mismatch, HTTP 401 vs expected 409, scheduler test parse error, missing isRecord, missing issueTaskAdmissionGrant, and missing Registry ACK verifier module."
+    },
+    {
+      "repository": "Chat-gpt",
+      "prs": [
+        669,
+        670,
+        671
+      ],
+      "finding": "Gitleaks full-history scan flags a historical generic-api-key pattern in a Markdown architecture sentence; source inspection indicates the token-like substring is a JavaScript filename reference. Treat as false-positive candidate, not silently PASS."
+    },
+    {
+      "repository": "Chat-gpt",
+      "pr": 672,
+      "finding": "A child PR adds a narrowly pinned exact historical-line exception; SonarCloud, Gitleaks, allowlist-integrity and Gitar all pass on exact head 3e0c607d6657dc9d99b746179668f3c5e3e2316a. PR remains Draft/unmerged."
+    },
+    {
+      "repository": "Master_Brain",
+      "pr": 2,
+      "finding": "Production readiness gate fails because the checklist reports 0 complete and 120 open items; this is a valid release blocker."
+    }
+  ],
+  "acceptance_notes": [
+    "All 401 observed check runs in this deep slice have head_sha equal to the exact PR head SHA; no stale-head mismatch was observed.",
+    "44 post-deploy-staging-smoke checks are skipped; no staging conformance is established by this evidence.",
+    "CI success is scoped to the listed PR head SHA and test layer; it does not establish semantic compatibility or cross-repository readiness.",
+    "No workflow was dispatched by this audit; only existing check runs and selected logs were read."
+  ],
+  "evidence_source": "docs/evidence/2026-12-12-wp00-pr-deep-evidence.json"
+}
