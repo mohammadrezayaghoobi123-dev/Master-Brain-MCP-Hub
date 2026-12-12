@@ -73,8 +73,8 @@
     {
       "ac_id": "MB-AC-WP00-007",
       "path": "docs/evidence/2026-12-12-wp00-evidence-ledger-and-risk-snapshot.json",
-      "disposition": "IN_PROGRESS",
-      "summary": "This consolidated ledger and risk snapshot."
+      "disposition": "PROVISIONALLY_SUPPORTED",
+      "summary": "Consolidated ledger and risk snapshot committed; final readback verification is performed after commit."
     }
   ],
   "validation": {
