@@ -3,8 +3,8 @@
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
 > Änderungen nur mit expliziter Genehmigung: `ÄNDERUNG ERLAUBT: ...`
 
-**Version:** 1.1.0  
-**Letzte Änderung:** 2026-11-08  
+**Version:** 1.1.1  
+**Letzte Änderung:** 2026-12-09  
 **Genehmigt:** engineering review (aligned with `src/brain/client.ts`)
 
 ---
@@ -35,6 +35,7 @@
 | 404 | Not Found |
 | 429 | Too Many Requests |
 | 500 | Internal Server Error |
+| 501 | Capability not implemented / unavailable |
 
 ---
 
@@ -78,7 +79,7 @@
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
 | q | string | required | search query |
-| mode | semantic\|keyword\|hybrid | hybrid | |
+| mode | semantic\|keyword\|hybrid | hybrid | `semantic` is declared but currently returns HTTP 501 until Backend retrieval is implemented; no fallback is performed. |
 | type | MemoryType | — | optional filter |
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
@@ -92,6 +93,14 @@
   "mode": "hybrid"
 }
 ```
+
+**Response 501 — semantic unavailable (current Backend behavior):**
+```json
+{
+  "error": "SEMANTIC_SEARCH_UNAVAILABLE"
+}
+```
+The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Backend remains authoritative for availability. The Hub preserves this machine-readable error and MUST NOT retry or substitute `keyword` or `hybrid`.
 
 ### GET /api/brain/stats
 **Auth:** Required Bearer token  
@@ -123,3 +132,4 @@
 | Datum | Änderung | Genehmigt von |
 |-------|----------|---------------|
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
+| 2026-12-09 | Documented semantic mode as declared but unavailable (HTTP 501); no fallback | repository owner authorization |

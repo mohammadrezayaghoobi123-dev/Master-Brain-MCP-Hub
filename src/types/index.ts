@@ -49,7 +49,7 @@ export interface SearchResult {
   entries: BrainEntry[];
   total: number;
   query: string;
-  mode: 'semantic' | 'keyword' | 'hybrid';
+  mode: 'keyword' | 'semantic' | 'hybrid';
 }
 
 export interface BrainStats {
@@ -97,4 +97,5 @@ export type ErrorCode =
   | 'ANALYSIS_FAILED'
   | 'INTERNAL_ERROR'
   | 'UNKNOWN_TOOL'
-  | 'DISABLED';
+  | 'DISABLED'
+  | 'SEMANTIC_SEARCH_UNAVAILABLE';
