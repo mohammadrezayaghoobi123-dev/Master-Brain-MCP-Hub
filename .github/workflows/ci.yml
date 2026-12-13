@@ -168,7 +168,7 @@ jobs:
 
           function contractVersion(file) {
             const source = readFileSync(file, 'utf8');
-            const match = /^\\*\\*(?:Contract )?[Vv]ersion:\\*\\*\\s+(\\d+\\.\\d+\\.\\d+)/m.exec(source);
+            const match = /^\*\*(?:Contract )?[Vv]ersion:\*\*\s+(\d+\.\d+\.\d+)/m.exec(source);
             if (!match) throw new Error('Missing semantic API contract version: ' + file);
             return match[1];
           }
