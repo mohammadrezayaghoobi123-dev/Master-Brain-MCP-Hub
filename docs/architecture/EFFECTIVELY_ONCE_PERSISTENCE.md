@@ -118,3 +118,15 @@ The effectively-once claim must be rejected or downgraded if any of the followin
 **PROVISIONALLY SUPPORTED in disposable CI; NOT VERIFIED for deployment or production.**
 
 Do not claim production exactly-once behavior, merge a data-store unification, or deploy solely on the basis of these tests. The next proof boundary is an identified staging deployment, a production-equivalent PostgreSQL configuration, backup/restore and migration/rollback rehearsal, secret/identity controls, and an observed end-to-end replay test against that deployed revision.
+
+## 2026-12-14 — current pinned Backend integration re-verification
+
+This section records the current immutable source pair and requests a fresh execution of the repository's `Hub to pinned Backend integration` workflow.
+
+- Hub base revision observed: `07c0a5c392a50fbd1b4adde93be033f406e76243`.
+- Current workflow pin: Backend `489d086d38f46165084c7b6c5bf918be83f9fa0a`.
+- Backend pin identity is verified by the workflow's `git rev-parse HEAD` assertion.
+- The workflow uses disposable PostgreSQL 16, applies Backend `infra/init.sql`, installs locked Hub and Backend dependencies, runs the real Hub client integration test, and includes a Backend process restart.
+- Historical integration run `46874421627` passed against Backend `a2ac64f2b6d602059f7a3b2c9f31c7a4e6bc8104`. Backend current main `489d086` differs from that tested commit only in `infra/README.md`, but a fresh run on the current pin is still required for exact-pair evidence.
+
+**Verification status at authoring:** current exact-pair rerun pending; do not infer PASS from the historical run. Update the PR record with the new workflow run ID and conclusion after completion.
