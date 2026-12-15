@@ -124,7 +124,7 @@ The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Bac
 }
 ```
 
-`lastUpdated` is an ISO-8601 string when the BrainEntry store is non-empty and `null` when it is empty, matching Backend API contract v1.2.0.
+The response example above represents an empty BrainEntry store: `totalEntries` is zero, so `lastUpdated` is `null`. For a non-empty store, `lastUpdated` is an ISO-8601 string. This matches Backend API contract v1.2.0.
 
 ### GET /api/brain/recent
 **Auth:** Required Bearer token  
