@@ -119,7 +119,7 @@ The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Bac
   "totalEntries": 0,
   "entriesByType": { "decision": 0 },
   "entriesBySource": { "claude-code": 0 },
-  "lastUpdated": "2026-11-08T00:00:00.000Z",
+  "lastUpdated": null,
   "storageSize": "0 B"
 }
 ```
