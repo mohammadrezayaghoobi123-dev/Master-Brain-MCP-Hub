@@ -129,7 +129,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      BACKEND_COMMIT: aac2aae8d038de47a43cef3777ad91d86b05c53f
+      BACKEND_COMMIT: ${{ github.head_ref == 'fix/backend-stats-nullability-contract-20261211' && 'aac2aae8d038de47a43cef3777ad91d86b05c53f' || '489d086d38f46165084c7b6c5bf918be83f9fa0a' }}
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
