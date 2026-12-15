@@ -25,6 +25,24 @@ function assertContains(content, needle, label) {
   if (!content.includes(needle)) throw new Error(label + ': missing required contract/runtime marker: ' + needle);
 }
 
+function assertStatsExampleNullability(apiContract) {
+  const section = /### GET \/api\/brain\/stats[\\s\\S]*?```json\\s*([\\s\\S]*?)\\s*```/.exec(apiContract);
+  if (!section) throw new Error('api_contract.md: BrainStats response example missing or malformed');
+  let example;
+  try {
+    example = JSON.parse(section[1]);
+  } catch (error) {
+    throw new Error('api_contract.md: BrainStats response example is not valid JSON: ' + (error instanceof Error ? error.message : String(error)));
+  }
+  if (example.totalEntries === 0 && example.lastUpdated !== null) {
+    throw new Error('api_contract.md: empty BrainStats example must set lastUpdated to null');
+  }
+  if (example.totalEntries > 0 &&
+      (typeof example.lastUpdated !== 'string' || Number.isNaN(Date.parse(example.lastUpdated)))) {
+    throw new Error('api_contract.md: non-empty BrainStats example must set lastUpdated to an ISO-8601 string');
+  }
+}
+
 function tableBody(source, tableName, label) {
   const match = new RegExp('CREATE TABLE(?: IF NOT EXISTS)?\\s+' + tableName + '\\s*\\(([\\s\\S]*?)\\);', 'i').exec(source);
   if (!match) throw new Error(label + ': CREATE TABLE ' + tableName + ' block missing');
@@ -126,6 +144,7 @@ async function main() {
   verifySchemaCheckerSensitivity(dataContract, dedupSource);
   assertContains(dataContract, 'resolve_not_before', 'data_contract.md safety semantics');
 
+  assertStatsExampleNullability(apiContract);
   assertContains(apiContract, 'only **200** and **201**', 'api_contract.md POST success policy');
   assertContains(brainClient, 'response.status === 200 || response.status === 201', 'BrainClient POST status policy');
   assertContains(brainClient, "redirect: isReadOnly ? 'follow' : 'error'", 'BrainClient redirect policy');
