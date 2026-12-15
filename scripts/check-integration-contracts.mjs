@@ -26,7 +26,7 @@ function assertContains(content, needle, label) {
 }
 
 function assertStatsExampleNullability(apiContract) {
-  const section = /### GET \/api\/brain\/stats[\\s\\S]*?```json\\s*([\\s\\S]*?)\\s*```/.exec(apiContract);
+  const section = /### GET \/api\/brain\/stats[\s\S]*?```json\s*([\s\S]*?)\s*```/.exec(apiContract);
   if (!section) throw new Error('api_contract.md: BrainStats response example missing or malformed');
   let example;
   try {
