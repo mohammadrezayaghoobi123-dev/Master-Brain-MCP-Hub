@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BrainClient, _resetBrainClientForTests, getBrainClient } from '../src/brain/client.js';
 import { AppError } from '../src/lib/errors.js';
+import type { BrainStats } from '../src/types/index.js';
 
 describe('BrainClient', () => {
   it('strips trailing slash from baseUrl', () => {
@@ -50,6 +51,26 @@ describe('BrainClient — API calls', () => {
       })
     );
     expect(result.query).toBe('test');
+  });
+
+  it('preserves null lastUpdated when the Backend Brain store is empty', async () => {
+    const emptyStats: BrainStats = {
+      totalEntries: 0,
+      entriesByType: {},
+      entriesBySource: {},
+      lastUpdated: null,
+      storageSize: '0 B',
+    };
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => emptyStats,
+    });
+
+    await expect(client.stats()).resolves.toMatchObject({
+      totalEntries: 0,
+      lastUpdated: null,
+    });
   });
 
   it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {

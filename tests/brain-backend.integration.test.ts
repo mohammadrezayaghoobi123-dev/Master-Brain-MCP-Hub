@@ -209,6 +209,14 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
         code: 'BRAIN_HTTP_ERROR',
       });
 
+      // The disposable PostgreSQL schema starts empty: the Backend must preserve
+      // the nullable lastUpdated contract before the first BrainEntry is written.
+      const emptyStats = await client.stats();
+      expect(emptyStats).toMatchObject({
+        totalEntries: 0,
+        lastUpdated: null,
+      });
+
       const uniqueMarker = `hub-backend-integration-${randomUUID()}`;
       const request = {
         type: 'decision' as const,
@@ -286,6 +294,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       const stats = await client.stats();
       expect(stats.totalEntries).toBeGreaterThanOrEqual(2);
       expect(stats.entriesBySource.manual).toBeGreaterThanOrEqual(2);
+      expect(typeof stats.lastUpdated).toBe('string');
 
       // Verify a lost post-commit response can be recovered after Backend process restart.
       await stopBackend(backendProcess);

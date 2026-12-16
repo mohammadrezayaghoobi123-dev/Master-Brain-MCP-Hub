@@ -62,6 +62,28 @@ function expectLegacyStatePreserved(dbPath: string): void {
   }
 }
 
+function expectLegacyWriterBlocked(
+  legacyWriter: InstanceType<typeof RealDatabase>,
+  current: ReturnType<typeof createDedupStore>,
+  hash: string
+): void {
+  expect(() => legacyWriter.prepare(
+    `INSERT INTO content_hashes(hash, expires_at) VALUES(?, ?)
+     ON CONFLICT(hash) DO UPDATE SET expires_at = excluded.expires_at`
+  ).run(hash, Date.now() + 60_000)).toThrow(/UNKNOWN quarantine expiry is immutable/);
+
+  expect(legacyWriter.prepare(
+    'DELETE FROM content_hashes WHERE expires_at < ?'
+  ).run(Date.now()).changes).toBe(0);
+
+  expect(() => legacyWriter.prepare(
+    'DELETE FROM content_hashes WHERE hash = ?'
+  ).run(hash)).toThrow(/UNKNOWN quarantine cannot be deleted/);
+
+  expect(current.status(hash)).toBe('unknown');
+  expect(current.claim(hash, 5)).toBeNull();
+}
+
 describe('SQLite schema migration atomicity', () => {
   it('protects UNKNOWN quarantines from the legacy expiry-only UPSERT and unscoped purge SQL', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-legacy-writer-'));
@@ -74,33 +96,43 @@ describe('SQLite schema migration atomicity', () => {
 
     const legacyWriter = new RealDatabase(dbPath);
     try {
-      // Exact conflict clause used by the original add(hash, ttlMinutes) implementation.
-      expect(() => legacyWriter.prepare(
-        `INSERT INTO content_hashes(hash, expires_at) VALUES(?, ?)
-         ON CONFLICT(hash) DO UPDATE SET expires_at = excluded.expires_at`
-      ).run(hash, Date.now() + 60_000)).toThrow(/UNKNOWN quarantine expiry is immutable/);
-
-      // The original purgeExpired() deletes solely by expiry, without filtering state.
-      // A realistic cutoff leaves the non-expiring row alone; a direct legacy-style delete
-      // is nevertheless rejected by the immutable-quarantine guard.
-      expect(legacyWriter.prepare(
-        'DELETE FROM content_hashes WHERE expires_at < ?'
-      ).run(Date.now()).changes).toBe(0);
-      expect(() => legacyWriter.prepare(
-        'DELETE FROM content_hashes WHERE hash = ?'
-      ).run(hash)).toThrow(/UNKNOWN quarantine cannot be deleted/);
+      // These are the exact expiry-only UPSERT and unscoped DELETE forms used by old writers.
+      expectLegacyWriterBlocked(legacyWriter, current, hash);
     } finally {
       legacyWriter.close();
     }
 
     try {
-      expect(current.status(hash)).toBe('unknown');
       expect(current.listUnknown()).toMatchObject([
         { hashPrefix: hash.slice(0, 12) },
       ]);
-      expect(current.claim(hash, 5)).toBeNull();
     } finally {
       current.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps an already-open legacy writer connection from mutating UNKNOWN after schema migration', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-open-legacy-writer-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const hash = 'pre-migration-legacy-unknown';
+    const legacyWriter = new RealDatabase(dbPath);
+    let current: ReturnType<typeof createDedupStore> | undefined;
+
+    try {
+      // Open the legacy connection against the v1 schema before the new writer migrates it.
+      legacyWriter.exec('CREATE TABLE content_hashes (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
+      current = createDedupStore(dbPath, { requireSqlite: true });
+
+      const token = current.claim(hash, 5);
+      expect(token).not.toBeNull();
+      expect(current.markUnknown(hash, token as string)).toBe(true);
+
+      // The pre-existing legacy connection must observe the newly installed database triggers.
+      expectLegacyWriterBlocked(legacyWriter, current, hash);
+    } finally {
+      current?.close();
+      legacyWriter.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
