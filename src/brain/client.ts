@@ -107,16 +107,19 @@ function getNetworkCauseCode(error: unknown): string | undefined {
 
 export interface BrainClientConfig {
   baseUrl: string;
-  apiKey?: string;
+  apiKey: string;
   timeoutMs?: number;
 }
 
 export class BrainClient {
   private readonly baseUrl: string;
-  private readonly apiKey?: string;
+  private readonly apiKey: string;
   private readonly timeoutMs: number;
 
   constructor(config: BrainClientConfig) {
+    if (typeof config.apiKey !== 'string' || config.apiKey.trim().length === 0) {
+      throw new AppError('CONFIGURATION_ERROR', 'BRAIN_API_KEY is required for BrainClient');
+    }
     this.baseUrl = config.baseUrl.replace(/\/$/, '');
     this.apiKey = config.apiKey;
     this.timeoutMs = config.timeoutMs ?? 30_000;
@@ -129,9 +132,7 @@ export class BrainClient {
       Accept: 'application/json',
       ...(options.headers as Record<string, string> | undefined),
     };
-    if (this.apiKey) {
-      headers.Authorization = `Bearer ${this.apiKey}`;
-    }
+    headers.Authorization = `Bearer ${this.apiKey}`;
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -303,9 +304,9 @@ let brainClient: BrainClient | null = null;
 export function getBrainClient(): BrainClient {
   if (!brainClient) {
     const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:3001';
-    const apiKey = process.env.BRAIN_API_KEY || undefined;
+    const apiKey = process.env.BRAIN_API_KEY;
     const timeoutMs = Number(process.env.BRAIN_TIMEOUT_MS) || 30_000;
-    brainClient = new BrainClient({ baseUrl, apiKey, timeoutMs });
+    brainClient = new BrainClient({ baseUrl, apiKey: apiKey ?? '', timeoutMs });
   }
   return brainClient;
 }

@@ -41,7 +41,7 @@ git clone <your-fork-or-upstream>
 cd Master-Brain-MCP-Hub
 npm install
 cp .env.example .env
-# set BRAIN_API_URL, ANTHROPIC_API_KEY
+# set BRAIN_API_URL, BRAIN_API_KEY, ANTHROPIC_API_KEY
 npm run build
 npm start
 ```
@@ -56,6 +56,7 @@ npm start
     "args": ["/absolute/path/to/Master-Brain-MCP-Hub/dist/index.js"],
     "env": {
       "BRAIN_API_URL": "http://localhost:3001",
+      "BRAIN_API_KEY": "your-backend-api-token",
       "ANTHROPIC_API_KEY": "sk-ant-xxxxx"
     }
   }

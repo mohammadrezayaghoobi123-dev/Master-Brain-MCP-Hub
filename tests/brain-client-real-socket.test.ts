@@ -46,7 +46,7 @@ async function failure(promise: Promise<unknown>): Promise<AppError> {
 
 describe('BrainClient — real socket transport classification', () => {
   let servers: Server[] = [];
-  const savedEnv = { url: process.env.BRAIN_API_URL, timeout: process.env.BRAIN_TIMEOUT_MS };
+  const savedEnv = { url: process.env.BRAIN_API_URL, timeout: process.env.BRAIN_TIMEOUT_MS, apiKey: process.env.BRAIN_API_KEY };
 
   beforeEach(() => {
     servers = [];
@@ -58,12 +58,14 @@ describe('BrainClient — real socket transport classification', () => {
     else process.env.BRAIN_API_URL = savedEnv.url;
     if (savedEnv.timeout === undefined) delete process.env.BRAIN_TIMEOUT_MS;
     else process.env.BRAIN_TIMEOUT_MS = savedEnv.timeout;
+    if (savedEnv.apiKey === undefined) delete process.env.BRAIN_API_KEY;
+    else process.env.BRAIN_API_KEY = savedEnv.apiKey;
     _resetBrainClientForTests();
   });
 
   it('marks a genuine ECONNREFUSED on a closed loopback port as not_dispatched', async () => {
     const port = await closedPort();
-    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${port}`, timeoutMs: 2000 });
+    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: 'test-key', apiKey: 'test-key', timeoutMs: 2000 });
     const error = await failure(client.save(ENTRY));
     expect(error.code).toBe('BRAIN_UNREACHABLE');
     expect(error.details?.networkCode).toBe('ECONNREFUSED');
@@ -72,7 +74,7 @@ describe('BrainClient — real socket transport classification', () => {
 
   it('marks a real DNS ENOTFOUND from a reserved .invalid hostname as not_dispatched', async () => {
     const host = `pr5-${randomUUID()}.invalid`;
-    const client = new BrainClient({ baseUrl: `http://${host}`, timeoutMs: 5000 });
+    const client = new BrainClient({ baseUrl: `http://${host}`, apiKey: 'test-key', timeoutMs: 5000 });
     const error = await failure(client.save(ENTRY));
     expect(error.details?.networkCode).toBe('ENOTFOUND');
     expect(error.details?.requestDisposition).toBe('not_dispatched');
@@ -92,7 +94,7 @@ describe('BrainClient — real socket transport classification', () => {
     servers.push(server);
     const port = await listen(server);
 
-    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${port}`, timeoutMs: 2000 });
+    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: 'test-key', apiKey: 'test-key', timeoutMs: 2000 });
     const error = await failure(client.save(ENTRY));
     expect(received).toBe(1);
     expect(error.details?.requestDisposition).toBeUndefined();
@@ -113,6 +115,7 @@ describe('BrainClient — real socket transport classification', () => {
     const port = await listen(server);
     process.env.BRAIN_API_URL = `http://127.0.0.1:${port}`;
     process.env.BRAIN_TIMEOUT_MS = '2000';
+    process.env.BRAIN_API_KEY = 'test-key';
     _resetBrainClientForTests();
 
     const middleware = new AutoMemoryMiddleware({ enabled: true }, createMemoryDedupStore());
@@ -148,7 +151,7 @@ describe('BrainClient — real socket transport classification', () => {
     servers.push(front);
     const frontPort = await listen(front);
 
-    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${frontPort}`, timeoutMs: 2000 });
+    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${frontPort}`, apiKey: 'test-key', apiKey: 'test-key', timeoutMs: 2000 });
     await expect(client.health()).resolves.toMatchObject({ ok: true });
   });
 });

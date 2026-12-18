@@ -1,10 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { BrainClient } from '../src/brain/client.js';
+import { BrainClient, getBrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
 import { AppError } from '../src/lib/errors.js';
 
 describe('BrainClient', () => {
+  it('rejects missing API credentials at construction', () => {
+    expect(() => new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: '' }))
+      .toThrow('BRAIN_API_KEY is required');
+  });
+  it('fails closed when BRAIN_API_KEY is absent from process configuration', () => {
+    const saved = process.env.BRAIN_API_KEY;
+    delete process.env.BRAIN_API_KEY;
+    _resetBrainClientForTests();
+    try {
+      expect(() => getBrainClient()).toThrow('BRAIN_API_KEY is required');
+    } finally {
+      if (saved === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = saved;
+      _resetBrainClientForTests();
+    }
+  });
+
   it('strips trailing slash from baseUrl', () => {
-    const c = new BrainClient({ baseUrl: 'http://localhost:3001/' });
+    const c = new BrainClient({ baseUrl: 'http://localhost:3001/', apiKey: 'test-key' });
     // @ts-expect-error private
     expect(c.baseUrl).toBe('http://localhost:3001');
   });
@@ -12,6 +29,7 @@ describe('BrainClient', () => {
   it('returns ok:false when server unreachable', async () => {
     const client = new BrainClient({
       baseUrl: 'http://127.0.0.1:1',
+      apiKey: 'test-key',
       timeoutMs: 200,
     });
     const result = await client.health();

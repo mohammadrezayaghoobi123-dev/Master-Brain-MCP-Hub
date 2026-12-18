@@ -122,7 +122,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
     const token = integrationToken!;
     const endpoint = `${baseUrl.replace(/\/$/, '')}/api/brain/entries`;
     const client = new BrainClient({ baseUrl, apiKey: token, timeoutMs: 10_000 });
-    const unauthenticatedClient = new BrainClient({ baseUrl, timeoutMs: 10_000 });
+
     const invalidCredentialClient = new BrainClient({
       baseUrl,
       apiKey: 'integration-test-invalid-credential',
@@ -162,11 +162,10 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
 
-      expect(await unauthenticatedClient.health()).toMatchObject({ ok: true });
-      // Health is public, but protected Brain operations must reject a missing token.
-      await expect(unauthenticatedClient.recent()).rejects.toMatchObject({
-        code: 'BRAIN_HTTP_ERROR',
-      });
+      // Protected routes reject a missing credential before any client can issue a request.
+      const missingCredentialResponse = await originalFetch(`${baseUrl}/api/brain/recent?limit=10`);
+      expect(missingCredentialResponse.status).toBe(401);
+      await missingCredentialResponse.body?.cancel();
 
       const allowedOrigin = await originalFetch(`${baseUrl}/api/brain/health`, {
         headers: { Origin: 'https://app.example' },
