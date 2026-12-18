@@ -245,7 +245,7 @@ export class BrainClient {
       (operationId.length < 1 ||
         operationId.length > 255 ||
         operationId.trim().length === 0 ||
-        !/^[\\x20-\\x7E]+$/.test(operationId))
+        !/^[\x20-\x7E]+$/.test(operationId))
     ) {
       throw new AppError(
         'VALIDATION_ERROR',
