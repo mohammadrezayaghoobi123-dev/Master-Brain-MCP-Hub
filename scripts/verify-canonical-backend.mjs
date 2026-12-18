@@ -1,66 +1,158 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { BrainClient } from '../dist/brain/client.js';
 
-const baseUrl = process.env.THE_BRAIN_URL;
-const apiKey = process.env.API_TOKEN ?? process.env.THE_BRAIN_TOKEN;
-if (!baseUrl || !apiKey) {
-  throw new Error('THE_BRAIN_URL and THE_BRAIN_TOKEN are required');
+function runNode(args, cwd, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd, env, stdio: 'inherit' });
+    child.once('error', reject);
+    child.once('exit', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Command ${args.join(' ')} exited with ${code}`));
+    });
+  });
 }
 
-const client = new BrainClient({ baseUrl, apiKey, timeoutMs: 10_000 });
-const marker = `canonical-the-brain-contract-${randomUUID()}`;
-const payload = {
-  type: 'decision',
-  content: marker,
-  summary: 'Canonical Backend contract verification',
-  tags: ['integration', 'contract'],
-  source: { tool: 'manual', project: 'hub-canonical-smoke' },
-  metadata: { nested: { b: 2, a: 1 }, purpose: 'cross-repository-verification' },
-};
+async function freePort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Unable to allocate local port');
+  const port = address.port;
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  return port;
+}
 
-let savedId;
+async function waitForHealth(url, child) {
+  const deadline = Date.now() + 15_000;
+  let lastError;
+  while (Date.now() < deadline) {
+    if (child?.exitCode !== null && child?.exitCode !== undefined) {
+      throw new Error(`Backend exited before becoming healthy (code ${child.exitCode})`);
+    }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1_000) });
+      if (response.ok) return;
+      lastError = new Error(`Health endpoint returned HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`Backend health timeout: ${lastError instanceof Error ? lastError.message : 'unknown error'}`);
+}
+
+const backendPath = process.env.THE_BRAIN_PATH;
+const apiKey = process.env.API_TOKEN ?? process.env.THE_BRAIN_TOKEN ?? `${randomUUID()}-${randomUUID()}`;
+let baseUrl = process.env.THE_BRAIN_URL;
+let backendProcess;
+let temporaryDirectory;
+
 try {
-  const health = await client.health();
-  assert.equal(health.ok, true, 'public Brain health endpoint must be ready');
+  if (!baseUrl && backendPath) {
+    temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'master-brain-contract-'));
+    const port = await freePort();
+    baseUrl = `http://127.0.0.1:${port}`;
+    const backendEnv = {
+      ...process.env,
+      SQLITE_PATH: path.join(temporaryDirectory, 'brain.sqlite'),
+      API_TOKEN: apiKey,
+      BRAIN_API_ORG_ID: 'contract-verification-org',
+      BRAIN_API_ORG_NAME: 'Contract Verification Org',
+      BRAIN_API_USER_ID: 'contract-verification-service',
+      BRAIN_API_USER_EMAIL: 'contract-verification@example.invalid',
+      BRAIN_API_PROJECT_ID: 'contract-verification-project',
+      BRAIN_API_PROJECT_NAME: 'Contract Verification Project',
+      BRAIN_PORT: String(port),
+    };
+    await runNode(['dist/provision-service.js'], backendPath, backendEnv);
+    backendProcess = spawn(process.execPath, ['dist/http.js'], {
+      cwd: backendPath,
+      env: backendEnv,
+      stdio: 'ignore',
+    });
+    backendProcess.once('error', (error) => {
+      process.stderr.write(`Backend spawn error: ${error.message}\\n`);
+    });
+    await waitForHealth(`${baseUrl}/api/brain/health`, backendProcess);
+  }
 
-  const [first, concurrentReplay] = await Promise.all([
-    client.save(payload),
-    client.save(payload),
-  ]);
-  savedId = first.id;
-  assert.deepEqual(concurrentReplay, first, 'concurrent retry must replay the original BrainEntry');
+  if (!baseUrl) throw new Error('Set THE_BRAIN_URL or THE_BRAIN_PATH');
+  const client = new BrainClient({ baseUrl, apiKey, timeoutMs: 10_000 });
+  const marker = `canonical-the-brain-contract-${randomUUID()}`;
+  const payload = {
+    type: 'decision',
+    content: marker,
+    summary: 'Canonical Backend contract verification',
+    tags: ['integration', 'contract'],
+    source: { tool: 'manual', project: 'hub-canonical-smoke' },
+    metadata: { nested: { b: 2, a: 1 }, purpose: 'cross-repository-verification' },
+  };
 
-  const search = await client.search(marker);
-  assert.equal(search.mode, 'keyword', 'default search must use the supported keyword mode');
-  assert.ok(search.entries.some((entry) => entry.id === savedId));
+  let savedId;
+  try {
+    const health = await client.health();
+    assert.equal(health.ok, true, 'public Brain health endpoint must be ready');
 
-  const recent = await client.recent(50);
-  assert.ok(recent.some((entry) => entry.id === savedId));
+    const [first, concurrentReplay] = await Promise.all([
+      client.save(payload),
+      client.save(payload),
+    ]);
+    savedId = first.id;
+    assert.deepEqual(concurrentReplay, first, 'concurrent retry must replay the original BrainEntry');
 
-  const stats = await client.stats();
-  assert.ok(stats.totalEntries >= 1);
-  assert.equal(typeof stats.storageSize, 'string');
-  assert.ok(stats.entriesBySource.manual >= 1);
+    const search = await client.search(marker);
+    assert.equal(search.mode, 'keyword', 'default search must use the supported keyword mode');
+    assert.ok(search.entries.some((entry) => entry.id === savedId));
 
-  await assert.rejects(
-    client.search(marker, { mode: 'hybrid' }),
-    (error) => error?.details?.status === 501,
-    'unsupported hybrid mode must be rejected explicitly',
-  );
+    const recent = await client.recent(50);
+    assert.ok(recent.some((entry) => entry.id === savedId));
 
-  await client.delete(savedId);
-  const afterDelete = await client.recent(50);
-  assert.ok(!afterDelete.some((entry) => entry.id === savedId));
+    const stats = await client.stats();
+    assert.ok(stats.totalEntries >= 1);
+    assert.equal(typeof stats.storageSize, 'string');
+    assert.ok(stats.entriesBySource.manual >= 1);
 
-  process.stdout.write(JSON.stringify({
-    ok: true,
-    savedId,
-    defaultSearchMode: search.mode,
-    statsEntries: stats.totalEntries,
-    softDeleteHidden: true,
-    unsupportedHybridRejected: true,
-  }) + '\n');
+    await assert.rejects(
+      client.search(marker, { mode: 'hybrid' }),
+      (error) => error?.details?.status === 501,
+      'unsupported hybrid mode must be rejected explicitly',
+    );
+
+    await client.delete(savedId);
+    const afterDelete = await client.recent(50);
+    assert.ok(!afterDelete.some((entry) => entry.id === savedId));
+
+    process.stdout.write(JSON.stringify({
+      ok: true,
+      savedId,
+      defaultSearchMode: search.mode,
+      statsEntries: stats.totalEntries,
+      softDeleteHidden: true,
+      unsupportedHybridRejected: true,
+      backendMode: backendPath ? 'isolated-local-backend' : 'configured-url',
+    }) + '\\n');
+  } finally {
+    if (savedId) await client.delete(savedId).catch(() => undefined);
+  }
 } finally {
-  if (savedId) await client.delete(savedId).catch(() => undefined);
+  if (backendProcess && backendProcess.exitCode === null) {
+    backendProcess.kill('SIGTERM');
+    await Promise.race([
+      new Promise((resolve) => backendProcess.once('exit', resolve)),
+      new Promise((resolve) => setTimeout(resolve, 3_000)),
+    ]);
+    if (backendProcess.exitCode === null) backendProcess.kill('SIGKILL');
+  }
+  if (temporaryDirectory) {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 }
