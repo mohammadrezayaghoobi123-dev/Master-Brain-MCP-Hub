@@ -178,6 +178,7 @@ export class BrainClient {
         throw new AppError('BRAIN_HTTP_ERROR', message, {
           status: response.status,
           endpoint,
+          ...(typeof body.code === 'string' ? { backendCode: body.code } : {}),
         });
       }
 
@@ -262,7 +263,7 @@ export class BrainClient {
   ): Promise<SearchResult> {
     const params = new URLSearchParams({
       q: query,
-      mode: options?.mode ?? 'hybrid',
+      mode: options?.mode ?? 'keyword',
       limit: String(options?.limit ?? 10),
     });
     if (options?.type) params.set('type', options.type);

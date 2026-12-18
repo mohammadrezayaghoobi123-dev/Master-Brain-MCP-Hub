@@ -123,7 +123,7 @@ See `.env.example`. Critical variables:
 | Variable | Purpose |
 |----------|---------|
 | `BRAIN_API_URL` | Backend base URL |
-| `BRAIN_API_KEY` | Required Bearer token for protected Backend routes; must match `API_TOKEN` on Master_Brain Backend |
+| `BRAIN_API_KEY` | Required Bearer token for protected Backend routes; must match `API_TOKEN` on canonical Activi-AI/The-Brain Backend |
 | `ANTHROPIC_API_KEY` | Required if Auto-Memory enabled |
 | `AUTO_MEMORY_ENABLED` | `true` / `false` |
 | `AUTO_MEMORY_MIN_CONFIDENCE` | `0.0`–`1.0` |
@@ -153,3 +153,10 @@ npm run build
 ## License
 
 MIT
+
+
+## Canonical Backend compatibility (contract v1.2.0)
+
+The canonical `Activi-AI/The-Brain` Backend contract currently supports `keyword` search by default. The Hub preserves the `semantic` and `hybrid` options in its API surface for forward compatibility, but those modes are not operational until a real Backend search engine is available; requests are rejected explicitly with `UNSUPPORTED_SEARCH_MODE`.
+
+Backend stats may return `lastUpdated: null` when no active entries exist. The Hub type contract reflects that nullable value.
