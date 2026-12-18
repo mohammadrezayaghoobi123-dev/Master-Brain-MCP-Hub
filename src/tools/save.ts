@@ -83,12 +83,7 @@ export const saveToolDefinition = {
         type: 'string',
         minLength: 1,
         maxLength: 255,
-        pattern: '^[\\x20-\\x7E]+
-    },
-    required: ['content', 'type', 'tags'],
-  },
-};
-,
+        pattern: '^[\\x20-\\x7E]+$',
         description: 'Stable caller-generated ID reused for retries of the same logical save',
       },
     },
