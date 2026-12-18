@@ -232,25 +232,28 @@ describe('BrainClient — Backend v1.2 edge contracts', () => {
     expect(stats.lastUpdated).toBeNull();
   });
 
-  it('sends explicit hybrid mode unchanged and preserves the Backend unsupported-mode code', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 501,
-      json: async () => ({
-        error: 'UNSUPPORTED_SEARCH_MODE',
-        message: 'Only keyword search is currently supported',
-        code: 'UNSUPPORTED_SEARCH_MODE',
-      }),
-    });
-
-    await expect(client.search('contract probe', { mode: 'hybrid' })).rejects.toMatchObject({
-      code: 'BRAIN_HTTP_ERROR',
-      details: {
+  it.each(['semantic', 'hybrid'] as const)(
+    'sends explicit %s mode unchanged and preserves the Backend unsupported-mode code',
+    async (mode) => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
         status: 501,
-        backendCode: 'UNSUPPORTED_SEARCH_MODE',
-      },
-    });
-    expect(String(mockFetch.mock.calls[0][0])).toContain('mode=hybrid');
-  });
+        json: async () => ({
+          error: 'UNSUPPORTED_SEARCH_MODE',
+          message: 'Only keyword search is currently supported',
+          code: 'UNSUPPORTED_SEARCH_MODE',
+        }),
+      });
+
+      await expect(client.search('contract probe', { mode })).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: {
+          status: 501,
+          backendCode: 'UNSUPPORTED_SEARCH_MODE',
+        },
+      });
+      expect(String(mockFetch.mock.calls[0][0])).toContain(`mode=${mode}`);
+    }
+  );
 
 });
