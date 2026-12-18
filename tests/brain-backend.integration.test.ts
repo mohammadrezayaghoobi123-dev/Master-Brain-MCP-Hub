@@ -119,7 +119,7 @@ async function stopBackend(child: ChildProcess | undefined): Promise<void> {
   }
 }
 
-describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brain Backend', () => {
+describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1.2', () => {
   it('proves concurrent replay, conflict, post-commit response loss, restart durability, reads, auth, and delete', async () => {
     const baseUrl = integrationUrl!;
     const token = integrationToken!;
