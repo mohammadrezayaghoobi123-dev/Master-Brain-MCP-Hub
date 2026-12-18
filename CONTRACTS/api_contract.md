@@ -115,6 +115,7 @@ Protected. Performs a soft delete only. The memory update and `memory.deleted` a
 - Provisioning is explicit through `npm run provision:service`; server startup never silently creates or upgrades identities.
 - Local STDIO defaults are provisioned separately through `npm run provision:local`.
 - The current service-principal model is one fixed org/user/project per Backend process. This is not per-user multi-tenant authentication.
+- The Hub's canonical integration workflow pins the exact reviewed Backend feature commit; it does not track a mutable branch head.
 - No production migration, deployment or secret change is authorized by this contract.
 
 ## Changelog
