@@ -120,6 +120,48 @@ describe('BrainClient — API calls', () => {
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
   });
 
+  it('uses a caller-stable operation ID unchanged for retries', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: 'operation-entry',
+        type: 'decision',
+        content: 'Stable operation',
+        tags: ['stable'],
+        timestamp: '2026-12-02T00:00:00.000Z',
+        source: { tool: 'manual' },
+      }),
+    });
+    const entry = {
+      type: 'decision' as const,
+      content: 'Stable operation',
+      tags: ['stable'],
+      source: { tool: 'manual' as const },
+    };
+
+    await client.save(entry, 'caller-op-2026-001');
+    await client.save(entry, 'caller-op-2026-001');
+
+    const firstHeaders = mockFetch.mock.calls[0][1].headers as Record<string, string>;
+    const retryHeaders = mockFetch.mock.calls[1][1].headers as Record<string, string>;
+    expect(firstHeaders['Idempotency-Key']).toBe('caller-op-2026-001');
+    expect(retryHeaders['Idempotency-Key']).toBe('caller-op-2026-001');
+  });
+
+  it.each(['', '   ', 'contains\\nnewline', 'non-ascii-å', 'x'.repeat(256)])(
+    'rejects invalid caller operation IDs before network access',
+    async (operationId) => {
+      await expect(client.save({
+        type: 'decision',
+        content: 'Invalid operation ID',
+        tags: ['validation'],
+        source: { tool: 'manual' },
+      }, operationId)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
   it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
