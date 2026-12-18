@@ -124,6 +124,15 @@ export class BrainClient {
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
+    const isPublicHealthCheck = endpoint === '/api/brain/health';
+    if (!isPublicHealthCheck && !this.apiKey) {
+      throw new AppError(
+        'BRAIN_HTTP_ERROR',
+        'BRAIN_API_KEY is required for protected Brain API routes.',
+        { endpoint, configuration: 'missing_api_key' },
+      );
+    }
+
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
