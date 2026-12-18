@@ -269,8 +269,16 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       expect(recent.filter((entry) => entry.content === uniqueMarker)).toHaveLength(1);
       expect(recent.some((entry) => entry.id === first.id)).toBe(true);
 
-      const search = await client.search(uniqueMarker, { mode: 'hybrid', limit: 50 });
+      const search = await client.search(uniqueMarker, { mode: 'keyword', limit: 50 });
+      expect(search.mode).toBe('keyword');
       expect(search.entries.some((entry) => entry.id === first.id)).toBe(true);
+
+      // The canonical Backend does not claim semantic/vector retrieval. Explicit
+      // unsupported modes must surface the receiver's 501 instead of being masked.
+      await expect(client.search(uniqueMarker, { mode: 'hybrid', limit: 50 })).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 501 },
+      });
 
       const stats = await client.stats();
       expect(stats.totalEntries).toBeGreaterThanOrEqual(2);
