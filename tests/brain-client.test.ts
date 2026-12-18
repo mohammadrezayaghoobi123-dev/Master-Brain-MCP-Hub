@@ -54,7 +54,7 @@ describe('BrainClient — API calls', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'keyword' }),
     });
 
     const result = await client.search('test query');
@@ -68,6 +68,7 @@ describe('BrainClient — API calls', () => {
       })
     );
     expect(result.query).toBe('test');
+    expect(String(mockFetch.mock.calls[0][0])).toContain('mode=keyword');
   });
 
   it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {
