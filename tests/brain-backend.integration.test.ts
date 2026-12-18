@@ -206,6 +206,18 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const replayOperationA = await client.save(request, operationIdA);
       expect(replayOperationA).toEqual(intentionalDuplicateA);
 
+      const sameIdDifferentPayloadError = await client.save({
+        ...request,
+        content: `${uniqueMarker}-same-id-conflict`,
+      }, operationIdA).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(sameIdDifferentPayloadError).toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 409 },
+      });
+
       // Canonical The-Brain accepts the idempotency header as an optional extension.
       // BrainClient still sends it so retries receive durable receiver-side replay.
       const noHeaderPayload = { ...request, content: `${uniqueMarker}-without-idempotency-header` };
