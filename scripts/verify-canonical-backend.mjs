@@ -51,7 +51,8 @@ async function waitForHealth(url, child) {
 }
 
 const backendPath = process.env.THE_BRAIN_PATH;
-const apiKey = process.env.API_TOKEN ?? process.env.THE_BRAIN_TOKEN ?? `${randomUUID()}-${randomUUID()}`;
+const explicitApiKey = process.env.API_TOKEN ?? process.env.THE_BRAIN_TOKEN;
+const apiKey = explicitApiKey ?? (backendPath ? `${randomUUID()}-${randomUUID()}` : undefined);
 let baseUrl = process.env.THE_BRAIN_URL;
 let backendProcess;
 let temporaryDirectory;
@@ -80,12 +81,13 @@ try {
       stdio: 'ignore',
     });
     backendProcess.once('error', (error) => {
-      process.stderr.write(`Backend spawn error: ${error.message}\\n`);
+      process.stderr.write(`Backend spawn error: ${error.message}\n`);
     });
     await waitForHealth(`${baseUrl}/api/brain/health`, backendProcess);
   }
 
   if (!baseUrl) throw new Error('Set THE_BRAIN_URL or THE_BRAIN_PATH');
+  if (!apiKey) throw new Error('API_TOKEN or THE_BRAIN_TOKEN is required when THE_BRAIN_URL is set');
   const client = new BrainClient({ baseUrl, apiKey, timeoutMs: 10_000 });
   const marker = `canonical-the-brain-contract-${randomUUID()}`;
   const payload = {
@@ -139,7 +141,7 @@ try {
       softDeleteHidden: true,
       unsupportedHybridRejected: true,
       backendMode: backendPath ? 'isolated-local-backend' : 'configured-url',
-    }) + '\\n');
+    }) + '\n');
   } finally {
     if (savedId) await client.delete(savedId).catch(() => undefined);
   }

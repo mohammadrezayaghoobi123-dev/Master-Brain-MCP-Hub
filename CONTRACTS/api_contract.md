@@ -31,8 +31,10 @@ Validation errors use HTTP 400; authentication failures use 401; missing service
 Public. Returns only:
 
 ```json
-{ "status": "ok", "version": "1.1.0" }
+{ "status": "ok", "version": "<backend build version>" }
 ```
+
+The health `version` field identifies the deployed Backend build; it is not the API contract version. The API contract version is maintained in this document.
 
 ### POST /api/brain/entries
 
@@ -73,7 +75,7 @@ Protected. Query parameters:
 
 Keyword search matches content and summary, applies exact type and tag filters, and excludes soft-deleted entries. SQL LIKE wildcard characters in user input are escaped.
 
-`semantic` and `hybrid` return HTTP 501 with `UNSUPPORTED_SEARCH_MODE`. They must not be presented as working modes until a real search engine is implemented and independently tested.
+`semantic` and `hybrid` return HTTP 501 with Backend code `UNSUPPORTED_SEARCH_MODE`. The Hub surfaces that stable value as `details.backendCode` on its `BRAIN_HTTP_ERROR`; callers must not treat it as a supported search mode until a real search engine is implemented and independently tested.
 
 Response:
 
