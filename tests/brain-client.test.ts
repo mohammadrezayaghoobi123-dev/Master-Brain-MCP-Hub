@@ -70,6 +70,21 @@ describe('BrainClient — API calls', () => {
     expect(result.query).toBe('test');
   });
 
+  it('preserves an explicitly requested hybrid mode without silently downgrading it', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
+    });
+
+    await client.search('test query', { mode: 'hybrid' });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining('mode=hybrid'),
+      expect.any(Object),
+    );
+  });
+
   it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {
     mockFetch.mockResolvedValue({
       ok: true,
