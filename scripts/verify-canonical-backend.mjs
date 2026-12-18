@@ -110,24 +110,43 @@ try {
     ]);
     savedId = first.id;
     assert.deepEqual(concurrentReplay, first, 'concurrent retry must replay the original BrainEntry');
+    assert.equal(first.summary, payload.summary);
+    assert.deepEqual(first.metadata, payload.metadata);
 
     const search = await client.search(marker);
     assert.equal(search.mode, 'keyword', 'default search must use the supported keyword mode');
     assert.ok(search.entries.some((entry) => entry.id === savedId));
 
+    const filteredSearch = await client.search(marker, {
+      mode: 'keyword',
+      type: 'decision',
+      tags: ['integration', 'contract'],
+    });
+    assert.ok(filteredSearch.entries.some((entry) => entry.id === savedId));
+    const andTagMiss = await client.search(marker, {
+      mode: 'keyword',
+      tags: ['integration', 'not-present'],
+    });
+    assert.equal(andTagMiss.total, 0, 'multiple tags must use AND semantics');
+
     const recent = await client.recent(50);
     assert.ok(recent.some((entry) => entry.id === savedId));
+    const recentByType = await client.recent(50, 'decision');
+    assert.ok(recentByType.some((entry) => entry.id === savedId));
 
     const stats = await client.stats();
     assert.ok(stats.totalEntries >= 1);
     assert.equal(typeof stats.storageSize, 'string');
     assert.ok(stats.entriesBySource.manual >= 1);
 
-    await assert.rejects(
-      client.search(marker, { mode: 'hybrid' }),
-      (error) => error?.details?.status === 501,
-      'unsupported hybrid mode must be rejected explicitly',
-    );
+    for (const mode of ['semantic', 'hybrid']) {
+      await assert.rejects(
+        client.search(marker, { mode }),
+        (error) => error?.details?.status === 501
+          && error?.details?.backendCode === 'UNSUPPORTED_SEARCH_MODE',
+        `unsupported ${mode} mode must be rejected explicitly without fallback`,
+      );
+    }
 
     await client.delete(savedId);
     const afterDelete = await client.recent(50);
