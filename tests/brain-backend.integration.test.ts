@@ -267,6 +267,19 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const replayAfterRestart = await client.save(lostResponseRequest);
       expect(replayAfterRestart).toEqual(lostResponseEntry);
 
+      // A replay whose durable result has been soft-deleted must surface as a
+      // conflict, never as a success-shaped BrainEntry.
+      await client.delete(first.id);
+      persistedIds.delete(first.id);
+      await expect(client.save(request)).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 409 },
+      });
+      const afterTombstoneReplay = await client.recent(50);
+      expect(afterTombstoneReplay.some((entry) => entry.id === first.id)).toBe(false);
+      const afterTombstoneSearch = await client.search(uniqueMarker, { mode: 'keyword', limit: 50 });
+      expect(afterTombstoneSearch.entries.some((entry) => entry.id === first.id)).toBe(false);
+
       for (const id of persistedIds) {
         await client.delete(id);
       }
