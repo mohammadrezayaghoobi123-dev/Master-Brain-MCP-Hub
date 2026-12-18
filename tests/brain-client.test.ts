@@ -32,6 +32,35 @@ describe('BrainClient — API calls', () => {
     });
   });
 
+  it('fails closed without an API key on protected routes without making a network request', async () => {
+    const clientWithoutKey = new BrainClient({ baseUrl: 'http://localhost:3001' });
+
+    await expect(clientWithoutKey.recent()).rejects.toMatchObject({
+      code: 'BRAIN_HTTP_ERROR',
+      details: {
+        endpoint: '/api/brain/recent?limit=10',
+        configuration: 'missing_api_key',
+      },
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('allows the public health endpoint without an API key', async () => {
+    const clientWithoutKey = new BrainClient({ baseUrl: 'http://localhost:3001' });
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'ok', version: '1.0.0' }),
+    });
+
+    await expect(clientWithoutKey.health()).resolves.toEqual({
+      ok: true,
+      version: '1.0.0',
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][1].headers).not.toHaveProperty('Authorization');
+  });
+
   it('calls search with auth header', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
