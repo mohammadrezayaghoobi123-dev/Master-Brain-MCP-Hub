@@ -262,7 +262,7 @@ export class BrainClient {
   ): Promise<SearchResult> {
     const params = new URLSearchParams({
       q: query,
-      mode: options?.mode ?? 'hybrid',
+      mode: options?.mode ?? 'keyword',
       limit: String(options?.limit ?? 10),
     });
     if (options?.type) params.set('type', options.type);
