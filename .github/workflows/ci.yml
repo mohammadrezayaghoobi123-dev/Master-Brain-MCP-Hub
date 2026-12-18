@@ -50,6 +50,11 @@ jobs:
         run: node -e "const Database = require('better-sqlite3'); const db = new Database(':memory:'); db.exec('CREATE TABLE smoke (id INTEGER PRIMARY KEY)'); db.prepare('INSERT INTO smoke DEFAULT VALUES').run(); if (db.prepare('SELECT COUNT(*) AS count FROM smoke').get().count !== 1) process.exit(1); db.close(); console.log('better-sqlite3 native runtime OK')"
 
       - name: Unit tests
+        env:
+          # Explicit test-only endpoint and credential; never used by production startup.
+          BRAIN_MODE: connected
+          BRAIN_API_URL: http://127.0.0.1:3001
+          BRAIN_API_KEY: test-only-not-a-secret
         run: npm run test:run -- --pool=threads --maxWorkers=1
 
       - name: Build

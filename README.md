@@ -41,7 +41,8 @@ git clone <your-fork-or-upstream>
 cd Master-Brain-MCP-Hub
 npm install
 cp .env.example .env
-# set BRAIN_API_URL, ANTHROPIC_API_KEY
+# set BRAIN_MODE=connected, BRAIN_API_URL and BRAIN_API_KEY
+# Connected mode requires both endpoint and token.
 npm run build
 npm start
 ```
@@ -55,7 +56,9 @@ npm start
     "command": "node",
     "args": ["/absolute/path/to/Master-Brain-MCP-Hub/dist/index.js"],
     "env": {
+      "BRAIN_MODE": "connected",
       "BRAIN_API_URL": "http://localhost:3001",
+      "BRAIN_API_KEY": "replace-with-backend-api-token",
       "ANTHROPIC_API_KEY": "sk-ant-xxxxx"
     }
   }
@@ -64,7 +67,11 @@ npm start
 
 Do **not** embed production hostnames or secrets in tracked files.
 
-## Backend authentication
+## Backend authentication and connection modes
+
+The Hub defaults to `BRAIN_MODE=connected`. Connected mode requires both `BRAIN_API_URL` and `BRAIN_API_KEY`; startup fails closed if either is missing. The Hub never silently falls back to localhost.
+
+For an intentional offline MCP-only setup, set `BRAIN_MODE=disconnected` and leave both `BRAIN_API_URL` and `BRAIN_API_KEY` unset. In this mode, Brain data tools are unavailable and `brain_health` reports `brainConnected: false`.
 
 `GET /api/brain/health` is unauthenticated. Every other Brain API route used by this Hub requires `Authorization: Bearer <BRAIN_API_KEY>`. The value must match the Backend's `API_TOKEN`; network trust does not bypass the Backend middleware. Configure it before using search, save, stats, recent, or delete.
 
@@ -121,6 +128,7 @@ See `.env.example`. Critical variables:
 
 | Variable | Purpose |
 |----------|---------|
+| `BRAIN_MODE` | `connected` (default, requires URL + key) or explicit `disconnected` (requires both unset) |
 | `BRAIN_API_URL` | Backend base URL |
 | `BRAIN_API_KEY` | Required Bearer token for protected Backend routes; must match `API_TOKEN` on Master_Brain Backend |
 | `ANTHROPIC_API_KEY` | Required if Auto-Memory enabled |

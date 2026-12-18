@@ -9,6 +9,7 @@ import type {
 } from '../types/index.js';
 import { MEMORY_TYPES } from '../types/index.js';
 import { AppError } from '../lib/errors.js';
+import { readBrainRuntimeConfig } from './config.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -124,6 +125,15 @@ export class BrainClient {
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
+    const isPublicHealthCheck = endpoint === '/api/brain/health';
+    if (!isPublicHealthCheck && !this.apiKey) {
+      throw new AppError(
+        'BRAIN_HTTP_ERROR',
+        'BRAIN_API_KEY is required for protected Brain API routes.',
+        { endpoint, configuration: 'missing_api_key' },
+      );
+    }
+
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -302,10 +312,15 @@ let brainClient: BrainClient | null = null;
 
 export function getBrainClient(): BrainClient {
   if (!brainClient) {
-    const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:3001';
-    const apiKey = process.env.BRAIN_API_KEY || undefined;
-    const timeoutMs = Number(process.env.BRAIN_TIMEOUT_MS) || 30_000;
-    brainClient = new BrainClient({ baseUrl, apiKey, timeoutMs });
+    const runtime = readBrainRuntimeConfig();
+    if (runtime.mode === 'disconnected') {
+      throw new AppError(
+        'BRAIN_HTTP_ERROR',
+        'Brain is explicitly configured in disconnected mode.',
+        { mode: 'disconnected' },
+      );
+    }
+    brainClient = new BrainClient(runtime);
   }
   return brainClient;
 }
