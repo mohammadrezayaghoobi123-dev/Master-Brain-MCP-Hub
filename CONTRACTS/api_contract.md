@@ -52,7 +52,7 @@
 
 ### POST /api/brain/entries
 **Auth:** Required Bearer token  
-**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. The header is optional for compatibility, but the Hub sends it to make retries safe.  
+**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response while the referenced entry remains active; reuse with a different request returns HTTP 409 (`IDEMPOTENCY_KEY_REUSED`). If the stored result references a soft-deleted entry, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_TOMBSTONED`) and does not restore the entry. If the referenced entry no longer exists, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_UNAVAILABLE`). The header is optional for compatibility, but the Hub sends it to make retries safe. The current Hub client derives this key from the canonical request body, so caller-supplied operation IDs and intentional duplicate-content saves remain a separate open contract change.  
 **Request:**
 ```json
 {
