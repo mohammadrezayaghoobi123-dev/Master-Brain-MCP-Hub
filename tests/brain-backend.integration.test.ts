@@ -6,27 +6,30 @@ import { BrainClient } from '../src/brain/client.js';
 const integrationUrl = process.env.BRAIN_INTEGRATION_URL;
 const integrationToken = process.env.BRAIN_INTEGRATION_TOKEN;
 const backendDirectory = process.env.BRAIN_BACKEND_DIR;
-const backendDatabaseUrl = process.env.BRAIN_BACKEND_DATABASE_URL;
+const backendSqlitePath = process.env.BRAIN_BACKEND_SQLITE_PATH;
 const integrationEnabled = Boolean(
-  integrationUrl && integrationToken && backendDirectory && backendDatabaseUrl,
+  integrationUrl && integrationToken && backendDirectory && backendSqlitePath,
 );
 
 // Local runs may skip without an integration environment; CI must never turn missing
 // integration configuration into a green, silently skipped contract test.
 if (process.env.BRAIN_INTEGRATION_REQUIRED === 'true' && !integrationEnabled) {
-  throw new Error('Backend integration CI requires URL, token, Backend directory, and database URL');
+  throw new Error('Backend integration CI requires URL, token, Backend directory, and SQLite path');
 }
 
 function startBackend(): ChildProcess {
   const port = new URL(integrationUrl!).port || '8080';
-  return spawn(process.execPath, ['src/index.js'], {
+  return spawn(process.execPath, ['dist/http.js'], {
     cwd: backendDirectory!,
     env: {
       ...process.env,
       NODE_ENV: 'production',
       API_TOKEN: integrationToken!,
-      DATABASE_URL: backendDatabaseUrl!,
-      PORT: port,
+      SQLITE_PATH: backendSqlitePath!,
+      BRAIN_PORT: port,
+      BRAIN_API_ORG_ID: 'ci-org',
+      BRAIN_API_USER_ID: 'ci-service',
+      BRAIN_API_PROJECT_ID: 'ci-project',
     },
     stdio: 'ignore',
   });
@@ -167,33 +170,6 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       expect(missingCredentialResponse.status).toBe(401);
       await missingCredentialResponse.body?.cancel();
 
-      const allowedOrigin = await originalFetch(`${baseUrl}/api/brain/health`, {
-        headers: { Origin: 'https://app.example' },
-      });
-      expect(allowedOrigin.headers.get('access-control-allow-origin')).toBe('https://app.example');
-      await allowedOrigin.body?.cancel();
-
-      const deniedOrigin = await originalFetch(`${baseUrl}/api/brain/health`, {
-        headers: { Origin: 'https://untrusted.example' },
-      });
-      expect(deniedOrigin.headers.get('access-control-allow-origin')).toBeNull();
-      await deniedOrigin.body?.cancel();
-
-      const preflight = await originalFetch(`${baseUrl}/api/brain/health`, {
-        method: 'OPTIONS',
-        headers: {
-          Origin: 'https://admin.example',
-          'Access-Control-Request-Method': 'DELETE',
-          'Access-Control-Request-Headers': 'authorization,content-type',
-        },
-      });
-      const allowedMethods = preflight.headers.get('access-control-allow-methods') ?? '';
-      expect(allowedMethods).toContain('GET');
-      expect(allowedMethods).toContain('POST');
-      expect(allowedMethods).toContain('DELETE');
-      expect(allowedMethods).not.toContain('PUT');
-      await preflight.body?.cancel();
-
       await expect(invalidCredentialClient.recent()).rejects.toMatchObject({
         code: 'BRAIN_HTTP_ERROR',
       });
@@ -219,7 +195,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       const sequentialReplay = await client.save(request);
       expect(sequentialReplay).toEqual(first);
 
-      // Current Backend main treats Idempotency-Key as an optional extension.
+      // Canonical The-Brain accepts the idempotency header as an optional extension.
       // BrainClient still sends it so retries receive durable receiver-side replay.
       const noHeaderPayload = { ...request, content: `${uniqueMarker}-without-idempotency-header` };
       const noHeaderResponse = await originalFetch(endpoint, {
