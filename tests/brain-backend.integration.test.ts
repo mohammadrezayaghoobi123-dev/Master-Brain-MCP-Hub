@@ -195,6 +195,17 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const sequentialReplay = await client.save(request);
       expect(sequentialReplay).toEqual(first);
 
+      // Distinct caller operation IDs permit two intentional identical-content saves.
+      const operationIdA = `hub-op-${randomUUID()}`;
+      const operationIdB = `hub-op-${randomUUID()}`;
+      const intentionalDuplicateA = await client.save(request, operationIdA);
+      const intentionalDuplicateB = await client.save(request, operationIdB);
+      persistedIds.add(intentionalDuplicateA.id);
+      persistedIds.add(intentionalDuplicateB.id);
+      expect(intentionalDuplicateA.id).not.toBe(intentionalDuplicateB.id);
+      const replayOperationA = await client.save(request, operationIdA);
+      expect(replayOperationA).toEqual(intentionalDuplicateA);
+
       // Canonical The-Brain accepts the idempotency header as an optional extension.
       // BrainClient still sends it so retries receive durable receiver-side replay.
       const noHeaderPayload = { ...request, content: `${uniqueMarker}-without-idempotency-header` };
@@ -229,8 +240,9 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
 
       const lostResponseMarker = `${uniqueMarker}-lost-response`;
       const lostResponseRequest = { ...request, content: lostResponseMarker };
+      const lostResponseOperationId = `hub-op-lost-${randomUUID()}`;
       dropNextPostResponse = true;
-      await expect(client.save(lostResponseRequest)).rejects.toMatchObject({
+      await expect(client.save(lostResponseRequest, lostResponseOperationId)).rejects.toMatchObject({
         code: 'BRAIN_UNREACHABLE',
       });
       expect(dropNextPostResponse).toBe(false);
@@ -242,7 +254,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       persistedIds.add(lostResponseEntry.id);
 
       const recent = await client.recent(50);
-      expect(recent.filter((entry) => entry.content === uniqueMarker)).toHaveLength(1);
+      expect(recent.filter((entry) => entry.content === uniqueMarker)).toHaveLength(3);
       expect(recent.some((entry) => entry.id === first.id)).toBe(true);
 
       const search = await client.search(uniqueMarker, { mode: 'keyword', limit: 50 });
@@ -264,7 +276,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       await stopBackend(backendProcess);
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
-      const replayAfterRestart = await client.save(lostResponseRequest);
+      const replayAfterRestart = await client.save(lostResponseRequest, lostResponseOperationId);
       expect(replayAfterRestart).toEqual(lostResponseEntry);
 
       // A replay whose durable result has been soft-deleted must surface as a
