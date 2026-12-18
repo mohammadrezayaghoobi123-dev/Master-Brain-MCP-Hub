@@ -232,12 +232,27 @@ export class BrainClient {
     }
   }
 
-  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
+  async save(
+    entry: Omit<BrainEntry, 'id' | 'timestamp'>,
+    operationId?: string,
+  ): Promise<BrainEntry> {
     const body = JSON.stringify(entry);
     if (body === undefined) {
       throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
     }
-    const idempotencyKey = brainEntryIdempotencyKey(body);
+    if (
+      operationId !== undefined &&
+      (operationId.length < 1 ||
+        operationId.length > 255 ||
+        operationId.trim().length === 0 ||
+        !/^[\\x20-\\x7E]+$/.test(operationId))
+    ) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        'operationId must contain 1-255 printable ASCII characters and cannot be blank',
+      );
+    }
+    const idempotencyKey = operationId ?? brainEntryIdempotencyKey(body);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
