@@ -3,7 +3,7 @@
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
 > Änderungen nur mit expliziter Genehmigung: `ÄNDERUNG ERLAUBT: ...`
 
-**Version:** 1.1.0  
+**Version:** 1.2.0  
 **Letzte Änderung:** 2026-11-08  
 **Genehmigt:** engineering review (aligned with `src/brain/client.ts`)
 
@@ -83,13 +83,15 @@
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
 
+**Capability boundary:** Canonical Backend v1.2 currently implements keyword search only. The Hub defaults to `keyword`. Explicit `semantic` or `hybrid` requests are forwarded unchanged and the Backend returns HTTP 501 (`UNSUPPORTED_SEARCH_MODE`); the Hub must not silently relabel or downgrade the requested mode.
+
 **Response 200:**
 ```json
 {
   "entries": [/* BrainEntry */],
   "total": 0,
   "query": "…",
-  "mode": "hybrid"
+  "mode": "keyword"
 }
 ```
 
