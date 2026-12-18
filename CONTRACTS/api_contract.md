@@ -3,7 +3,7 @@
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
 > Änderungen nur mit expliziter Genehmigung: `ÄNDERUNG ERLAUBT: ...`
 
-**Version:** 1.1.0  
+**Version:** 1.2.0  
 **Letzte Änderung:** 2026-11-08  
 **Genehmigt:** engineering review (aligned with `src/brain/client.ts`)
 
@@ -52,7 +52,7 @@
 
 ### POST /api/brain/entries
 **Auth:** Required Bearer token  
-**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. The header is optional for compatibility, but the Hub sends it to make retries safe.  
+**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response while the referenced entry remains active; reuse with a different request returns HTTP 409 (`IDEMPOTENCY_KEY_REUSED`). If the stored result references a soft-deleted entry, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_TOMBSTONED`) and does not restore the entry. If the referenced entry no longer exists, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_UNAVAILABLE`). The header is optional for compatibility, but the Hub sends it to make retries safe. The current Hub client derives this key from the canonical request body, so caller-supplied operation IDs and intentional duplicate-content saves remain a separate open contract change.  
 **Request:**
 ```json
 {
@@ -74,14 +74,17 @@
 
 ### GET /api/brain/search
 **Auth:** Required Bearer token  
+**Capability boundary:** Canonical The-Brain v1.2 implements keyword search only. The Hub defaults to `keyword`. Explicit `semantic` or `hybrid` requests are forwarded unchanged and the Backend returns HTTP 501 (`UNSUPPORTED_SEARCH_MODE`); the Hub must not silently relabel or downgrade the requested mode.  
 **Query parameters:**
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
 | q | string | required | search query |
-| mode | semantic\|keyword\|hybrid | hybrid | |
+| mode | semantic\|keyword\|hybrid | keyword | semantic/hybrid are unsupported by canonical Backend v1.2 and return HTTP 501 |
 | type | MemoryType | — | optional filter |
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
+
+**Capability boundary:** Canonical Backend v1.2 currently implements keyword search only. The Hub defaults to `keyword`. Explicit `semantic` or `hybrid` requests are forwarded unchanged and the Backend returns HTTP 501 (`UNSUPPORTED_SEARCH_MODE`); the Hub must not silently relabel or downgrade the requested mode.
 
 **Response 200:**
 ```json
@@ -89,7 +92,7 @@
   "entries": [/* BrainEntry */],
   "total": 0,
   "query": "…",
-  "mode": "hybrid"
+  "mode": "keyword"
 }
 ```
 

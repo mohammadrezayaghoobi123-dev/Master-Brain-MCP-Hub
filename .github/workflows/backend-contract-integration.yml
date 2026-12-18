@@ -1,9 +1,9 @@
-name: Hub to pinned Backend integration
+name: Hub to canonical The-Brain integration
 
 on:
   push:
     branches:
-      - fix/hub-backend-idempotency-key-20261202
+      - fix/require-brain-api-key-20261218
   pull_request:
     branches:
       - main
@@ -13,36 +13,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: hub-backend-integration-${{ github.event.pull_request.number || github.ref }}
+  group: hub-canonical-backend-integration-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   backend-contract:
-    name: Real Hub client against current pinned Backend
+    name: Real Hub client against pinned canonical The-Brain
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: brain
-          POSTGRES_PASSWORD: brain_test_password
-          POSTGRES_DB: brain_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U brain -d brain_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     env:
-      BACKEND_COMMIT: 489d086d38f46165084c7b6c5bf918be83f9fa0a
-      DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
-      BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
+      BACKEND_COMMIT: 2b61bf9175fad2bb43a9e2be680affc3e33bd2bc
+      SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
+      BRAIN_INTEGRATION_URL: http://127.0.0.1:7071
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
-      CORS_ORIGIN: https://app.example,https://admin.example
-      BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend/infra
-      BRAIN_BACKEND_DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend
+      BRAIN_BACKEND_SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
       BRAIN_INTEGRATION_REQUIRED: "true"
     steps:
       - name: Checkout Hub revision
@@ -50,10 +35,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout immutable Backend main snapshot
+      - name: Checkout immutable canonical The-Brain feature commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: mohammadrezayaghoobi123-dev/Master_Brain
+          repository: mohammadrezayaghoobi123-dev/The-Brain
           ref: ${{ env.BACKEND_COMMIT }}
           path: backend
           persist-credentials: false
@@ -64,24 +49,31 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "26"
+          node-version: "22.14.0"
           package-manager-cache: false
-
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
 
       - name: Install locked Hub and Backend dependencies
         run: |
           npm ci --no-audit --no-fund
-          npm ci --prefix backend/infra --no-audit --no-fund
+          npm ci --prefix backend --no-audit --no-fund
 
-      - name: Initialize isolated PostgreSQL schema
+      - name: Build canonical Backend
+        run: npm run build --prefix backend
+
+      - name: Provision isolated CI service principal
         env:
-          PGPASSWORD: brain_test_password
-        run: |
-          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/init.sql
+          SQLITE_PATH: ${{ env.SQLITE_PATH }}
+          BRAIN_API_ORG_ID: ci-org
+          BRAIN_API_ORG_NAME: CI Integration
+          BRAIN_API_USER_ID: ci-service
+          BRAIN_API_USER_EMAIL: ci-service@example.invalid
+          BRAIN_API_PROJECT_ID: ci-project
+          BRAIN_API_PROJECT_NAME: CI Integration
+        run: npm run provision:service --prefix backend
 
-      - name: Run real Hub integration including Backend process restart
+      - name: Run real Hub integration against canonical Backend, including restart
+        env:
+          BRAIN_API_ORG_ID: ci-org
+          BRAIN_API_USER_ID: ci-service
+          BRAIN_API_PROJECT_ID: ci-project
         run: npm exec -- vitest run tests/brain-backend.integration.test.ts
