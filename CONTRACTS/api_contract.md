@@ -74,11 +74,12 @@
 
 ### GET /api/brain/search
 **Auth:** Required Bearer token  
+**Capability boundary:** Canonical The-Brain v1.2 implements keyword search only. The Hub defaults to `keyword`. Explicit `semantic` or `hybrid` requests are forwarded unchanged and the Backend returns HTTP 501 (`UNSUPPORTED_SEARCH_MODE`); the Hub must not silently relabel or downgrade the requested mode.  
 **Query parameters:**
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
 | q | string | required | search query |
-| mode | semantic\|keyword\|hybrid | hybrid | |
+| mode | semantic\|keyword\|hybrid | keyword | semantic/hybrid are unsupported by canonical Backend v1.2 and return HTTP 501 |
 | type | MemoryType | — | optional filter |
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
