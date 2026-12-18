@@ -149,7 +149,7 @@ describe('BrainClient — API calls', () => {
     expect(retryHeaders['Idempotency-Key']).toBe('caller-op-2026-001');
   });
 
-  it.each(['', '   ', 'contains\\nnewline', 'non-ascii-å', 'x'.repeat(256)])(
+  it.each(['', '   ', 'contains\nnewline', 'non-ascii-å', 'x'.repeat(256)])(
     'rejects invalid caller operation IDs before network access',
     async (operationId) => {
       await expect(client.save({
