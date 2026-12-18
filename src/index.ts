@@ -34,6 +34,7 @@ import {
 } from './tools/index.js';
 import { getAutoMemory } from './middleware/auto-memory.js';
 import { getBrainClient } from './brain/client.js';
+import { readBrainRuntimeConfig } from './brain/config.js';
 import { AppError, toStructuredError } from './lib/errors.js';
 import type { MCPToolResult } from './types/index.js';
 
@@ -152,12 +153,24 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'brain_health': {
+        const runtime = readBrainRuntimeConfig();
+        if (runtime.mode === 'disconnected') {
+          return toolResult({
+            success: true,
+            data: {
+              brainConnected: false,
+              mode: 'disconnected',
+              mcpVersion: VERSION,
+            },
+          });
+        }
         const brain = getBrainClient();
         const health = await brain.health();
         return toolResult({
           success: true,
           data: {
             brainConnected: health.ok,
+            mode: 'connected',
             version: health.version,
             mcpVersion: VERSION,
           },
@@ -203,14 +216,19 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 async function main() {
   console.error(`[Master Brain MCP Hub v${VERSION}] Starting...`);
 
-  const brain = getBrainClient();
-  const health = await brain.health();
-  if (health.ok) {
-    console.error(`[Master Brain MCP Hub] Connected to Brain (v${health.version})`);
+  const runtime = readBrainRuntimeConfig();
+  if (runtime.mode === 'disconnected') {
+    console.error('[Master Brain MCP Hub] Explicit disconnected mode; Brain tools are unavailable.');
   } else {
-    console.error(
-      '[Master Brain MCP Hub] WARNING: Brain not reachable at BRAIN_API_URL — tools will fail until it is up'
-    );
+    const brain = getBrainClient();
+    const health = await brain.health();
+    if (health.ok) {
+      console.error(`[Master Brain MCP Hub] Connected to Brain (v${health.version})`);
+    } else {
+      console.error(
+        '[Master Brain MCP Hub] DEGRADED: credentials and endpoint are configured, but Brain health is unavailable.'
+      );
+    }
   }
 
   const autoMemory = getAutoMemory();
@@ -225,7 +243,7 @@ async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
-  console.error('[Master Brain MCP Hub] Ready!');
+  console.error('[Master Brain MCP Hub] MCP transport ready; inspect brain_health for dependency status.');
 }
 
 main().catch((error) => {
