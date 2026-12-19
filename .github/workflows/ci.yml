@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - integration/pr1-pr2-pr3-pr4-aligned-2026-11-13
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
