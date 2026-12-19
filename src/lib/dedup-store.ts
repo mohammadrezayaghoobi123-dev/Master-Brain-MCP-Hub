@@ -363,6 +363,19 @@ class SqliteDedupStore implements DedupStore {
           SELECT RAISE(ABORT, 'UNKNOWN quarantine cannot be deleted');
         END;
       `);
+      // Older Hub binaries predate operation_id and therefore do not clear it
+      // in their UPDATE statements. If such a binary moves an UNKNOWN row back
+      // to PENDING (or COMMITTED), discard the old receiver key at the DB
+      // boundary so a later write can never inherit a stale receipt identity.
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS clear_operation_id_outside_unknown
+        AFTER UPDATE OF state ON content_hashes
+        WHEN NEW.state != 'unknown' AND NEW.operation_id IS NOT NULL
+        BEGIN
+          UPDATE content_hashes SET operation_id = NULL
+          WHERE hash = NEW.hash AND operation_id = NEW.operation_id;
+        END;
+      `);
       this.db.exec('COMMIT');
     } catch (error) {
       // If any DDL step fails, restore the pre-migration schema before closing.
