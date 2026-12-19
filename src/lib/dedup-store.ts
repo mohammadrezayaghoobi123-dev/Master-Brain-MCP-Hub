@@ -852,7 +852,7 @@ export function createDedupStore(explicitPath?: string, options: CreateDedupStor
   } catch (err) {
     if (requireSqlite) {
       throw new Error(
-        `[DedupStore] SQLite is required (production or DEDUP_REQUIRE_SQLITE) but unavailable: ${err instanceof Error ? err.message : String(err)}`,
+        `[DedupStore] SQLite is required (production, DEDUP_IDENTITY_BINDING_REQUIRED, or DEDUP_REQUIRE_SQLITE) but unavailable: ${err instanceof Error ? err.message : String(err)}`,
         { cause: err }
       );
     }
