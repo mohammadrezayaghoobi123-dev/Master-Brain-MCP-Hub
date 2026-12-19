@@ -100,4 +100,43 @@ describe('BrainClient real-socket redirect policy', () => {
     await expect(client.stats()).resolves.toMatchObject({ totalEntries: 0 });
     expect(redirectedReads).toBe(1);
   });
+
+  it('does not forward the configured Backend service credential across a cross-origin GET redirect', async () => {
+    let firstHopAuthorization: string | undefined;
+    let redirectedAuthorization: string | undefined;
+
+    const target = createServer((request, response) => {
+      redirectedAuthorization = request.headers.authorization;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({
+        totalEntries: 0,
+        entriesByType: {},
+        entriesBySource: {},
+        lastUpdated: null,
+        storageSize: '0 B',
+      }));
+    });
+    const targetPort = await listen(target);
+    servers.push(target);
+
+    const firstHop = createServer((request, response) => {
+      firstHopAuthorization = request.headers.authorization;
+      response.writeHead(302, {
+        location: `http://127.0.0.1:${targetPort}/cross-origin-read`,
+      });
+      response.end();
+    });
+    const firstPort = await listen(firstHop);
+    servers.push(firstHop);
+
+    const client = new BrainClient({
+      baseUrl: `http://127.0.0.1:${firstPort}`,
+      apiKey: 'backend-service-credential-must-not-leak',
+    });
+
+    await expect(client.stats()).resolves.toMatchObject({ totalEntries: 0 });
+    expect(firstHopAuthorization).toBe('Bearer backend-service-credential-must-not-leak');
+    expect(redirectedAuthorization).toBeUndefined();
+  });
+
 });
