@@ -123,7 +123,7 @@ describe('SQLiteDedupStore integration', () => {
     process.env.DEDUP_REQUIRE_SQLITE = '1';
     try {
       expect(() => createDedupStore(join(blocker, 'blocked.sqlite'))).toThrow(
-        /SQLite is required.*unavailable/
+        /SQLite is required \(production, DEDUP_IDENTITY_BINDING_REQUIRED, or DEDUP_REQUIRE_SQLITE\) but unavailable/
       );
     } finally {
       if (previous === undefined) delete process.env.DEDUP_REQUIRE_SQLITE;
