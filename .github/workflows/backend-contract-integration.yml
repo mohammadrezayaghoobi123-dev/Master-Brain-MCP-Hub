@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      BACKEND_COMMIT: c59cf608f97196a89fb73be69417ca1c5bcec10c
+      BACKEND_COMMIT: 9b8629a74d705c1eeeb34803b94a196d349ddbb4
       SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
       BRAIN_INTEGRATION_URL: http://127.0.0.1:7071
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
