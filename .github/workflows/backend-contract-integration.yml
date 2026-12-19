@@ -26,6 +26,8 @@ jobs:
       SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
       BRAIN_INTEGRATION_URL: http://127.0.0.1:7071
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
+      BRAIN_API_URL: ${{ env.BRAIN_INTEGRATION_URL }}
+      BRAIN_API_KEY: ${{ env.BRAIN_INTEGRATION_TOKEN }}
       BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend
       BRAIN_BACKEND_SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
       BRAIN_INTEGRATION_REQUIRED: "true"
