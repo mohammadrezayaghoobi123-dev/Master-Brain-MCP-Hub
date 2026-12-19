@@ -132,6 +132,11 @@ export class AutoMemoryMiddleware {
       return { saved: false, reason: 'disabled' };
     }
 
+    const hash = contentHash(request + '\n---\n' + response);
+    const stableOperationId = operationId ?? `auto-memory-${hash}`;
+    if (stableOperationId.length < 1 || stableOperationId.length > 255 || stableOperationId.trim().length === 0 || !/^[\x20-\x7E]+$/.test(stableOperationId)) {
+      throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-255 printable ASCII characters and cannot be blank');
+    }
     const sessionKey = source.session_id || 'default';
     const count = this.sessionEntries.get(sessionKey) || 0;
     const reserved = this.sessionReservations.get(sessionKey) || 0;
@@ -142,7 +147,6 @@ export class AutoMemoryMiddleware {
     // This reservation is synchronous and therefore atomic within this
     // middleware instance, including across async analysis/save boundaries.
     this.sessionReservations.set(sessionKey, reserved + 1);
-    const hash = contentHash(request + '\n---\n' + response);
     let reservationToken: string | null = null;
     let persisted = false;
     // Once dispatch may begin, the claim is durably quarantined as UNKNOWN and
@@ -155,6 +159,21 @@ export class AutoMemoryMiddleware {
         const state = this.dedup.status(hash);
         if (state === 'committed') return { saved: false, reason: 'duplicate' };
         if (state === 'unknown') {
+          const storedOperationId = this.dedup.unknownOperationId(hash);
+          if (storedOperationId) {
+            try {
+              const receipt = await getBrainClient().resolveOperation(storedOperationId);
+              const expectedTool = source.tool === 'manual' ? 'manual' : 'auto-memory';
+              const receiptHash = receipt.found ? receipt.entry.metadata?.contentHash : undefined;
+              if (receipt.found && receiptHash === hash && receipt.entry.source.tool === expectedTool) {
+                const reconciled = this.dedup.reconcileUnknown(hash, storedOperationId, this.config.deduplicationWindowMinutes);
+                if (reconciled) return { saved: false, reason: 'duplicate_reconciled' };
+              }
+            } catch (error) {
+              // Missing, malformed, tombstoned, or unreachable receipts never release UNKNOWN.
+              this.logDedupError('receipt-reconciliation', error);
+            }
+          }
           return { saved: false, reason: 'outcome_unknown', retryable: false };
         }
         return { saved: false, reason: 'duplicate_in_flight', retryable: true };
@@ -183,7 +202,7 @@ export class AutoMemoryMiddleware {
       // Establish durable quarantine before invoking the external side effect.
       // If ownership was lost or the transition cannot be confirmed, fail closed:
       // no Brain request is dispatched.
-      if (!this.dedup.markUnknown(hash, reservationToken, this.brainTimeoutMs * 2 + 1000)) {
+      if (!this.dedup.markUnknown(hash, reservationToken, this.brainTimeoutMs * 2 + 1000, stableOperationId)) {
         return { saved: false, reason: 'claim_lost', retryable: false };
       }
       keepClaim = true;
@@ -199,7 +218,7 @@ export class AutoMemoryMiddleware {
             context: analysis.context,
             contentHash: hash,
           },
-        }, operationId);
+        }, stableOperationId);
       } catch (error) {
         // Re-open the retry path only when the HTTP client can prove no connection
         // was established. Timeouts, resets, HTTP errors and malformed 2xx bodies
