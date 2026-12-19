@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
