@@ -82,6 +82,39 @@ describe('SQLiteDedupStore integration', () => {
     }
   });
 
+  it('atomically binds a SQLite Dedup file to one authenticated Backend scope', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-identity-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const scopeA = JSON.stringify({ identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service' });
+    const scopeB = JSON.stringify({ identityVersion: 1, orgId: 'org-b', projectId: 'project-b', role: 'service' });
+    try {
+      const first = createDedupStore(dbPath);
+      const second = createDedupStore(dbPath);
+      try {
+        first.bindIdentity(scopeA);
+        expect(() => second.bindIdentity(scopeB)).toThrow(/identity mismatch/);
+        expect(() => second.bindIdentity(scopeA)).not.toThrow();
+        expect(first.claim('tenant-a-hash', 2)).not.toBeNull();
+        expect(() => second.bindIdentity(scopeB)).toThrow(/identity mismatch/);
+      } finally { first.close(); second.close(); }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('refuses to assign a new identity to a legacy non-empty SQLite Dedup file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-legacy-identity-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    try {
+      const legacy = createDedupStore(dbPath);
+      legacy.add('legacy-unscoped-hash', 30);
+      legacy.close();
+      const reopened = createDedupStore(dbPath);
+      try {
+        expect(() => reopened.bindIdentity('scope-a')).toThrow(/non-empty legacy SQLite Dedup store/);
+        expect(reopened.has('legacy-unscoped-hash')).toBe(true);
+      } finally { reopened.close(); }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('fails closed instead of falling back to memory when SQLite is required', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-fail-'));
     const blocker = join(dir, 'not-a-directory');
