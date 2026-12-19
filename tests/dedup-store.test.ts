@@ -163,6 +163,9 @@ describe('SQLiteDedupStore integration', () => {
           resolveResult = resolve;
           rejectResult = reject;
         });
+        // Attach a rejection handler immediately; readiness can fail before the result is awaited.
+        // Awaiting resultPromise later still observes its original rejection.
+        void resultPromise.catch(() => undefined);
 
         child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
           stdout += chunk;
