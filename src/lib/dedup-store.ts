@@ -67,9 +67,11 @@ export interface DedupStore {
   /** Atomically reserve `hash` for `leaseMinutes`. Returns an owner token, or null when blocked. */
   claim(hash: string, leaseMinutes: number): string | null;
   /** Atomically quarantine the current owner's pending claim before external write dispatch. */
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string): boolean;
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string, sourceTool?: 'manual' | 'auto-memory'): boolean;
   /** Read the stable receiver idempotency key from an UNKNOWN row; null for legacy rows. */
   unknownOperationId(hash: string): string | null;
+  /** Read the normalized source tool of the original UNKNOWN write; null for legacy rows. */
+  unknownSourceTool(hash: string): 'manual' | 'auto-memory' | null;
   /** Promote only the UNKNOWN row carrying this exact operation id after a positive backend receipt. */
   reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean;
   /** Remove UNKNOWN only when the same owner proves the request was never dispatched. */
@@ -105,6 +107,7 @@ interface MemoryEntry {
   /** Earliest time an operator may resolve this row while the original Brain request may still complete. */
   resolveNotBefore?: number | null;
   operationId?: string | null;
+  sourceTool?: 'manual' | 'auto-memory' | null;
 }
 
 class MemoryDedupStore implements DedupStore {
@@ -152,8 +155,9 @@ class MemoryDedupStore implements DedupStore {
     return owner;
   }
 
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string): boolean {
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string, sourceTool?: 'manual' | 'auto-memory'): boolean {
     if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
+    if (sourceTool !== undefined && sourceTool !== 'manual' && sourceTool !== 'auto-memory') throw new Error('Invalid sourceTool');
     const e = this.live(hash);
     if (!e || e.state !== 'pending' || e.owner !== token) return false;
     const now = Date.now();
@@ -163,12 +167,18 @@ class MemoryDedupStore implements DedupStore {
     e.unknownSince = now;
     e.resolveNotBefore = resolveNotBefore;
     e.operationId = operationId ?? null;
+    e.sourceTool = sourceTool ?? null;
     return true;
   }
 
   unknownOperationId(hash: string): string | null {
     const entry = this.live(hash);
     return entry?.state === 'unknown' ? entry.operationId ?? null : null;
+  }
+
+  unknownSourceTool(hash: string): 'manual' | 'auto-memory' | null {
+    const entry = this.live(hash);
+    return entry?.state === 'unknown' ? entry.sourceTool ?? null : null;
   }
 
   reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean {
@@ -343,6 +353,7 @@ class SqliteDedupStore implements DedupStore {
         'ALTER TABLE content_hashes ADD COLUMN unknown_since INTEGER',
         'ALTER TABLE content_hashes ADD COLUMN resolve_not_before INTEGER',
         'ALTER TABLE content_hashes ADD COLUMN operation_id TEXT',
+        'ALTER TABLE content_hashes ADD COLUMN source_tool TEXT',
       ]) {
         try {
           this.db.exec(ddl);
@@ -389,6 +400,15 @@ class SqliteDedupStore implements DedupStore {
       // in their UPDATE statements. If such a binary moves an UNKNOWN row back
       // to PENDING (or COMMITTED), discard the old receiver key at the DB
       // boundary so a later write can never inherit a stale receipt identity.
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS clear_source_tool_outside_unknown
+        AFTER UPDATE OF state ON content_hashes
+        WHEN NEW.state != 'unknown' AND NEW.source_tool IS NOT NULL
+        BEGIN
+          UPDATE content_hashes SET source_tool = NULL
+          WHERE hash = NEW.hash AND source_tool = NEW.source_tool;
+        END;
+      `);
       this.db.exec(`
         CREATE TRIGGER IF NOT EXISTS clear_operation_id_outside_unknown
         AFTER UPDATE OF state ON content_hashes
@@ -482,22 +502,28 @@ class SqliteDedupStore implements DedupStore {
     return result.changes === 1 ? owner : null;
   }
 
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string): boolean {
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string, sourceTool?: 'manual' | 'auto-memory'): boolean {
     if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
+    if (sourceTool !== undefined && sourceTool !== 'manual' && sourceTool !== 'auto-memory') throw new Error('Invalid sourceTool');
     const now = Date.now();
     const resolveNotBefore = notBefore(now, inFlightBudgetMs); // validate before mutating PENDING
     const result = this.db
       .prepare(
-        `UPDATE content_hashes SET state = 'unknown', expires_at = ?, unknown_since = ?, resolve_not_before = ?, operation_id = ?
+        `UPDATE content_hashes SET state = 'unknown', expires_at = ?, unknown_since = ?, resolve_not_before = ?, operation_id = ?, source_tool = ?
          WHERE hash = ? AND state = 'pending' AND owner = ? AND expires_at >= ?`
       )
-      .run(Number.MAX_SAFE_INTEGER, now, resolveNotBefore, operationId ?? null, hash, token, now);
+      .run(Number.MAX_SAFE_INTEGER, now, resolveNotBefore, operationId ?? null, sourceTool ?? null, hash, token, now);
     return result.changes === 1;
   }
 
   unknownOperationId(hash: string): string | null {
     const row = this.db.prepare("SELECT operation_id AS operationId FROM content_hashes WHERE hash = ? AND state = 'unknown'").get(hash) as { operationId: string | null } | undefined;
     return row?.operationId ?? null;
+  }
+
+  unknownSourceTool(hash: string): 'manual' | 'auto-memory' | null {
+    const row = this.db.prepare("SELECT source_tool AS sourceTool FROM content_hashes WHERE hash = ? AND state = 'unknown'").get(hash) as { sourceTool: 'manual' | 'auto-memory' | null } | undefined;
+    return row?.sourceTool ?? null;
   }
 
   reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean {
