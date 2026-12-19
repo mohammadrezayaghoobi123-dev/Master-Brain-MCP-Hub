@@ -125,7 +125,8 @@ export class AutoMemoryMiddleware {
   async processInteraction(
     request: string,
     response: string,
-    source: MemorySource
+    source: MemorySource,
+    operationId?: string,
   ): Promise<{ saved: boolean; entry?: AnalysisResult; reason?: string; retryable?: boolean }> {
     if (!this.config.enabled) {
       return { saved: false, reason: 'disabled' };
@@ -198,7 +199,7 @@ export class AutoMemoryMiddleware {
             context: analysis.context,
             contentHash: hash,
           },
-        });
+        }, operationId);
       } catch (error) {
         // Re-open the retry path only when the HTTP client can prove no connection
         // was established. Timeouts, resets, HTTP errors and malformed 2xx bodies
@@ -346,10 +347,11 @@ export class AutoMemoryMiddleware {
     content: string,
     type: MemoryType,
     tags: string[],
-    source: MemorySource
+    source: MemorySource,
+    operationId?: string,
   ): Promise<void> {
     const brain = getBrainClient();
-    await brain.save({ type, content, tags, source });
+    await brain.save({ type, content, tags, source }, operationId);
   }
 
   updateConfig(config: Partial<AutoMemoryConfig>): void {
