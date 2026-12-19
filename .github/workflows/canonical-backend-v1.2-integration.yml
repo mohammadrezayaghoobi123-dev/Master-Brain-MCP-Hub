@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      BACKEND_COMMIT: 6b565a24b3c6a4492b1bc7010b78b18c64d51171
+      BACKEND_COMMIT: 9b8629a74d705c1eeeb34803b94a196d349ddbb4
       THE_BRAIN_PATH: the-brain
     steps:
       - name: Checkout Hub revision
