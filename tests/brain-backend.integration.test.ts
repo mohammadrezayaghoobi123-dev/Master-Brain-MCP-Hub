@@ -321,7 +321,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const dedupPath = join(dedupDirectory, 'dedup.sqlite');
       const autoRequest = `auto-memory-receipt-request-${randomUUID()}`;
       const autoResponse = `auto-memory-receipt-response-${randomUUID()}`;
-      const autoHash = contentHash(`${autoRequest}\\n---\\n${autoResponse}`);
+      const autoHash = contentHash(`${autoRequest}\n---\n${autoResponse}`);
       const autoSummary = `AutoMemory receipt ${randomUUID()}`;
       const autoOperationId = `auto-memory-${autoHash}`;
       const beforeAutoPosts = autoMemoryPostCount;
