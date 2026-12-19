@@ -318,4 +318,48 @@ describe('SQLiteDedupStore integration', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  
+  it.skipIf(!Database)('legacy expiry-only UPSERT and DELETE cannot release an UNKNOWN quarantine', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-legacy-quarantine-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const hash = 'e'.repeat(64);
+    const operationId = 'auto-memory-' + hash;
+    try {
+      const current = createDedupStore(dbPath);
+      const owner = current.claim(hash, 2)!;
+      expect(current.markUnknown(hash, owner, 1000, operationId, 'manual')).toBe(true);
+      current.close();
+
+      // Simulate the old Hub writer: it knows only hash + expires_at and
+      // attempts to extend/overwrite the row without knowing UNKNOWN metadata.
+      const legacyDb = new Database!(dbPath);
+      try {
+        expect(() => legacyDb.prepare(
+          'INSERT INTO content_hashes(hash, expires_at) VALUES (?, ?) ON CONFLICT(hash) DO UPDATE SET expires_at = excluded.expires_at'
+        ).run(hash, Date.now() + 60_000)).toThrow(/UNKNOWN quarantine expiry is immutable/);
+        expect(() => legacyDb.prepare(
+          'DELETE FROM content_hashes WHERE hash = ?'
+        ).run(hash)).toThrow(/UNKNOWN quarantine cannot be deleted/);
+
+        const row = legacyDb.prepare(
+          'SELECT state, operation_id, source_tool FROM content_hashes WHERE hash = ?'
+        ).get(hash) as { state: string; operation_id: string | null; source_tool: string | null };
+        expect(row).toEqual({ state: 'unknown', operation_id: operationId, source_tool: 'manual' });
+      } finally {
+        legacyDb.close();
+      }
+
+      const reopened = createDedupStore(dbPath);
+      try {
+        expect(reopened.status(hash)).toBe('unknown');
+        expect(reopened.unknownOperationId(hash)).toBe(operationId);
+        expect(reopened.unknownSourceTool(hash)).toBe('manual');
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });
