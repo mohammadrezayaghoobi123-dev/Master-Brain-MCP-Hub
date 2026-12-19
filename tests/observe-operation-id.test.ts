@@ -8,7 +8,7 @@ vi.mock('../src/middleware/auto-memory.js', () => ({
   getAutoMemory: () => ({ processInteraction }),
 }));
 
-import { brainObserve, observeSchema } from '../src/tools/observe.js';
+import { brainObserve, observeSchema, observeToolDefinition } from '../src/tools/observe.js';
 
 const validObserve = {
   request: 'A durable decision was made',
@@ -36,6 +36,25 @@ describe('brain_observe operationId contract', () => {
       expect(processInteraction).not.toHaveBeenCalled();
     },
   );
+
+  it('keeps the published MCP JSON schema aligned with runtime validation', () => {
+    const property = observeToolDefinition.inputSchema.properties.operationId as {
+      type: string;
+      minLength: number;
+      maxLength: number;
+      pattern: string;
+    };
+    expect(property.type).toBe('string');
+    expect(property.minLength).toBe(1);
+    expect(property.maxLength).toBe(255);
+    const pattern = new RegExp(property.pattern);
+    for (const valid of ['caller-op-001', 'a'.repeat(255)]) {
+      expect(pattern.test(valid)).toBe(true);
+    }
+    for (const invalid of ['', '   ', 'contains\\nnewline', 'non-ascii-å', 'x'.repeat(256)]) {
+      expect(pattern.test(invalid)).toBe(false);
+    }
+  });
 
   it('passes the caller operationId unchanged to Auto-Memory', async () => {
     const parsed = observeSchema.parse({
