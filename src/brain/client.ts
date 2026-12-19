@@ -249,7 +249,7 @@ export class BrainClient {
       (operationId.length < 1 ||
         operationId.length > 255 ||
         operationId.trim().length === 0 ||
-        !/^[\x20-\x7E]+$/.test(operationId))
+        !/^[\x21-\x7E]+$/.test(operationId))
     ) {
       throw new AppError(
         'VALIDATION_ERROR',
@@ -271,7 +271,7 @@ export class BrainClient {
   }
 
   async resolveOperation(operationId: string): Promise<BrainOperationResolution> {
-    if (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x20-\x7E]+$/.test(operationId)) {
+    if (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId)) {
       throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-255 printable ASCII characters and cannot be blank');
     }
     const result = await this.request<unknown>('/api/brain/operations/resolve', {
