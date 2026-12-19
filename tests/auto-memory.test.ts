@@ -292,6 +292,62 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
   });
 });
 
+describe('Auto-Memory backend receipt reconciliation', () => {
+  it('recovers a committed write after response loss and process restart without another create', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-auto-reconcile-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const request = 'reconciliation request';
+    const response = 'reconciliation response';
+    const hash = contentHash(request + '\n---\n' + response);
+    const operationId = `auto-memory-${hash}`;
+    const entry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision', content: analysis.summary, tags: analysis.tags,
+      timestamp: new Date().toISOString(), source: { tool: 'auto-memory' },
+      metadata: { contentHash: hash },
+    };
+    const firstStore = createDedupStore(dbPath);
+    const first = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, firstStore);
+    vi.spyOn(first as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockRejectedValue(new TypeError('socket reset after backend commit')) as unknown as typeof fetch;
+    try {
+      await expect(first.processInteraction(request, response, { tool: 'api', session_id: 'receipt-restart' })).rejects.toThrow();
+      expect(firstStore.status(hash)).toBe('unknown');
+    } finally { first.close(); _resetBrainClientForTests(); }
+
+    const secondStore = createDedupStore(dbPath);
+    const second = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, secondStore);
+    const analyze = vi.spyOn(second as any, 'analyzeImportance');
+    global.fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ found: true, entry, status: 201 }) }) as unknown as typeof fetch;
+    try {
+      await expect(second.processInteraction(request, response, { tool: 'api', session_id: 'receipt-restart' }))
+        .resolves.toMatchObject({ saved: false, reason: 'duplicate_reconciled' });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = (global.fetch as any).mock.calls[0];
+      expect(String(url)).toContain('/api/brain/operations/resolve');
+      expect(JSON.parse(String(init.body))).toEqual({ operationId });
+      expect(analyze).not.toHaveBeenCalled();
+      expect(secondStore.status(hash)).toBe('committed');
+    } finally { second.close(); _resetBrainClientForTests(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('keeps UNKNOWN when the resolver reports no receipt', async () => {
+    const dedup = memoryDedup();
+    const hash = contentHash('unknown request\n---\nunknown response');
+    const token = dedup.claim(hash, 2)!;
+    dedup.markUnknown(hash, token, 0, `auto-memory-${hash}`);
+    const mw = new AutoMemoryMiddleware({ enabled: true }, dedup);
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ found: false }) }) as unknown as typeof fetch;
+    try {
+      await expect(mw.processInteraction('unknown request', 'unknown response', { tool: 'api' }))
+        .resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
+      expect(dedup.status(hash)).toBe('unknown');
+    } finally { mw.close(); _resetBrainClientForTests(); }
+  });
+});
+
 describe('Auto-Memory UNKNOWN observability', () => {
   it('exposes unknown claim count and oldest timestamp without exposing owner tokens', () => {
     const dedup = memoryDedup();
