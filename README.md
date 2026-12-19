@@ -74,7 +74,7 @@ Do **not** embed production hostnames or secrets in tracked files.
 | Tool | Description |
 |------|-------------|
 | `brain_search` | Keyword search by default; semantic/hybrid explicitly return Backend HTTP 501 until implemented |
-| `brain_save` | Manual persistence |
+| `brain_save` | Manual persistence; optional `operationId` for stable retry keys and distinct intentional saves |
 | `brain_stats` | Aggregate statistics |
 | `brain_recent` | Latest entries |
 | `brain_health` | Backend reachability |
