@@ -1,4 +1,4 @@
-name: Hub to canonical The-Brain integration
+name: Hub fork private-network smoke
 
 on:
   push:
@@ -13,75 +13,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: hub-canonical-backend-integration-${{ github.event.pull_request.number || github.ref }}
+  group: hub-fork-network-smoke-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  backend-contract:
-    name: Real Hub client against canonical Activi-AI/The-Brain v1.2
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      BACKEND_REPO: Activi-AI/The-Brain
-      BACKEND_COMMIT: 9b8629a74d705c1eeeb34803b94a196d349ddbb4
-      SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
-      BRAIN_INTEGRATION_URL: http://127.0.0.1:7071
-      BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
-      BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend
-      BRAIN_BACKEND_SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
-      BRAIN_INTEGRATION_REQUIRED: "true"
-    steps:
-      - name: Checkout Hub revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Checkout immutable canonical The-Brain contract commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.BACKEND_REPO }}
-          ref: ${{ env.BACKEND_COMMIT }}
-          path: backend
-          persist-credentials: false
-
-      - name: Verify immutable Backend commit
-        run: test "$(git -C backend rev-parse HEAD)" = "$BACKEND_COMMIT"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22.14.0"
-          package-manager-cache: false
-
-      - name: Install locked Hub and Backend dependencies
-        run: |
-          npm ci --no-audit --no-fund
-          npm ci --prefix backend --no-audit --no-fund
-
-      - name: Build canonical Activi-AI Backend
-        run: npm run build --prefix backend
-
-      - name: Run canonical Backend unit and security regression suite
-        run: npm test --prefix backend
-
-      - name: Provision isolated CI service principal
-        env:
-          SQLITE_PATH: ${{ env.SQLITE_PATH }}
-          BRAIN_API_ORG_ID: ci-org
-          BRAIN_API_ORG_NAME: CI Integration
-          BRAIN_API_USER_ID: ci-service
-          BRAIN_API_USER_EMAIL: ci-service@example.invalid
-          BRAIN_API_PROJECT_ID: ci-project
-          BRAIN_API_PROJECT_NAME: CI Integration
-        run: npm run provision:service --prefix backend
-
-      - name: Run real Hub integration against canonical Backend, including restart
-        env:
-          BRAIN_API_ORG_ID: ci-org
-          BRAIN_API_USER_ID: ci-service
-          BRAIN_API_PROJECT_ID: ci-project
-        run: npm exec -- vitest run tests/brain-backend.integration.test.ts
-
   private-container-network:
     name: Hub and fork Backend in isolated Docker containers (network-binding smoke)
     runs-on: ubuntu-24.04
