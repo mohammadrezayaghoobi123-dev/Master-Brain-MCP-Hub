@@ -56,6 +56,8 @@ const HASH_PREFIX_PATTERN = /^[0-9a-f]{8,64}$/;
 export const DEFAULT_RESOLVE_TTL_MINUTES = 30;
 
 export interface DedupStore {
+  /** Bind this local store to one authenticated Backend identity; mismatch fails closed. */
+  bindIdentity(identity: string): void;
   /** Which backend is actually in use (observability: memory means no cross-process dedup). */
   readonly backend: 'sqlite' | 'memory';
   /** True when a committed, pending, or quarantined unknown entry exists. */
@@ -107,8 +109,22 @@ interface MemoryEntry {
 
 class MemoryDedupStore implements DedupStore {
   readonly backend = 'memory' as const;
+  private boundIdentity: string | null = null;
   private readonly entries = new Map<string, MemoryEntry>();
   private readonly resolutions: ResolutionRecord[] = [];
+
+  bindIdentity(identity: string): void {
+    if (typeof identity !== 'string' || identity.length < 1 || identity.length > 1024) {
+      throw new Error('[DedupStore] invalid authenticated identity binding');
+    }
+    if (this.boundIdentity !== null && this.boundIdentity !== identity) {
+      throw new Error('[DedupStore] identity mismatch; refusing cross-tenant Dedup access');
+    }
+    if (this.boundIdentity === null && this.entries.size > 0) {
+      throw new Error('[DedupStore] refusing to bind a non-empty legacy Dedup store without proven identity');
+    }
+    this.boundIdentity = identity;
+  }
 
   private live(hash: string): MemoryEntry | undefined {
     const e = this.entries.get(hash);
@@ -314,6 +330,12 @@ class SqliteDedupStore implements DedupStore {
         );
         CREATE INDEX IF NOT EXISTS idx_hashes_expires ON content_hashes(expires_at);
       `);
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS dedup_identity (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          identity TEXT NOT NULL
+        );
+      `);
       // Additive, idempotent migration: rows written by older versions become 'committed'.
       for (const ddl of [
         "ALTER TABLE content_hashes ADD COLUMN state TEXT NOT NULL DEFAULT 'committed'",
@@ -390,6 +412,32 @@ class SqliteDedupStore implements DedupStore {
       } catch {
         // Preserve the original schema/migration error.
       }
+      throw error;
+    }
+  }
+
+  bindIdentity(identity: string): void {
+    if (typeof identity !== 'string' || identity.length < 1 || identity.length > 1024) {
+      throw new Error('[DedupStore] invalid authenticated identity binding');
+    }
+    // BEGIN IMMEDIATE serializes first-bind attempts across every process sharing this file.
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = this.db.prepare('SELECT identity FROM dedup_identity WHERE singleton = 1').get() as { identity: string } | undefined;
+      if (existing) {
+        if (existing.identity !== identity) {
+          throw new Error('[DedupStore] identity mismatch; refusing cross-tenant Dedup access');
+        }
+      } else {
+        const rows = this.db.prepare('SELECT COUNT(*) AS count FROM content_hashes').get() as { count: number };
+        if (rows.count !== 0) {
+          throw new Error('[DedupStore] refusing to bind a non-empty legacy SQLite Dedup store without proven identity');
+        }
+        this.db.prepare('INSERT INTO dedup_identity(singleton, identity) VALUES (1, ?)').run(identity);
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      try { this.db.exec('ROLLBACK'); } catch { /* preserve original error */ }
       throw error;
     }
   }
