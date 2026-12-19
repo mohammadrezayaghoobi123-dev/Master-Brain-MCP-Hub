@@ -153,3 +153,8 @@ npm run build
 ## License
 
 MIT
+
+
+## Backend network boundary
+
+Set `BRAIN_API_URL` to the reachable Backend service address. `localhost` is valid only when Hub and Backend share the same host network namespace; the client intentionally has no implicit localhost fallback.
