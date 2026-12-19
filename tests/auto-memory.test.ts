@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import type { DedupStore } from '../src/lib/dedup-store.js';
-import { _resetBrainClientForTests } from '../src/brain/client.js';
+import { BrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +27,7 @@ afterEach(() => {
   if (originalBrainApiKey === undefined) delete process.env.BRAIN_API_KEY;
   else process.env.BRAIN_API_KEY = originalBrainApiKey;
   _resetBrainClientForTests();
+  vi.restoreAllMocks();
 });
 
 // Use the production in-memory implementation so these tests exercise the real two-phase semantics.
@@ -103,6 +104,7 @@ describe('AutoMemoryMiddleware concurrent deduplication', () => {
       await analysisGate;
       return analysis;
     });
+    const saveSpy = vi.spyOn(BrainClient.prototype, 'save');
 
     _resetBrainClientForTests();
     global.fetch = vi.fn().mockResolvedValue({
@@ -133,6 +135,10 @@ describe('AutoMemoryMiddleware concurrent deduplication', () => {
 
     expect(analyze).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(saveSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'A durable decision' }),
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
+    );
     expect(results.filter((result) => result.saved)).toHaveLength(1);
     // The loser raced an in-flight interaction: it is retryable, not a final duplicate.
     expect(results.filter((result) => result.reason === 'duplicate_in_flight')).toHaveLength(1);

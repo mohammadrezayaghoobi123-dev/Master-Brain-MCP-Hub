@@ -56,6 +56,8 @@ For legacy records that predate source persistence, the Backend emits `source.to
 
 The Hub's `content_hashes` store remains a separate optimization for Auto-Memory. It is not a substitute for Backend receiver-side idempotency.
 
+Auto-Memory passes the UUID owner token of its durable claim as the Backend `operationId`. This keeps Backend idempotency scoped to one claimed dispatch while the Hub's configured deduplication window controls semantic duplicate suppression. A later, newly claimed interaction therefore receives a new Backend idempotency key after the Hub deduplication window expires; the Backend's durable receipt must not silently extend the Hub's semantic deduplication policy forever. UNKNOWN claims remain quarantined and are not retried automatically.
+
 ## Changelog
 
 | Version | Date | Change |
