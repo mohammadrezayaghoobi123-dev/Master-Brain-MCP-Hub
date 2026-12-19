@@ -55,6 +55,9 @@ jobs:
       - name: Build canonical Backend
         run: npm run build --prefix "$THE_BRAIN_PATH"
 
+      - name: Run canonical Backend unit and security regression suite
+        run: npm test --prefix "$THE_BRAIN_PATH"
+
       - name: Build Hub
         run: npm run build
 
