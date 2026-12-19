@@ -825,6 +825,138 @@ describe('SQLite multi-process atomicity', () => {
   });
 });
 
+describe('SQLite multi-process UNKNOWN reconciliation atomicity', () => {
+  it('allows exactly one competing process to resolve the same UNKNOWN row', async () => {
+    const hash = 'a'.repeat(64);
+    const hashPrefix = hash.slice(0, 12);
+    const seed = createDedupStore(dbPath);
+    try {
+      const owner = seed.claim(hash, 5)!;
+      expect(seed.markUnknown(hash, owner, undefined, 'operation-race-1', 'manual')).toBe(true);
+    } finally {
+      seed.close();
+    }
+
+    const childScript = `
+      import { createDedupStore } from './src/lib/dedup-store.ts';
+      const [dbPath, prefix, outcome, operator] = process.argv.slice(1);
+      const store = createDedupStore(dbPath, { requireSqlite: true });
+      process.stdout.write('READY' + String.fromCharCode(10));
+      let input = '';
+      for await (const chunk of process.stdin) {
+        input += chunk.toString();
+        if (input.includes(String.fromCharCode(10))) break;
+      }
+      try {
+        if (input.trim() !== 'GO') throw new Error('missing race barrier');
+        const result = store.resolveUnknown(prefix, {
+          outcome,
+          operator,
+          minAgeMs: 0,
+          ttlMinutes: 30,
+          now: Date.now(),
+        });
+        process.stdout.write('RESULT:' + JSON.stringify(result) + String.fromCharCode(10));
+      } catch (error) {
+        process.stderr.write((error instanceof Error ? error.message : String(error)) + String.fromCharCode(10));
+        process.exitCode = 2;
+      } finally {
+        store.close();
+      }
+    `;
+
+    const startChild = (outcome: 'stored' | 'not_stored', operator: string) => {
+      const child = spawn(
+        process.execPath,
+        ['--import', 'tsx', '--input-type=module', '-e', childScript, dbPath, hashPrefix, outcome, operator],
+        { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'] }
+      );
+      let stdout = '';
+      let stderr = '';
+      let resultValue: string | null = null;
+      let ready = false;
+      let resolveReady!: () => void;
+      let rejectReady!: (error: Error) => void;
+      let resolveResult!: (value: string) => void;
+      let rejectResult!: (error: Error) => void;
+      const readyPromise = new Promise<void>((resolve, reject) => {
+        resolveReady = resolve;
+        rejectReady = reject;
+      });
+      const resultPromise = new Promise<string>((resolve, reject) => {
+        resolveResult = resolve;
+        rejectResult = reject;
+      });
+
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        stdout += chunk;
+        const lines = stdout.split(String.fromCharCode(10));
+        if (!ready && lines.includes('READY')) {
+          ready = true;
+          resolveReady();
+        }
+        const resultLine = lines.find((line) => line.startsWith('RESULT:'));
+        if (resultLine) resultValue = resultLine.slice('RESULT:'.length);
+      });
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+      child.once('error', (error) => {
+        rejectReady(error);
+        rejectResult(error);
+      });
+      child.once('close', (code) => {
+        if (code !== 0) {
+          const error = new Error(`UNKNOWN resolver child failed (${code}): ${stderr}`);
+          rejectReady(error);
+          rejectResult(error);
+        } else if (resultValue === null) {
+          rejectResult(new Error(`UNKNOWN resolver child exited without a result: ${stdout}`));
+        } else {
+          resolveResult(resultValue);
+        }
+      });
+      return { child, readyPromise, resultPromise };
+    };
+
+    const workers = [
+      startChild('stored', 'operator-stored'),
+      startChild('not_stored', 'operator-not-stored'),
+    ];
+    const timeout = setTimeout(() => {
+      for (const worker of workers) worker.child.kill('SIGKILL');
+    }, 10_000);
+
+    try {
+      await Promise.all(workers.map((worker) => worker.readyPromise));
+      for (const worker of workers) worker.child.stdin.write('GO' + String.fromCharCode(10));
+
+      const results = (await Promise.all(workers.map((worker) => worker.resultPromise))).map((value) =>
+        JSON.parse(value) as { ok: boolean; reason?: string; outcome?: string }
+      );
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      expect(results.filter((result) => !result.ok && result.reason === 'not_found')).toHaveLength(1);
+
+      const verification = createDedupStore(dbPath);
+      try {
+        expect(verification.listResolutions(10)).toHaveLength(1);
+        const state = verification.status(hash);
+        expect([null, 'committed']).toContain(state);
+        if (results.some((result) => result.ok && result.outcome === 'stored')) {
+          expect(state).toBe('committed');
+        } else {
+          expect(state).toBeNull();
+        }
+      } finally {
+        verification.close();
+      }
+    } finally {
+      clearTimeout(timeout);
+      for (const worker of workers) {
+        if (worker.child.exitCode === null && !worker.child.killed) worker.child.kill('SIGTERM');
+      }
+    }
+  }, 15_000);
+});
+
 describe('SQLite constructor cleanup', () => {
   it('rolls back and closes the native handle when schema migration fails after open', () => {
     const statements: string[] = [];
