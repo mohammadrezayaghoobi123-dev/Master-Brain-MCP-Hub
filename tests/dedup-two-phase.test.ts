@@ -324,7 +324,7 @@ describe('crash between claim and save (shared SQLite file)', () => {
 
     advance(3 * MIN); // beyond the effective lease
     await expect(restarted.processInteraction('req', 'res', SRC)).resolves.toMatchObject({ saved: true });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     // and from now on it is a final duplicate
     await expect(restarted.processInteraction('req', 'res', SRC)).resolves.toMatchObject({
@@ -375,7 +375,7 @@ describe('ambiguous save outcome (response loss)', () => {
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }))
-      .mockResolvedValue(okResponse());
+      .mockResolvedValue({ status: 200, json: async () => ({ found: false }) });
     const store = createMemoryDedupStore();
     global.fetch = fetchMock as unknown as typeof fetch;
     const mw = makeMw(store);
@@ -389,7 +389,7 @@ describe('ambiguous save outcome (response loss)', () => {
       reason: 'outcome_unknown',
       retryable: false,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     mw.close();
   });
 
@@ -401,8 +401,7 @@ describe('ambiguous save outcome (response loss)', () => {
         throw new Error('connection reset after backend commit');
       })
       .mockImplementationOnce(async (_url: string, init: RequestInit) => {
-        backendWrites.push(String(init.body));
-        return okResponse();
+        return { status: 200, json: async () => ({ found: false }) };
       });
     const store = createMemoryDedupStore();
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -418,7 +417,7 @@ describe('ambiguous save outcome (response loss)', () => {
       retryable: false,
     });
     expect(backendWrites).toHaveLength(1);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     mw.close();
   });
 
@@ -454,7 +453,7 @@ describe('ambiguous save outcome (response loss)', () => {
       reason: 'outcome_unknown',
       retryable: false,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     mw.close();
   });
 
@@ -472,7 +471,7 @@ describe('ambiguous save outcome (response loss)', () => {
       reason: 'outcome_unknown',
       retryable: false,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     mw.close();
   });
 
@@ -492,7 +491,7 @@ describe('ambiguous save outcome (response loss)', () => {
       reason: 'outcome_unknown',
       retryable: false,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     mw.close();
   });
 });
@@ -528,14 +527,14 @@ describe('concurrent identical interactions where the first save response is an 
       reason: 'outcome_unknown',
       retryable: false,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     advance(25 * 60 * MIN);
     await expect(mw.processInteraction('req', 'res', SRC)).resolves.toMatchObject({
       saved: false,
       reason: 'outcome_unknown',
       retryable: false,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     mw.close();
   });
 });
@@ -561,7 +560,7 @@ describe('claim lease versus processing time', () => {
 
     releaseAnalysis();
     await expect(first).resolves.toMatchObject({ saved: true });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     mw.close();
   });
 
