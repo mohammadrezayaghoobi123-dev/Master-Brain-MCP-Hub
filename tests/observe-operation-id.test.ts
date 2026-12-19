@@ -51,7 +51,7 @@ describe('brain_observe operationId contract', () => {
     for (const valid of ['caller-op-001', 'a'.repeat(255)]) {
       expect(pattern.test(valid)).toBe(true);
     }
-    for (const invalid of ['', '   ', 'contains\\nnewline', 'non-ascii-å', 'x'.repeat(256)]) {
+    for (const invalid of ['', '   ', 'contains\nnewline', 'non-ascii-å', 'x'.repeat(256)]) {
       expect(pattern.test(invalid)).toBe(false);
     }
   });
