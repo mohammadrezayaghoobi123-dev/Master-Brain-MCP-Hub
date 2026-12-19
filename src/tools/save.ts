@@ -83,6 +83,13 @@ export const saveToolDefinition = {
         type: 'string',
         minLength: 1,
         maxLength: 128,
+        pattern: '^[\\x21-\\x7E]{1,128}
+      },
+    },
+    required: ['content', 'type', 'tags'],
+  },
+};
+,
         description: 'Stable operation ID; reuse for retries, use a new value for a distinct logical save',
       },
     },
