@@ -32,7 +32,7 @@
 | 400 | Bad Request |
 | 401 | Unauthorized |
 | 403 | Forbidden |
-| 404 | Not Found |
+| 404 | Not Found |\n| 410 | Idempotency result is no longer active |
 | 429 | Too Many Requests |
 | 500 | Internal Server Error |
 
@@ -52,7 +52,7 @@
 
 ### POST /api/brain/entries
 **Auth:** Required Bearer token  
-**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. The header is optional for compatibility, but the Hub sends it to make retries safe.  
+**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. Replaying a receipt whose memory is missing or soft-deleted returns HTTP 410 (`IDEMPOTENCY_RESULT_INACTIVE`), never a successful tombstoned record. The header is optional for compatibility. At the MCP `brain_save` layer, optional `operationId` is hashed into a request-scoped key: reuse the same value for retries of one logical operation and supply a new value for a distinct intentional save, including a save after deletion. When omitted, the legacy payload-derived content-deduplication key remains in effect.  
 **Request:**
 ```json
 {
