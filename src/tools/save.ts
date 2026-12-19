@@ -11,7 +11,7 @@ export const saveSchema = z.object({
   tags: z.array(z.string().trim().min(1)).min(1).max(10).describe('Tags für die Suche (1-10 non-blank)'),
   summary: z.string().max(200).optional().describe('Kurze Zusammenfassung'),
   project: z.string().optional().describe('Projekt-Name'),
-  operationId: z.string().regex(/^[\\x21-\\x7E]{1,128}$/).optional().describe('Stable operation ID; reuse for retries, use a new value for a distinct logical save'),
+  operationId: z.string().regex(/^[\x21-\x7E]{1,128}$/).optional().describe('Stable operation ID; reuse for retries, use a new value for a distinct logical save'),
 });
 
 export type SaveInput = z.infer<typeof saveSchema>;
@@ -83,12 +83,6 @@ export const saveToolDefinition = {
         type: 'string',
         minLength: 1,
         maxLength: 128,
-        pattern: '^[\\\\x21-\\\\x7E]{1,128}
-    },
-    required: ['content', 'type', 'tags'],
-  },
-};
-,
         description: 'Stable operation ID; reuse for retries, use a new value for a distinct logical save',
       },
     },
