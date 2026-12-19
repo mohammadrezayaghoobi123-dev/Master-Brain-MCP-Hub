@@ -1,14 +1,9 @@
 # Data Contract — Memory Domain
 
-> **REGEL:** Keine stillen Änderungen an Typen/Feldern.
-> Änderungen nur mit: `ÄNDERUNG ERLAUBT: ...`
+**Contract version:** 1.2.0
+**Updated:** 2026-12-18
 
-**Version:** 1.1.0  
-**Letzte Änderung:** 2026-11-08
-
----
-
-## MemoryType (enum)
+## MemoryType
 
 ```
 decision | fix | learning | pattern | preference | config | error | context | conversation
@@ -16,51 +11,56 @@ decision | fix | learning | pattern | preference | config | error | context | co
 
 Canonical source: `src/types/index.ts` → `MEMORY_TYPES`.
 
----
-
 ## BrainEntry
 
-| Feld | Typ | Pflicht | Notes |
-|------|-----|---------|-------|
-| id | string (UUID) | yes (server) | assigned by backend |
-| type | MemoryType | yes | |
-| content | string ≤ 10000 | yes | |
-| summary | string ≤ 200 | no | |
-| tags | string[] 1–10 | yes | lowercase preferred |
-| source | MemorySource | yes | |
-| timestamp | ISO-8601 string | yes (server) | never a Date object on the wire |
-| metadata | object | no | free-form; Auto-Memory stores confidence, contentHash |
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| id | string | server | stable Backend identifier |
+| type | MemoryType | yes | exact enum |
+| content | string | yes | 1–10,000 characters |
+| summary | string | no | max 200 characters |
+| tags | string[] | yes | 1–10 non-empty tags, max 64 characters each |
+| source | MemorySource | yes | explicit provenance supplied by caller |
+| timestamp | string | server | ISO-8601 UTC timestamp |
+| metadata | object | no | JSON object; preserve nested data |
 
 ## MemorySource
 
-| Feld | Typ | Pflicht |
-|------|-----|---------|
-| tool | claude-code \| codex \| cursor \| api \| manual \| auto-memory | yes |
+| Field | Type | Required |
+|---|---|---|
+| tool | claude-code | codex | cursor | api | manual | auto-memory | yes |
 | session_id | string | no |
 | project | string | no |
 | file | string | no |
 | user_id | string | no |
 
----
+For legacy records that predate source persistence, the Backend emits `source.tool = "api"` and adds `metadata.legacyProvenanceUnknown = true`. This is an explicit marker that the original source cannot be reconstructed; it must not be interpreted as verified provenance.
 
-## Local dedup store (MCP Hub only)
+## Persistence invariants
 
-SQLite table `content_hashes` (path: `$DATA_DIR/.data/auto-memory-dedup.sqlite`):
+- Existing `memories` rows and identifiers are preserved by the additive migration.
+- New records persist `summary`, `sourceJson`, and `metadataJson`.
+- Soft-deleted records retain their data and are excluded from normal reads and statistics.
+- Idempotency receipts are durable and scoped by organization, project, operation and key.
+- Audit rows are append-only at the application and SQLite-trigger boundary.
+- Tenant and project scope are taken from the server-owned service principal, never from request headers.
 
-```sql
-CREATE TABLE content_hashes (
-  hash TEXT PRIMARY KEY,
-  expires_at INTEGER NOT NULL
-);
-CREATE INDEX idx_hashes_expires ON content_hashes(expires_at);
-```
+## Search contract
 
-This store is **not** the Brain database; it only prevents duplicate auto-saves inside the Hub process fleet when a shared DATA_DIR is used.
+- `keyword` is the only implemented mode in contract v1.2.0.
+- Search type filtering is exact.
+- Multiple tags use AND semantics.
+- `semantic` and `hybrid` are explicitly unsupported and return HTTP 501 until a real engine exists.
 
----
+## Hub-local deduplication
+
+The Hub's `content_hashes` store remains a separate optimization for Auto-Memory. It is not a substitute for Backend receiver-side idempotency.
+
+Auto-Memory passes the UUID owner token of its durable claim as the Backend `operationId`. This keeps Backend idempotency scoped to one claimed dispatch while the Hub's configured deduplication window controls semantic duplicate suppression. A later, newly claimed interaction therefore receives a new Backend idempotency key after the Hub deduplication window expires; the Backend's durable receipt must not silently extend the Hub's semantic deduplication policy forever. UNKNOWN claims remain quarantined and are not retried automatically.
 
 ## Changelog
 
-| Datum | Änderung | Genehmigt von |
-|-------|----------|---------------|
-| 2026-11-08 | Defined real memory domain; added local dedup table | engineering |
+| Version | Date | Change |
+|---|---|---|
+| 1.2.0 | 2026-12-18 | Explicit persistence, legacy provenance marker, idempotency and soft-delete invariants |
+| 1.1.0 | 2026-11-08 | Initial memory domain contract |

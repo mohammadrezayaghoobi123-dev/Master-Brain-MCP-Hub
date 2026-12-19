@@ -198,7 +198,7 @@ export class AutoMemoryMiddleware {
             context: analysis.context,
             contentHash: hash,
           },
-        });
+        }, reservationToken);
       } catch (error) {
         // Re-open the retry path only when the HTTP client can prove no connection
         // was established. Timeouts, resets, HTTP errors and malformed 2xx bodies

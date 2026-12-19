@@ -1,0 +1,65 @@
+name: Canonical The-Brain v1.2 integration
+
+on:
+  pull_request:
+    branches:
+      - fix/require-brain-api-key-20261218
+  push:
+    branches:
+      - feature/brain-backend-contract-v1-20261218
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canonical-brain-v1.2-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  canonical-backend-contract:
+    name: Hub client against pinned canonical The-Brain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BACKEND_COMMIT: 9b8629a74d705c1eeeb34803b94a196d349ddbb4
+      THE_BRAIN_PATH: the-brain
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout exact canonical Backend feature revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Activi-AI/The-Brain
+          ref: ${{ env.BACKEND_COMMIT }}
+          path: the-brain
+          persist-credentials: false
+
+      - name: Verify pinned Backend revision
+        run: test "$(git -C "$THE_BRAIN_PATH" rev-parse HEAD)" = "$BACKEND_COMMIT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.14.0"
+          package-manager-cache: false
+
+      - name: Install locked Hub and Backend dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix "$THE_BRAIN_PATH" --no-audit --no-fund
+
+      - name: Build canonical Backend
+        run: npm run build --prefix "$THE_BRAIN_PATH"
+
+      - name: Run canonical Backend unit and security regression suite
+        run: npm test --prefix "$THE_BRAIN_PATH"
+
+      - name: Build Hub
+        run: npm run build
+
+      - name: Verify real Hub client against isolated canonical Backend
+        run: node scripts/verify-canonical-backend.mjs
