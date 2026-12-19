@@ -18,14 +18,14 @@ concurrency:
 
 jobs:
   backend-contract:
-    name: Real Hub client against pinned canonical The-Brain
+    name: Real Hub client against canonical Activi-AI/The-Brain v1.2
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      BACKEND_COMMIT: e0a9b58fb6bb8e049c935f5566ba9bbb3bd6e0b7
+      BACKEND_REPO: Activi-AI/The-Brain
+      BACKEND_COMMIT: 9b8629a74d705c1eeeb34803b94a196d349ddbb4
       SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
       BRAIN_INTEGRATION_URL: http://127.0.0.1:7071
-      BRAIN_HOST: 127.0.0.1
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
       BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend
       BRAIN_BACKEND_SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
@@ -36,10 +36,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout immutable canonical The-Brain feature commit
+      - name: Checkout immutable canonical The-Brain contract commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: mohammadrezayaghoobi123-dev/The-Brain
+          repository: ${{ env.BACKEND_REPO }}
           ref: ${{ env.BACKEND_COMMIT }}
           path: backend
           persist-credentials: false
@@ -58,7 +58,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm ci --prefix backend --no-audit --no-fund
 
-      - name: Build canonical Backend
+      - name: Build canonical Activi-AI Backend
         run: npm run build --prefix backend
 
       - name: Run canonical Backend unit and security regression suite
@@ -83,10 +83,11 @@ jobs:
         run: npm exec -- vitest run tests/brain-backend.integration.test.ts
 
   private-container-network:
-    name: Hub and Backend in isolated Docker containers
+    name: Hub and fork Backend in isolated Docker containers (network-binding smoke)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
+      BACKEND_REPO: mohammadrezayaghoobi123-dev/The-Brain
       BACKEND_COMMIT: e0a9b58fb6bb8e049c935f5566ba9bbb3bd6e0b7
       INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
       SQLITE_PATH: ${{ github.workspace }}/backend/data/container-integration.sqlite
@@ -96,15 +97,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout immutable canonical The-Brain feature commit
+      - name: Checkout immutable fork Backend network-binding commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: mohammadrezayaghoobi123-dev/The-Brain
+          repository: ${{ env.BACKEND_REPO }}
           ref: ${{ env.BACKEND_COMMIT }}
           path: backend
           persist-credentials: false
 
-      - name: Verify immutable Backend commit
+      - name: Verify immutable fork Backend commit
         run: test "$(git -C backend rev-parse HEAD)" = "$BACKEND_COMMIT"
 
       - name: Set up Node.js
@@ -113,13 +114,13 @@ jobs:
           node-version: "22.14.0"
           package-manager-cache: false
 
-      - name: Install locked dependencies and build Backend
+      - name: Install locked dependencies and build fork Backend
         run: |
           npm ci --no-audit --no-fund
           npm ci --prefix backend --no-audit --no-fund
           npm run build --prefix backend
 
-      - name: Provision isolated container-test service principal
+      - name: Provision isolated fork network-test service principal
         env:
           SQLITE_PATH: ${{ env.SQLITE_PATH }}
           BRAIN_API_ORG_ID: ci-container-org
