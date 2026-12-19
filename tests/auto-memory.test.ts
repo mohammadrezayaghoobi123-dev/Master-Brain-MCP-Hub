@@ -783,3 +783,29 @@ describe('direct Auto-Memory save operation identity', () => {
     }
   });
 });
+
+
+describe('tenant identity binding enforcement', () => {
+  it('rejects an in-memory Dedup store when authenticated identity binding is required', async () => {
+    const previousBinding = process.env.DEDUP_IDENTITY_BINDING_REQUIRED;
+    process.env.DEDUP_IDENTITY_BINDING_REQUIRED = '1';
+    const dedup = createMemoryDedupStore();
+    const guarded = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const analyze = vi.spyOn(guarded as any, 'analyzeImportance');
+
+    try {
+      await expect(guarded.processInteraction('identity guard request', 'identity guard response', {
+        tool: 'manual',
+      })).rejects.toMatchObject({ code: 'CONFIGURATION_ERROR' });
+      expect(analyze).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(dedup.size()).toBe(0);
+    } finally {
+      guarded.close();
+      if (previousBinding === undefined) delete process.env.DEDUP_IDENTITY_BINDING_REQUIRED;
+      else process.env.DEDUP_IDENTITY_BINDING_REQUIRED = previousBinding;
+    }
+  });
+});
