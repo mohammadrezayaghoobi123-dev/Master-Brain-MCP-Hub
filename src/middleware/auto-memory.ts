@@ -195,12 +195,12 @@ export class AutoMemoryMiddleware {
         if (state === 'committed') return { saved: false, reason: 'duplicate' };
         if (state === 'unknown') {
           const storedOperationId = this.dedup.unknownOperationId(hash);
-          if (storedOperationId) {
+          const storedSourceTool = this.dedup.unknownSourceTool(hash);
+          if (storedOperationId && storedSourceTool) {
             try {
               const receipt = await getBrainClient().resolveOperation(storedOperationId);
-              const expectedTool = source.tool === 'manual' ? 'manual' : 'auto-memory';
               const receiptHash = receipt.found ? receipt.entry.metadata?.contentHash : undefined;
-              if (receipt.found && receiptHash === hash && receipt.entry.source.tool === expectedTool) {
+              if (receipt.found && receiptHash === hash && receipt.entry.source.tool === storedSourceTool) {
                 const reconciled = this.dedup.reconcileUnknown(hash, storedOperationId, this.config.deduplicationWindowMinutes);
                 if (reconciled) return { saved: false, reason: 'duplicate_reconciled' };
               }
@@ -237,11 +237,17 @@ export class AutoMemoryMiddleware {
       // the content hash. UNKNOWN reconciliation reuses this persisted key;
       // a later claim after the local dedup window gets a fresh key.
       const stableOperationId = operationId ?? reservationToken;
+      const normalizedSourceTool = source.tool === 'manual' ? 'manual' : 'auto-memory';
       const brain = getBrainClient();
-      // Establish durable quarantine before invoking the external side effect.
-      // If ownership was lost or the transition cannot be confirmed, fail closed:
-      // no Brain request is dispatched.
-      if (!this.dedup.markUnknown(hash, reservationToken, this.brainTimeoutMs * 2 + 1000, stableOperationId)) {
+      // Persist the original normalized source together with the UNKNOWN receipt
+      // key before dispatch; retries must not substitute their own caller tool.
+      if (!this.dedup.markUnknown(
+        hash,
+        reservationToken,
+        this.brainTimeoutMs * 2 + 1000,
+        stableOperationId,
+        normalizedSourceTool,
+      )) {
         return { saved: false, reason: 'claim_lost', retryable: false };
       }
       keepClaim = true;
@@ -250,7 +256,7 @@ export class AutoMemoryMiddleware {
           type: analysis.type,
           content: analysis.summary,
           tags: analysis.tags,
-          source: { ...source, tool: source.tool === 'manual' ? 'manual' : 'auto-memory' },
+          source: { ...source, tool: normalizedSourceTool },
           metadata: {
             confidence: analysis.confidence,
             originalRequest: request.substring(0, 500),
