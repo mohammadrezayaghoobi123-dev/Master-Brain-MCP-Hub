@@ -120,6 +120,48 @@ describe('BrainClient — API calls', () => {
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
   });
 
+  it('uses a stable operation-scoped idempotency key when operationId is supplied', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123',
+        type: 'decision',
+        content: 'Stable payload',
+        tags: ['stable'],
+        timestamp: '2026-12-19T00:00:00.000Z',
+        source: { tool: 'manual' },
+      }),
+    });
+    const entry = {
+      type: 'decision' as const,
+      content: 'Stable payload',
+      tags: ['stable'],
+      source: { tool: 'manual' as const },
+    };
+
+    await client.save(entry, 'logical-operation-1');
+    await client.save(entry, 'logical-operation-1');
+    await client.save(entry, 'logical-operation-2');
+
+    const keys = mockFetch.mock.calls.map((call) =>
+      (call[1].headers as Record<string, string>)['Idempotency-Key'],
+    );
+    expect(keys[0]).toMatch(/^[a-f0-9]{64}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('rejects invalid operation IDs before dispatch', async () => {
+    await expect(client.save({
+      type: 'decision',
+      content: 'Stable payload',
+      tags: ['stable'],
+      source: { tool: 'manual' },
+    }, 'contains spaces')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
