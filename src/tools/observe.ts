@@ -8,6 +8,14 @@ import { toStructuredError } from '../lib/errors.js';
 export const observeSchema = z.object({
   request: z.string().min(1).max(20_000).describe('User / agent request text'),
   response: z.string().min(1).max(50_000).describe('Model / tool response text'),
+  operationId: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[ -~]{1,255}$/)
+    .refine((value) => value.trim().length > 0, 'operationId cannot be blank')
+    .optional()
+    .describe('Stable backend retry ID; local Auto-Memory content-hash deduplication still applies'),
   session_id: z.string().max(128).optional().describe('Session identifier for rate limits'),
   project: z.string().max(256).optional().describe('Optional project name'),
   tool: z
@@ -31,7 +39,8 @@ export async function brainObserve(input: ObserveInput): Promise<MCPToolResult> 
     const result = await autoMemory.processInteraction(
       input.request,
       input.response,
-      source
+      source,
+      input.operationId,
     );
 
     return {
@@ -57,7 +66,7 @@ export async function brainObserve(input: ObserveInput): Promise<MCPToolResult> 
 export const observeToolDefinition = {
   name: 'brain_observe',
   description:
-    'Feeds a request/response pair into Auto-Memory for importance analysis and conditional persistence. Required because MCP stdio cannot passively observe conversations — call from SessionEnd hooks or when a durable decision/fix/learning occurred.',
+    'Feeds a request/response pair into Auto-Memory for importance analysis and conditional persistence. Optional operationId is forwarded as the backend retry identity when a save is dispatched; local content-hash deduplication still applies. Required because MCP stdio cannot passively observe conversations — call from SessionEnd hooks or when a durable decision/fix/learning occurred.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -68,6 +77,13 @@ export const observeToolDefinition = {
       response: {
         type: 'string',
         description: 'Model / tool response text',
+      },
+      operationId: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 255,
+        pattern: '^(?=.*[^ ])[ -~]{1,255}$',
+        description: 'Stable backend retry ID; local Auto-Memory content-hash deduplication still applies',
       },
       session_id: {
         type: 'string',

@@ -78,7 +78,7 @@ Do **not** embed production hostnames or secrets in tracked files.
 | `brain_stats` | Aggregate statistics |
 | `brain_recent` | Latest entries |
 | `brain_health` | Backend reachability |
-| `brain_observe` | **Auto-Memory ingestion** (request + response) |
+| `brain_observe` | **Auto-Memory ingestion** (request + response); optional caller-stable `operationId` is forwarded to Backend writes |
 | `auto_memory_status` | Config + session counters + dedup size |
 | `auto_memory_config` | Runtime config update (non-persistent) |
 
@@ -92,6 +92,7 @@ MCP stdio has no access to the chat transcript. Persist durable knowledge by cal
   "arguments": {
     "request": "…user or agent text…",
     "response": "…model or tool outcome…",
+    "operationId": "stable-id-for-this-logical-save-and-all-its-retries",
     "session_id": "optional-session",
     "project": "optional-project",
     "tool": "claude-code"
@@ -99,7 +100,7 @@ MCP stdio has no access to the chat transcript. Persist durable knowledge by cal
 }
 ```
 
-Typical places: SessionEnd hook, after a verified fix, or when the agent records a decision.
+Typical places: SessionEnd hook, after a verified fix, or when the agent records a decision. Generate `operationId` once for a logical save and reuse it for retries; omit it to retain legacy content-derived idempotency. Auto-Memory's local content-hash deduplication still applies, so `operationId` does not force duplicate observations to be saved.
 
 ## Auto-Memory behaviour
 

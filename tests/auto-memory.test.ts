@@ -648,3 +648,92 @@ describe('Auto-Memory producer contract', () => {
     }
   );
 });
+
+describe('caller-stable operation identity', () => {
+  it('forwards an explicit operation ID to the canonical Brain save request', async () => {
+    const dedup = memoryDedup();
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    const analysis = {
+      isImportant: true,
+      type: 'decision' as const,
+      summary: 'Stable operation identity',
+      tags: ['operation-id'],
+      confidence: 1,
+    };
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: analysis.summary,
+        tags: analysis.tags,
+        timestamp: new Date().toISOString(),
+        source: { tool: 'auto-memory' },
+      }),
+    }) as unknown as typeof fetch;
+
+    try {
+      await expect(mw.processInteraction(
+        'operation identity request',
+        'operation identity response',
+        { tool: 'manual', session_id: 'operation-id-session' },
+        'caller-observe-op-001',
+      )).resolves.toMatchObject({ saved: true });
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'Idempotency-Key': 'caller-observe-op-001',
+          }),
+        }),
+      );
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+});
+
+describe('direct Auto-Memory save operation identity', () => {
+  it('forwards an explicit operation ID through saveDirectly', async () => {
+    const mw = new AutoMemoryMiddleware({ enabled: true }, memoryDedup());
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174001',
+        type: 'decision',
+        content: 'Direct stable save',
+        tags: ['direct'],
+        timestamp: new Date().toISOString(),
+        source: { tool: 'manual' },
+      }),
+    }) as unknown as typeof fetch;
+
+    try {
+      await mw.saveDirectly(
+        'Direct stable save',
+        'decision',
+        ['direct'],
+        { tool: 'manual' },
+        'caller-direct-op-001',
+      );
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'Idempotency-Key': 'caller-direct-op-001',
+          }),
+        }),
+      );
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+});
