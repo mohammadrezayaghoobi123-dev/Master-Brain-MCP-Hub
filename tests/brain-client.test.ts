@@ -288,3 +288,52 @@ describe('BrainClient — API calls', () => {
     await expect(client.stats()).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
   });
 });
+
+
+describe('BrainClient canonical v1.2 error contract', () => {
+  let client: BrainClient;
+  let mockFetch: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockFetch = vi.fn();
+    global.fetch = mockFetch;
+    client = new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: 'test-key' });
+  });
+
+  it('preserves the Backend machine-readable code for unsupported search modes', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 501,
+      json: async () => ({
+        error: 'UNSUPPORTED_SEARCH_MODE',
+        message: 'Only keyword search is currently supported',
+        code: 'UNSUPPORTED_SEARCH_MODE',
+      }),
+    });
+
+    await expect(client.search('contract probe', { mode: 'hybrid' })).rejects.toMatchObject({
+      code: 'BRAIN_HTTP_ERROR',
+      details: {
+        status: 501,
+        backendCode: 'UNSUPPORTED_SEARCH_MODE',
+      },
+    });
+    expect(String(mockFetch.mock.calls[0][0])).toContain('mode=hybrid');
+  });
+
+  it('accepts null lastUpdated from an empty Backend store', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        totalEntries: 0,
+        entriesByType: {},
+        entriesBySource: {},
+        lastUpdated: null,
+        storageSize: '0 B',
+      }),
+    });
+
+    await expect(client.stats()).resolves.toMatchObject({ lastUpdated: null });
+  });
+});
