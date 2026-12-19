@@ -41,7 +41,7 @@ git clone <your-fork-or-upstream>
 cd Master-Brain-MCP-Hub
 npm install
 cp .env.example .env
-# set BRAIN_API_URL, ANTHROPIC_API_KEY
+# set BRAIN_API_URL, BRAIN_API_KEY, ANTHROPIC_API_KEY
 npm run build
 npm start
 ```
@@ -55,12 +55,15 @@ npm start
     "command": "node",
     "args": ["/absolute/path/to/Master-Brain-MCP-Hub/dist/index.js"],
     "env": {
-      "BRAIN_API_URL": "http://localhost:3001",
+      "BRAIN_API_URL": "http://127.0.0.1:7071",
+      "BRAIN_API_KEY": "your-backend-api-token",
       "ANTHROPIC_API_KEY": "sk-ant-xxxxx"
     }
   }
 }
 ```
+
+Use `127.0.0.1:7071` only when Hub and Backend share the same host network namespace. For separate containers or machines, set `BRAIN_API_URL` to the Backend's reachable private service DNS/IP and configure Backend `BRAIN_HOST=0.0.0.0` only on a protected private network.
 
 Do **not** embed production hostnames or secrets in tracked files.
 
@@ -72,8 +75,8 @@ Do **not** embed production hostnames or secrets in tracked files.
 
 | Tool | Description |
 |------|-------------|
-| `brain_search` | Hybrid / semantic / keyword search |
-| `brain_save` | Manual persistence |
+| `brain_search` | Keyword search by default; semantic/hybrid explicitly return Backend HTTP 501 until implemented |
+| `brain_save` | Manual persistence; optional `operationId` for stable retry keys and distinct intentional saves |
 | `brain_stats` | Aggregate statistics |
 | `brain_recent` | Latest entries |
 | `brain_health` | Backend reachability |
@@ -121,7 +124,7 @@ See `.env.example`. Critical variables:
 
 | Variable | Purpose |
 |----------|---------|
-| `BRAIN_API_URL` | Backend base URL |
+| `BRAIN_API_URL` | Required reachable Backend URL; no implicit localhost default. Use the Backend service DNS/address when Hub and Backend run in separate containers/processes |
 | `BRAIN_API_KEY` | Required Bearer token for protected Backend routes; must match `API_TOKEN` on Master_Brain Backend |
 | `ANTHROPIC_API_KEY` | Required if Auto-Memory enabled |
 | `AUTO_MEMORY_ENABLED` | `true` / `false` |
@@ -152,3 +155,8 @@ npm run build
 ## License
 
 MIT
+
+
+## Backend network boundary
+
+Set `BRAIN_API_URL` to the reachable Backend service address. `localhost` is valid only when Hub and Backend share the same host network namespace; the client intentionally has no implicit localhost fallback.

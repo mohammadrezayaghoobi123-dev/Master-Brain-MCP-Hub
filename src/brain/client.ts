@@ -26,7 +26,13 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-function brainEntryIdempotencyKey(serializedBody: string): string {
+function brainEntryIdempotencyKey(serializedBody: string, operationId?: string): string {
+  if (operationId !== undefined) {
+    return createHash('sha256')
+      .update('brain-entry-operation-v1\n')
+      .update(operationId)
+      .digest('hex');
+  }
   const parsed = JSON.parse(serializedBody) as unknown;
   return createHash('sha256')
     .update('brain-entry-request-v1\n')
@@ -107,16 +113,22 @@ function getNetworkCauseCode(error: unknown): string | undefined {
 
 export interface BrainClientConfig {
   baseUrl: string;
-  apiKey?: string;
+  apiKey: string;
   timeoutMs?: number;
 }
 
 export class BrainClient {
   private readonly baseUrl: string;
-  private readonly apiKey?: string;
+  private readonly apiKey: string;
   private readonly timeoutMs: number;
 
   constructor(config: BrainClientConfig) {
+    if (typeof config.baseUrl !== 'string' || config.baseUrl.trim().length === 0) {
+      throw new AppError('CONFIGURATION_ERROR', 'BRAIN_API_URL is required for BrainClient');
+    }
+    if (typeof config.apiKey !== 'string' || config.apiKey.trim().length === 0) {
+      throw new AppError('CONFIGURATION_ERROR', 'BRAIN_API_KEY is required for BrainClient');
+    }
     this.baseUrl = config.baseUrl.replace(/\/$/, '');
     this.apiKey = config.apiKey;
     this.timeoutMs = config.timeoutMs ?? 30_000;
@@ -129,9 +141,7 @@ export class BrainClient {
       Accept: 'application/json',
       ...(options.headers as Record<string, string> | undefined),
     };
-    if (this.apiKey) {
-      headers.Authorization = `Bearer ${this.apiKey}`;
-    }
+    headers.Authorization = `Bearer ${this.apiKey}`;
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -231,12 +241,15 @@ export class BrainClient {
     }
   }
 
-  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
+  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>, operationId?: string): Promise<BrainEntry> {
+    if (operationId !== undefined && !/^[\x21-\x7E]{1,128}$/.test(operationId)) {
+      throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-128 printable ASCII characters');
+    }
     const body = JSON.stringify(entry);
     if (body === undefined) {
       throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
     }
-    const idempotencyKey = brainEntryIdempotencyKey(body);
+    const idempotencyKey = brainEntryIdempotencyKey(body, operationId);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
@@ -261,7 +274,7 @@ export class BrainClient {
   ): Promise<SearchResult> {
     const params = new URLSearchParams({
       q: query,
-      mode: options?.mode ?? 'hybrid',
+      mode: options?.mode ?? 'keyword',
       limit: String(options?.limit ?? 10),
     });
     if (options?.type) params.set('type', options.type);
@@ -302,10 +315,10 @@ let brainClient: BrainClient | null = null;
 
 export function getBrainClient(): BrainClient {
   if (!brainClient) {
-    const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:3001';
-    const apiKey = process.env.BRAIN_API_KEY || undefined;
+    const baseUrl = process.env.BRAIN_API_URL;
+    const apiKey = process.env.BRAIN_API_KEY;
     const timeoutMs = Number(process.env.BRAIN_TIMEOUT_MS) || 30_000;
-    brainClient = new BrainClient({ baseUrl, apiKey, timeoutMs });
+    brainClient = new BrainClient({ baseUrl: baseUrl ?? '', apiKey: apiKey ?? '', timeoutMs });
   }
   return brainClient;
 }
