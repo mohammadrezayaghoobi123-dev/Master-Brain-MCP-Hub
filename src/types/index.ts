@@ -56,7 +56,8 @@ export interface BrainStats {
   totalEntries: number;
   entriesByType: Partial<Record<MemoryType, number>>;
   entriesBySource: Record<string, number>;
-  lastUpdated: string;
+  /** ISO-8601 timestamp of the newest entry, or null when the table is empty. */
+  lastUpdated: string | null;
   storageSize: string;
 }
 

@@ -101,10 +101,12 @@
   "totalEntries": 0,
   "entriesByType": { "decision": 0 },
   "entriesBySource": { "claude-code": 0 },
-  "lastUpdated": "2026-11-08T00:00:00.000Z",
-  "storageSize": "0 B"
+  "lastUpdated": null,
+  "storageSize": "0 bytes"
 }
 ```
+
+`lastUpdated` is an ISO-8601 timestamp when at least one canonical BrainEntry exists; it is `null` when the table is empty. `storageSize` is a PostgreSQL human-readable size string.
 
 ### GET /api/brain/recent
 **Auth:** Required Bearer token  
