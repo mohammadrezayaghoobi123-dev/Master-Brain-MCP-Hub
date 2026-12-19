@@ -254,18 +254,7 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
         status: 400,
         json: async () => ({ message: 'definitive backend rejection' }),
       })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 201,
-        json: async () => ({
-          id: '123e4567-e89b-42d3-a456-426614174000',
-          type: 'decision',
-          content: analysis.summary,
-          tags: analysis.tags,
-          timestamp: new Date().toISOString(),
-          source: { tool: 'manual', session_id: 'save-recovery-session' },
-        }),
-      }) as unknown as typeof fetch;
+      .mockResolvedValueOnce({ status: 200, json: async () => ({ found: false }) }) as unknown as typeof fetch;
 
     try {
       await expect(mw.processInteraction('save retry request', 'save retry response', {
@@ -283,7 +272,7 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
       });
 
       expect(analyze).toHaveBeenCalledTimes(1);
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
       expect(mw.getStatus().sessionCounts['save-recovery-session']).toBeUndefined();
     } finally {
       mw.close();
@@ -300,6 +289,7 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     const response = 'reconciliation response';
     const hash = contentHash(request + '\n---\n' + response);
     const operationId = `auto-memory-${hash}`;
+    const analysis = { summary: 'Recovered committed decision', tags: ['recovery'] };
     const entry = {
       id: '123e4567-e89b-42d3-a456-426614174000',
       type: 'decision', content: analysis.summary, tags: analysis.tags,
@@ -336,7 +326,7 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     const dedup = memoryDedup();
     const hash = contentHash('unknown request\n---\nunknown response');
     const token = dedup.claim(hash, 2)!;
-    dedup.markUnknown(hash, token, 0, `auto-memory-${hash}`);
+    dedup.markUnknown(hash, token, 1000, `auto-memory-${hash}`);
     const mw = new AutoMemoryMiddleware({ enabled: true }, dedup);
     _resetBrainClientForTests();
     global.fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ found: false }) }) as unknown as typeof fetch;
@@ -538,7 +528,7 @@ describe('AutoMemoryMiddleware durable-save recovery', () => {
         tool: 'manual',
         session_id: 'durable-save-session',
       })).resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
     } finally {
       mw.close();
       _resetBrainClientForTests();
@@ -657,7 +647,7 @@ describe('pre-dispatch transport recovery', () => {
       expect(dedup.status(contentHash('ambiguous reset req\n---\nres'))).toBe('unknown');
       await expect(mw.processInteraction('ambiguous reset req', 'res', { tool: 'manual' }))
         .resolves.toMatchObject({ reason: 'outcome_unknown', retryable: false });
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
     } finally {
       mw.close();
       _resetBrainClientForTests();
