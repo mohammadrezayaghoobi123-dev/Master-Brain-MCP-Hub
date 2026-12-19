@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { BrainClient } from '../src/brain/client.js';
+import { BrainClient, getBrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
 
 const integrationUrl = process.env.BRAIN_INTEGRATION_URL;
 const integrationToken = process.env.BRAIN_INTEGRATION_TOKEN;
@@ -124,7 +124,12 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
     const baseUrl = integrationUrl!;
     const token = integrationToken!;
     const endpoint = `${baseUrl.replace(/\/$/, '')}/api/brain/entries`;
-    const client = new BrainClient({ baseUrl, apiKey: token, timeoutMs: 10_000 });
+    const savedApiUrl = process.env.BRAIN_API_URL;
+    const savedApiKey = process.env.BRAIN_API_KEY;
+    process.env.BRAIN_API_URL = baseUrl;
+    process.env.BRAIN_API_KEY = token;
+    _resetBrainClientForTests();
+    const client = getBrainClient();
 
     const invalidCredentialClient = new BrainClient({
       baseUrl,
@@ -290,6 +295,11 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       expect(afterDelete.some((entry) => deletedIds.has(entry.id))).toBe(false);
     } finally {
       globalThis.fetch = originalFetch;
+      _resetBrainClientForTests();
+      if (savedApiUrl === undefined) delete process.env.BRAIN_API_URL;
+      else process.env.BRAIN_API_URL = savedApiUrl;
+      if (savedApiKey === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = savedApiKey;
       for (const id of persistedIds) {
         await client.delete(id).catch(() => undefined);
       }
