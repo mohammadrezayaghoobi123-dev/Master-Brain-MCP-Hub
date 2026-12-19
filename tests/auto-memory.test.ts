@@ -697,3 +697,43 @@ describe('caller-stable operation identity', () => {
     }
   });
 });
+
+describe('direct Auto-Memory save operation identity', () => {
+  it('forwards an explicit operation ID through saveDirectly', async () => {
+    const mw = new AutoMemoryMiddleware({ enabled: true }, memoryDedup());
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174001',
+        type: 'decision',
+        content: 'Direct stable save',
+        tags: ['direct'],
+        timestamp: new Date().toISOString(),
+        source: { tool: 'manual' },
+      }),
+    }) as unknown as typeof fetch;
+
+    try {
+      await mw.saveDirectly(
+        'Direct stable save',
+        'decision',
+        ['direct'],
+        { tool: 'manual' },
+        'caller-direct-op-001',
+      );
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'Idempotency-Key': 'caller-direct-op-001',
+          }),
+        }),
+      );
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+});
