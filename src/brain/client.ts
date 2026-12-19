@@ -105,6 +105,13 @@ function getNetworkCauseCode(error: unknown): string | undefined {
   return undefined;
 }
 
+export interface BrainServiceIdentity {
+  identityVersion: 1;
+  orgId: string;
+  projectId: string;
+  role: 'service';
+}
+
 export type BrainOperationResolution =
   | { found: false }
   | { found: true; entry: BrainEntry; status: 200 | 201 };
@@ -268,6 +275,25 @@ export class BrainClient {
       });
     }
     return result;
+  }
+
+  async identity(): Promise<BrainServiceIdentity> {
+    const result = await this.request<unknown>('/api/brain/identity');
+    if (
+      !isRecord(result) ||
+      result.identityVersion !== 1 ||
+      typeof result.orgId !== 'string' || result.orgId.trim().length === 0 ||
+      typeof result.projectId !== 'string' || result.projectId.trim().length === 0 ||
+      result.role !== 'service'
+    ) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid authenticated service identity');
+    }
+    return {
+      identityVersion: 1,
+      orgId: result.orgId,
+      projectId: result.projectId,
+      role: 'service',
+    };
   }
 
   async resolveOperation(operationId: string): Promise<BrainOperationResolution> {
