@@ -69,6 +69,8 @@ Do **not** embed production hostnames or secrets in tracked files.
 
 `GET /api/brain/health` is unauthenticated. Every other Brain API route used by this Hub requires `Authorization: Bearer <BRAIN_API_KEY>`. The value must match the Backend's `API_TOKEN`; network trust does not bypass the Backend middleware. Configure it before using search, save, stats, recent, or delete.
 
+Auto-Memory additionally calls the authenticated `GET /api/brain/identity` endpoint before touching its persistent SQLite Dedup store. The Backend returns the server-configured `orgId` and `projectId`; caller-supplied identity headers and project metadata are not trusted. Each SQLite Dedup file is atomically bound to exactly one Backend scope. A scope mismatch, or a non-empty legacy database without a proven identity, stops Auto-Memory rather than sharing or adopting the file. The identity-binding check is automatic in `NODE_ENV=production`; set `DEDUP_IDENTITY_BINDING_REQUIRED=1` in staging and any other persistent deployment. Production also requires an absolute `DEDUP_DB_PATH` or `DATA_DIR`, with SQLite available; the process must have appropriate filesystem permissions.
+
 ## MCP Tools
 
 | Tool | Description |
