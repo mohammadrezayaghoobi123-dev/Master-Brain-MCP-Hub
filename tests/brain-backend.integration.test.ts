@@ -177,6 +177,21 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
 
+      const authenticatedIdentity = await client.identity();
+      expect(authenticatedIdentity).toEqual({
+        identityVersion: 1, orgId: 'ci-org', projectId: 'ci-project', role: 'service',
+      });
+      const forgedIdentity = await originalFetch(`${baseUrl}/api/brain/identity`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'x-org-id': 'attacker-org',
+          'x-project-id': 'attacker-project',
+          'x-user-role': 'admin',
+        },
+      });
+      expect(forgedIdentity.status).toBe(200);
+      expect(await forgedIdentity.json()).toEqual(authenticatedIdentity);
+
       // Protected routes reject a missing credential before any client can issue a request.
       const missingCredentialResponse = await originalFetch(`${baseUrl}/api/brain/recent?limit=10`);
       expect(missingCredentialResponse.status).toBe(401);
