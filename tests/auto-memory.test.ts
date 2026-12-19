@@ -282,6 +282,57 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
 });
 
 describe('Auto-Memory backend receipt reconciliation', () => {
+  it('uses the durable claim owner token as the default Backend operation ID', async () => {
+    const dedup = memoryDedup();
+    const markUnknown = vi.spyOn(dedup, 'markUnknown');
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    const analysis = {
+      isImportant: true,
+      type: 'decision' as const,
+      summary: 'Owner-scoped backend operation',
+      tags: ['idempotency'],
+      confidence: 1,
+    };
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174099',
+        type: 'decision',
+        content: analysis.summary,
+        tags: analysis.tags,
+        timestamp: new Date().toISOString(),
+        source: { tool: 'auto-memory' },
+      }),
+    }) as unknown as typeof fetch;
+
+    try {
+      await expect(mw.processInteraction(
+        'owner-scoped request',
+        'owner-scoped response',
+        { tool: 'api', session_id: 'owner-scoped-operation' },
+      )).resolves.toMatchObject({ saved: true });
+
+      expect(markUnknown).toHaveBeenCalledTimes(1);
+      const [, ownerToken, , storedOperationId] = markUnknown.mock.calls[0];
+      expect(ownerToken).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(storedOperationId).toBe(ownerToken);
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'Idempotency-Key': ownerToken,
+          }),
+        }),
+      );
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+
   it('recovers a committed write after response loss and process restart without another create', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-auto-reconcile-'));
     const dbPath = join(dir, 'dedup.sqlite');
