@@ -338,7 +338,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const autoResponse = `auto-memory-receipt-response-${randomUUID()}`;
       const autoHash = contentHash(`${autoRequest}\n---\n${autoResponse}`);
       const autoSummary = `AutoMemory receipt ${randomUUID()}`;
-      const autoOperationId = `auto-memory-${autoHash}`;
+      let autoOperationId: string | null = null;
       const beforeAutoPosts = autoMemoryPostCount;
       const beforeResolvers = resolverCount;
       process.env.BRAIN_API_URL = baseUrl;
@@ -347,7 +347,8 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       let firstAuto: AutoMemoryMiddleware | undefined;
       let restartedAuto: AutoMemoryMiddleware | undefined;
       try {
-        firstAuto = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, createDedupStore(dedupPath));
+        const firstAutoDedup = createDedupStore(dedupPath);
+        firstAuto = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, firstAutoDedup);
         (firstAuto as unknown as { analyzeImportance: () => Promise<unknown> }).analyzeImportance = async () => ({
           isImportant: true, type: 'decision', summary: autoSummary, tags: ['integration'], confidence: 1,
         });
@@ -356,6 +357,8 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
           .rejects.toMatchObject({ code: 'BRAIN_UNREACHABLE' });
         expect(dropNextPostResponse).toBe(false);
         expect(autoMemoryPostCount - beforeAutoPosts).toBe(1);
+        autoOperationId = firstAutoDedup.unknownOperationId(autoHash);
+        expect(autoOperationId).toMatch(/^[0-9a-f-]{36}$/i);
         firstAuto.close();
         firstAuto = undefined;
         _resetBrainClientForTests(); // recreate the HTTP client as well as the middleware/store
