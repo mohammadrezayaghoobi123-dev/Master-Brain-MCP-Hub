@@ -121,14 +121,14 @@ try {
 
     const search = await client.search(marker);
     assert.equal(search.mode, 'keyword', 'default search must use the supported keyword mode');
-    assert.ok(search.entries.some((entry) => entry.id === savedId));
+    assert.ok(search.entries.some((entry) => entry.id === first.id));
 
     const filteredSearch = await client.search(marker, {
       mode: 'keyword',
       type: 'decision',
       tags: ['integration', 'contract'],
     });
-    assert.ok(filteredSearch.entries.some((entry) => entry.id === savedId));
+    assert.ok(filteredSearch.entries.some((entry) => entry.id === first.id));
     const andTagMiss = await client.search(marker, {
       mode: 'keyword',
       tags: ['integration', 'not-present'],
@@ -136,9 +136,9 @@ try {
     assert.equal(andTagMiss.total, 0, 'multiple tags must use AND semantics');
 
     const recent = await client.recent(50);
-    assert.ok(recent.some((entry) => entry.id === savedId));
+    assert.ok(recent.some((entry) => entry.id === first.id));
     const recentByType = await client.recent(50, 'decision');
-    assert.ok(recentByType.some((entry) => entry.id === savedId));
+    assert.ok(recentByType.some((entry) => entry.id === first.id));
 
     const stats = await client.stats();
     assert.ok(stats.totalEntries >= 1);
