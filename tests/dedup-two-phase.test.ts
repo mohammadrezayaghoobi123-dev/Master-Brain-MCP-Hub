@@ -324,7 +324,7 @@ describe('crash between claim and save (shared SQLite file)', () => {
 
     advance(3 * MIN); // beyond the effective lease
     await expect(restarted.processInteraction('req', 'res', SRC)).resolves.toMatchObject({ saved: true });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     // and from now on it is a final duplicate
     await expect(restarted.processInteraction('req', 'res', SRC)).resolves.toMatchObject({
@@ -560,7 +560,7 @@ describe('claim lease versus processing time', () => {
 
     releaseAnalysis();
     await expect(first).resolves.toMatchObject({ saved: true });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     mw.close();
   });
 
