@@ -155,6 +155,22 @@ describe('SQLiteDedupStore integration', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+
+  it('requires SQLite when authenticated tenant identity binding is enabled', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-identity-required-'));
+    const previous = process.env.DEDUP_IDENTITY_BINDING_REQUIRED;
+    process.env.DEDUP_IDENTITY_BINDING_REQUIRED = '1';
+    try {
+      expect(() => createDedupStore(join(dir, 'dedup.sqlite'), {
+        loadDriver: () => { throw new Error('simulated SQLite driver unavailable'); },
+      })).toThrow(/SQLite is required.*unavailable/);
+    } finally {
+      if (previous === undefined) delete process.env.DEDUP_IDENTITY_BINDING_REQUIRED;
+      else process.env.DEDUP_IDENTITY_BINDING_REQUIRED = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('fails closed by default in production even if DEDUP_REQUIRE_SQLITE is not enabled', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-production-'));
     const blocker = join(dir, 'not-a-directory');
