@@ -95,6 +95,7 @@ try {
   if (!apiKey) throw new Error('API_TOKEN or THE_BRAIN_TOKEN is required when THE_BRAIN_URL is set');
   const client = new BrainClient({ baseUrl, apiKey, timeoutMs: 10_000 });
   const marker = `canonical-the-brain-contract-${randomUUID()}`;
+  const operationId = `canonical-operation-${randomUUID()}`;
   const payload = {
     type: 'decision',
     content: marker,
@@ -104,16 +105,16 @@ try {
     metadata: { nested: { b: 2, a: 1 }, purpose: 'cross-repository-verification' },
   };
 
-  let savedId;
+  const savedIds = new Set();
   try {
     const health = await client.health();
     assert.equal(health.ok, true, 'public Brain health endpoint must be ready');
 
     const [first, concurrentReplay] = await Promise.all([
-      client.save(payload),
-      client.save(payload),
+      client.save(payload, operationId),
+      client.save(payload, operationId),
     ]);
-    savedId = first.id;
+    savedIds.add(first.id);
     assert.deepEqual(concurrentReplay, first, 'concurrent retry must replay the original BrainEntry');
     assert.equal(first.summary, payload.summary);
     assert.deepEqual(first.metadata, payload.metadata);
@@ -153,21 +154,34 @@ try {
       );
     }
 
-    await client.delete(savedId);
+    await client.delete(first.id);
+    savedIds.delete(first.id);
     const afterDelete = await client.recent(50);
-    assert.ok(!afterDelete.some((entry) => entry.id === savedId));
+    assert.ok(!afterDelete.some((entry) => entry.id === first.id));
+
+    await assert.rejects(
+      client.save(payload, operationId),
+      (error) => error?.details?.status === 410,
+      'replaying a deleted operation must fail with HTTP 410',
+    );
+    const intentionalResave = await client.save(payload, `${operationId}-after-delete`);
+    assert.notEqual(intentionalResave.id, first.id, 'a new operation ID must create a new active entry');
+    savedIds.add(intentionalResave.id);
 
     process.stdout.write(JSON.stringify({
       ok: true,
-      savedId,
+      savedId: first.id,
+      intentionalResaveId: intentionalResave.id,
+      deletedOperationReplayRejected: true,
       defaultSearchMode: search.mode,
       statsEntries: stats.totalEntries,
       softDeleteHidden: true,
       unsupportedHybridRejected: true,
+      operationScopedIdempotency: true,
       backendMode: backendPath ? 'isolated-local-backend' : 'configured-url',
     }) + '\n');
   } finally {
-    if (savedId) await client.delete(savedId).catch(() => undefined);
+    for (const id of savedIds) await client.delete(id).catch(() => undefined);
   }
 } finally {
   if (backendProcess && backendProcess.exitCode === null) {
