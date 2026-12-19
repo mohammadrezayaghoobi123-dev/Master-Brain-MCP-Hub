@@ -8,6 +8,14 @@ import { toStructuredError } from '../lib/errors.js';
 export const observeSchema = z.object({
   request: z.string().min(1).max(20_000).describe('User / agent request text'),
   response: z.string().min(1).max(50_000).describe('Model / tool response text'),
+  operationId: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[ -~]{1,255}$/)
+    .refine((value) => value.trim().length > 0, 'operationId cannot be blank')
+    .optional()
+    .describe('Stable caller-generated ID reused for retries of the same logical observation save'),
   session_id: z.string().max(128).optional().describe('Session identifier for rate limits'),
   project: z.string().max(256).optional().describe('Optional project name'),
   tool: z
@@ -31,7 +39,8 @@ export async function brainObserve(input: ObserveInput): Promise<MCPToolResult> 
     const result = await autoMemory.processInteraction(
       input.request,
       input.response,
-      source
+      source,
+      input.operationId,
     );
 
     return {
@@ -68,6 +77,13 @@ export const observeToolDefinition = {
       response: {
         type: 'string',
         description: 'Model / tool response text',
+      },
+      operationId: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 255,
+        pattern: '^[ -~]{1,255}$',
+        description: 'Stable caller-generated ID reused for retries of the same logical observation save',
       },
       session_id: {
         type: 'string',
