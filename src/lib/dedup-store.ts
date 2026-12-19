@@ -825,8 +825,11 @@ export interface CreateDedupStoreOptions {
 }
 
 export function createDedupStore(explicitPath?: string, options: CreateDedupStoreOptions = {}): DedupStore {
-  const requireSqlite =
+  const identityBindingRequired =
     process.env.NODE_ENV === 'production' ||
+    ['1', 'true'].includes((process.env.DEDUP_IDENTITY_BINDING_REQUIRED ?? '').toLowerCase());
+  const requireSqlite =
+    identityBindingRequired ||
     options.requireSqlite === true ||
     ['1', 'true'].includes((process.env.DEDUP_REQUIRE_SQLITE ?? '').toLowerCase());
   const configuredDbPath = process.env.DEDUP_DB_PATH?.trim();
