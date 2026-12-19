@@ -763,6 +763,9 @@ describe('SQLite multi-process atomicity', () => {
         resolveResult = resolve;
         rejectResult = reject;
       });
+      // Attach immediately: a child may fail before the READY gate is awaited.
+      // The original promise still rejects when later awaited by the test.
+      void resultPromise.catch(() => undefined);
 
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         stdout += chunk;
