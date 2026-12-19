@@ -175,6 +175,8 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       });
 
       const uniqueMarker = `hub-backend-integration-${randomUUID()}`;
+      const logicalOperationId = `operation-${randomUUID()}`;
+      const lostResponseOperationId = `operation-${randomUUID()}`;
       const request = {
         type: 'decision' as const,
         content: uniqueMarker,
@@ -185,14 +187,14 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       };
 
       const [first, concurrentReplay] = await Promise.all([
-        client.save(request),
-        client.save(request),
+        client.save(request, logicalOperationId),
+        client.save(request, logicalOperationId),
       ]);
       persistedIds.add(first.id);
       expect(concurrentReplay).toEqual(first);
       expect(observedIdempotencyKey).toMatch(/^[a-f0-9]{64}$/);
 
-      const sequentialReplay = await client.save(request);
+      const sequentialReplay = await client.save(request, logicalOperationId);
       expect(sequentialReplay).toEqual(first);
 
       // Canonical The-Brain accepts the idempotency header as an optional extension.
@@ -230,7 +232,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const lostResponseMarker = `${uniqueMarker}-lost-response`;
       const lostResponseRequest = { ...request, content: lostResponseMarker };
       dropNextPostResponse = true;
-      await expect(client.save(lostResponseRequest)).rejects.toMatchObject({
+      await expect(client.save(lostResponseRequest, lostResponseOperationId)).rejects.toMatchObject({
         code: 'BRAIN_UNREACHABLE',
       });
       expect(dropNextPostResponse).toBe(false);
@@ -264,8 +266,20 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       await stopBackend(backendProcess);
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
-      const replayAfterRestart = await client.save(lostResponseRequest);
+      const replayAfterRestart = await client.save(lostResponseRequest, lostResponseOperationId);
       expect(replayAfterRestart).toEqual(lostResponseEntry);
+
+      // Replaying the same logical operation after soft delete must fail closed;
+      // a distinct operationId allows a new intentional save of identical content.
+      await client.delete(first.id);
+      persistedIds.delete(first.id);
+      await expect(client.save(request, logicalOperationId)).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 410 },
+      });
+      const newLogicalSave = await client.save(request, `${logicalOperationId}-after-delete`);
+      expect(newLogicalSave.id).not.toBe(first.id);
+      persistedIds.add(newLogicalSave.id);
 
       for (const id of persistedIds) {
         await client.delete(id);
