@@ -173,7 +173,9 @@ describe('BrainClient — API calls', () => {
     });
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:3001/api/brain/identity',
-      expect.objectContaining({ method: undefined }),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer test-key' }),
+      }),
     );
   });
 
