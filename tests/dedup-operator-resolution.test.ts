@@ -745,7 +745,7 @@ describe('quarantine log line', () => {
       expect(await middleware.processInteraction('log-req', 'log-res', { tool: 'api' })).toMatchObject({
         reason: 'outcome_unknown',
       });
-      expect(received).toBe(1);
+      expect(received).toBe(2); // initial write plus read-only receipt resolution
       expect(
         dedup.resolveUnknown(entry.hashPrefix, {
           outcome: 'not_stored',
@@ -766,7 +766,7 @@ describe('quarantine log line', () => {
       await expect(
         middleware.processInteraction('log-req', 'log-res', { tool: 'api' })
       ).resolves.toMatchObject({ saved: true });
-      expect(received).toBe(2); // retry dispatched only after explicit operator resolution
+      expect(received).toBe(3); // retry dispatched only after explicit operator resolution
     } finally {
       middleware.close();
       status = 500;
