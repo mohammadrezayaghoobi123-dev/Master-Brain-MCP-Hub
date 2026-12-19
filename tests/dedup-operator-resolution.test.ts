@@ -590,6 +590,28 @@ describe('dedup-admin CLI', () => {
   });
   afterEach(() => store.close());
 
+  it('refuses production access when the operator CLI cannot verify the Backend tenant identity', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dedup-admin-identity-'));
+    const savedNodeEnv = process.env.NODE_ENV;
+    const savedBinding = process.env.DEDUP_IDENTITY_BINDING_REQUIRED;
+    const savedPath = process.env.DEDUP_DB_PATH;
+    process.env.NODE_ENV = 'production';
+    process.env.DEDUP_IDENTITY_BINDING_REQUIRED = 'true';
+    process.env.DEDUP_DB_PATH = join(dir, 'dedup.sqlite');
+    try {
+      expect(runCli(['list'], { io })).toBe(EXIT_REFUSED);
+      expect(err.join('\\n')).toContain('without an authenticated Backend identity binding');
+    } finally {
+      if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = savedNodeEnv;
+      if (savedBinding === undefined) delete process.env.DEDUP_IDENTITY_BINDING_REQUIRED;
+      else process.env.DEDUP_IDENTITY_BINDING_REQUIRED = savedBinding;
+      if (savedPath === undefined) delete process.env.DEDUP_DB_PATH;
+      else process.env.DEDUP_DB_PATH = savedPath;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('list shows prefixes only and handles the empty case', () => {
     expect(runCli(['list'], { store, io })).toBe(EXIT_OK);
     expect(out.join('\n')).toContain('No quarantined');
@@ -745,7 +767,7 @@ describe('quarantine log line', () => {
       expect(await middleware.processInteraction('log-req', 'log-res', { tool: 'api' })).toMatchObject({
         reason: 'outcome_unknown',
       });
-      expect(received).toBe(1);
+      expect(received).toBe(2); // initial write plus read-only receipt resolution
       expect(
         dedup.resolveUnknown(entry.hashPrefix, {
           outcome: 'not_stored',
@@ -766,7 +788,7 @@ describe('quarantine log line', () => {
       await expect(
         middleware.processInteraction('log-req', 'log-res', { tool: 'api' })
       ).resolves.toMatchObject({ saved: true });
-      expect(received).toBe(2); // retry dispatched only after explicit operator resolution
+      expect(received).toBe(3); // retry dispatched only after explicit operator resolution
     } finally {
       middleware.close();
       status = 500;

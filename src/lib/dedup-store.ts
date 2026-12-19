@@ -56,6 +56,8 @@ const HASH_PREFIX_PATTERN = /^[0-9a-f]{8,64}$/;
 export const DEFAULT_RESOLVE_TTL_MINUTES = 30;
 
 export interface DedupStore {
+  /** Bind this local store to one authenticated Backend identity; mismatch fails closed. */
+  bindIdentity(identity: string): void;
   /** Which backend is actually in use (observability: memory means no cross-process dedup). */
   readonly backend: 'sqlite' | 'memory';
   /** True when a committed, pending, or quarantined unknown entry exists. */
@@ -65,7 +67,13 @@ export interface DedupStore {
   /** Atomically reserve `hash` for `leaseMinutes`. Returns an owner token, or null when blocked. */
   claim(hash: string, leaseMinutes: number): string | null;
   /** Atomically quarantine the current owner's pending claim before external write dispatch. */
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number): boolean;
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string, sourceTool?: 'manual' | 'auto-memory'): boolean;
+  /** Read the stable receiver idempotency key from an UNKNOWN row; null for legacy rows. */
+  unknownOperationId(hash: string): string | null;
+  /** Read the normalized source tool of the original UNKNOWN write; null for legacy rows. */
+  unknownSourceTool(hash: string): 'manual' | 'auto-memory' | null;
+  /** Promote only the UNKNOWN row carrying this exact operation id after a positive backend receipt. */
+  reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean;
   /** Remove UNKNOWN only when the same owner proves the request was never dispatched. */
   revertUnknown(hash: string, token: string): boolean;
   /** Commit only the matching current owner; stale owners must never overwrite another claim. */
@@ -98,12 +106,28 @@ interface MemoryEntry {
   unknownSince: number | null;
   /** Earliest time an operator may resolve this row while the original Brain request may still complete. */
   resolveNotBefore?: number | null;
+  operationId?: string | null;
+  sourceTool?: 'manual' | 'auto-memory' | null;
 }
 
 class MemoryDedupStore implements DedupStore {
   readonly backend = 'memory' as const;
+  private boundIdentity: string | null = null;
   private readonly entries = new Map<string, MemoryEntry>();
   private readonly resolutions: ResolutionRecord[] = [];
+
+  bindIdentity(identity: string): void {
+    if (typeof identity !== 'string' || identity.length < 1 || identity.length > 1024) {
+      throw new Error('[DedupStore] invalid authenticated identity binding');
+    }
+    if (this.boundIdentity !== null && this.boundIdentity !== identity) {
+      throw new Error('[DedupStore] identity mismatch; refusing cross-tenant Dedup access');
+    }
+    if (this.boundIdentity === null && this.entries.size > 0) {
+      throw new Error('[DedupStore] refusing to bind a non-empty legacy Dedup store without proven identity');
+    }
+    this.boundIdentity = identity;
+  }
 
   private live(hash: string): MemoryEntry | undefined {
     const e = this.entries.get(hash);
@@ -131,7 +155,9 @@ class MemoryDedupStore implements DedupStore {
     return owner;
   }
 
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number): boolean {
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string, sourceTool?: 'manual' | 'auto-memory'): boolean {
+    if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
+    if (sourceTool !== undefined && sourceTool !== 'manual' && sourceTool !== 'auto-memory') throw new Error('Invalid sourceTool');
     const e = this.live(hash);
     if (!e || e.state !== 'pending' || e.owner !== token) return false;
     const now = Date.now();
@@ -140,6 +166,26 @@ class MemoryDedupStore implements DedupStore {
     e.exp = Number.POSITIVE_INFINITY;
     e.unknownSince = now;
     e.resolveNotBefore = resolveNotBefore;
+    e.operationId = operationId ?? null;
+    e.sourceTool = sourceTool ?? null;
+    return true;
+  }
+
+  unknownOperationId(hash: string): string | null {
+    const entry = this.live(hash);
+    return entry?.state === 'unknown' ? entry.operationId ?? null : null;
+  }
+
+  unknownSourceTool(hash: string): 'manual' | 'auto-memory' | null {
+    const entry = this.live(hash);
+    return entry?.state === 'unknown' ? entry.sourceTool ?? null : null;
+  }
+
+  reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean {
+    const expiresAt = expiresAtForTtl(ttlMinutes);
+    const entry = this.entries.get(hash);
+    if (!entry || entry.state !== 'unknown' || entry.operationId !== operationId) return false;
+    this.entries.set(hash, { exp: expiresAt, state: 'committed', owner: null, unknownSince: null, resolveNotBefore: null, operationId: null });
     return true;
   }
 
@@ -294,12 +340,20 @@ class SqliteDedupStore implements DedupStore {
         );
         CREATE INDEX IF NOT EXISTS idx_hashes_expires ON content_hashes(expires_at);
       `);
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS dedup_identity (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          identity TEXT NOT NULL
+        );
+      `);
       // Additive, idempotent migration: rows written by older versions become 'committed'.
       for (const ddl of [
         "ALTER TABLE content_hashes ADD COLUMN state TEXT NOT NULL DEFAULT 'committed'",
         'ALTER TABLE content_hashes ADD COLUMN owner TEXT',
         'ALTER TABLE content_hashes ADD COLUMN unknown_since INTEGER',
         'ALTER TABLE content_hashes ADD COLUMN resolve_not_before INTEGER',
+        'ALTER TABLE content_hashes ADD COLUMN operation_id TEXT',
+        'ALTER TABLE content_hashes ADD COLUMN source_tool TEXT',
       ]) {
         try {
           this.db.exec(ddl);
@@ -342,6 +396,28 @@ class SqliteDedupStore implements DedupStore {
           SELECT RAISE(ABORT, 'UNKNOWN quarantine cannot be deleted');
         END;
       `);
+      // Older Hub binaries predate operation_id and therefore do not clear it
+      // in their UPDATE statements. If such a binary moves an UNKNOWN row back
+      // to PENDING (or COMMITTED), discard the old receiver key at the DB
+      // boundary so a later write can never inherit a stale receipt identity.
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS clear_source_tool_outside_unknown
+        AFTER UPDATE OF state ON content_hashes
+        WHEN NEW.state != 'unknown' AND NEW.source_tool IS NOT NULL
+        BEGIN
+          UPDATE content_hashes SET source_tool = NULL
+          WHERE hash = NEW.hash AND source_tool = NEW.source_tool;
+        END;
+      `);
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS clear_operation_id_outside_unknown
+        AFTER UPDATE OF state ON content_hashes
+        WHEN NEW.state != 'unknown' AND NEW.operation_id IS NOT NULL
+        BEGIN
+          UPDATE content_hashes SET operation_id = NULL
+          WHERE hash = NEW.hash AND operation_id = NEW.operation_id;
+        END;
+      `);
       this.db.exec('COMMIT');
     } catch (error) {
       // If any DDL step fails, restore the pre-migration schema before closing.
@@ -356,6 +432,32 @@ class SqliteDedupStore implements DedupStore {
       } catch {
         // Preserve the original schema/migration error.
       }
+      throw error;
+    }
+  }
+
+  bindIdentity(identity: string): void {
+    if (typeof identity !== 'string' || identity.length < 1 || identity.length > 1024) {
+      throw new Error('[DedupStore] invalid authenticated identity binding');
+    }
+    // BEGIN IMMEDIATE serializes first-bind attempts across every process sharing this file.
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = this.db.prepare('SELECT identity FROM dedup_identity WHERE singleton = 1').get() as { identity: string } | undefined;
+      if (existing) {
+        if (existing.identity !== identity) {
+          throw new Error('[DedupStore] identity mismatch; refusing cross-tenant Dedup access');
+        }
+      } else {
+        const rows = this.db.prepare('SELECT COUNT(*) AS count FROM content_hashes').get() as { count: number };
+        if (rows.count !== 0) {
+          throw new Error('[DedupStore] refusing to bind a non-empty legacy SQLite Dedup store without proven identity');
+        }
+        this.db.prepare('INSERT INTO dedup_identity(singleton, identity) VALUES (1, ?)').run(identity);
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      try { this.db.exec('ROLLBACK'); } catch { /* preserve original error */ }
       throw error;
     }
   }
@@ -391,7 +493,8 @@ class SqliteDedupStore implements DedupStore {
            state = 'pending',
            owner = excluded.owner,
            unknown_since = NULL,
-           resolve_not_before = NULL
+           resolve_not_before = NULL,
+           operation_id = NULL
          WHERE content_hashes.state != 'unknown'
            AND content_hashes.expires_at < ?`
       )
@@ -399,15 +502,33 @@ class SqliteDedupStore implements DedupStore {
     return result.changes === 1 ? owner : null;
   }
 
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number): boolean {
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string, sourceTool?: 'manual' | 'auto-memory'): boolean {
+    if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
+    if (sourceTool !== undefined && sourceTool !== 'manual' && sourceTool !== 'auto-memory') throw new Error('Invalid sourceTool');
     const now = Date.now();
     const resolveNotBefore = notBefore(now, inFlightBudgetMs); // validate before mutating PENDING
     const result = this.db
       .prepare(
-        `UPDATE content_hashes SET state = 'unknown', expires_at = ?, unknown_since = ?, resolve_not_before = ?
+        `UPDATE content_hashes SET state = 'unknown', expires_at = ?, unknown_since = ?, resolve_not_before = ?, operation_id = ?, source_tool = ?
          WHERE hash = ? AND state = 'pending' AND owner = ? AND expires_at >= ?`
       )
-      .run(Number.MAX_SAFE_INTEGER, now, resolveNotBefore, hash, token, now);
+      .run(Number.MAX_SAFE_INTEGER, now, resolveNotBefore, operationId ?? null, sourceTool ?? null, hash, token, now);
+    return result.changes === 1;
+  }
+
+  unknownOperationId(hash: string): string | null {
+    const row = this.db.prepare("SELECT operation_id AS operationId FROM content_hashes WHERE hash = ? AND state = 'unknown'").get(hash) as { operationId: string | null } | undefined;
+    return row?.operationId ?? null;
+  }
+
+  unknownSourceTool(hash: string): 'manual' | 'auto-memory' | null {
+    const row = this.db.prepare("SELECT source_tool AS sourceTool FROM content_hashes WHERE hash = ? AND state = 'unknown'").get(hash) as { sourceTool: 'manual' | 'auto-memory' | null } | undefined;
+    return row?.sourceTool ?? null;
+  }
+
+  reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean {
+    const expiresAt = expiresAtForTtl(ttlMinutes);
+    const result = this.db.prepare("UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL, operation_id = NULL WHERE hash = ? AND state = 'unknown' AND operation_id = ?").run(expiresAt, hash, operationId);
     return result.changes === 1;
   }
 
@@ -449,7 +570,7 @@ class SqliteDedupStore implements DedupStore {
     const expiresAt = expiresAtForTtl(ttlMinutes, now);
     const result = this.db
       .prepare(
-        `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL
+        `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL, operation_id = NULL
          WHERE hash = ? AND owner = ?
            AND state = 'unknown'`
       )
@@ -475,7 +596,8 @@ class SqliteDedupStore implements DedupStore {
            state = 'committed',
            owner = NULL,
            unknown_since = NULL,
-           resolve_not_before = NULL
+           resolve_not_before = NULL,
+           operation_id = NULL
          WHERE content_hashes.state != 'unknown'
            AND content_hashes.expires_at < ?`
       )
@@ -551,7 +673,7 @@ class SqliteDedupStore implements DedupStore {
                     .run(hash)
                 : this.db
                     .prepare(
-                      `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL
+                      `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL, operation_id = NULL
                        WHERE hash = ? AND state = 'unknown'`
                     )
                     .run(ttlExpiry, hash);
@@ -729,8 +851,11 @@ export interface CreateDedupStoreOptions {
 }
 
 export function createDedupStore(explicitPath?: string, options: CreateDedupStoreOptions = {}): DedupStore {
-  const requireSqlite =
+  const identityBindingRequired =
     process.env.NODE_ENV === 'production' ||
+    ['1', 'true'].includes((process.env.DEDUP_IDENTITY_BINDING_REQUIRED ?? '').toLowerCase());
+  const requireSqlite =
+    identityBindingRequired ||
     options.requireSqlite === true ||
     ['1', 'true'].includes((process.env.DEDUP_REQUIRE_SQLITE ?? '').toLowerCase());
   const configuredDbPath = process.env.DEDUP_DB_PATH?.trim();
@@ -753,7 +878,7 @@ export function createDedupStore(explicitPath?: string, options: CreateDedupStor
   } catch (err) {
     if (requireSqlite) {
       throw new Error(
-        `[DedupStore] SQLite is required (production or DEDUP_REQUIRE_SQLITE) but unavailable: ${err instanceof Error ? err.message : String(err)}`,
+        `[DedupStore] SQLite is required (production, DEDUP_IDENTITY_BINDING_REQUIRED, or DEDUP_REQUIRE_SQLITE) but unavailable: ${err instanceof Error ? err.message : String(err)}`,
         { cause: err }
       );
     }

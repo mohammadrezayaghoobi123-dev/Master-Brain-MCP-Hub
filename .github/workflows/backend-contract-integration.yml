@@ -1,4 +1,4 @@
-name: Hub to canonical The-Brain integration
+name: Hub to pinned fork Backend PR #11 integration
 
 on:
   push:
@@ -11,29 +11,30 @@ permissions:
   contents: read
 
 concurrency:
-  group: hub-canonical-backend-integration-${{ github.event.pull_request.number || github.ref }}
+  group: hub-pinned-fork-backend-pr11-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   backend-contract:
-    name: Real Hub client against pinned canonical The-Brain
+    name: Real Hub client against pinned fork Backend PR #11
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      BACKEND_COMMIT: cead6d5d00a387bf1fb1516d6e76b637875b37d8
+      BACKEND_COMMIT: 86c3a9972fad1c44e30964ebff1ecfebbba34c9c
       SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
       BRAIN_INTEGRATION_URL: http://127.0.0.1:7071
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
       BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend
       BRAIN_BACKEND_SQLITE_PATH: ${{ github.workspace }}/backend/data/integration.sqlite
       BRAIN_INTEGRATION_REQUIRED: "true"
+      DEDUP_IDENTITY_BINDING_REQUIRED: "true"
     steps:
       - name: Checkout Hub revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Checkout immutable canonical The-Brain feature commit
+      - name: Checkout immutable fork Backend PR #11 commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
@@ -55,7 +56,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm ci --prefix backend --no-audit --no-fund
 
-      - name: Build canonical Backend
+      - name: Build pinned fork Backend PR #11
         run: npm run build --prefix backend
 
       - name: Provision isolated CI service principal
@@ -69,7 +70,7 @@ jobs:
           BRAIN_API_PROJECT_NAME: CI Integration
         run: npm run provision:service --prefix backend
 
-      - name: Run real Hub integration against canonical Backend, including restart
+      - name: Run real Hub integration against pinned fork Backend PR #11, including restart
         env:
           BRAIN_API_ORG_ID: ci-org
           BRAIN_API_USER_ID: ci-service

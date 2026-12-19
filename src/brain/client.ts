@@ -105,6 +105,17 @@ function getNetworkCauseCode(error: unknown): string | undefined {
   return undefined;
 }
 
+export interface BrainServiceIdentity {
+  identityVersion: 1;
+  orgId: string;
+  projectId: string;
+  role: 'service';
+}
+
+export type BrainOperationResolution =
+  | { found: false }
+  | { found: true; entry: BrainEntry; status: 200 | 201 };
+
 export interface BrainClientConfig {
   baseUrl: string;
   apiKey: string;
@@ -245,7 +256,7 @@ export class BrainClient {
       (operationId.length < 1 ||
         operationId.length > 255 ||
         operationId.trim().length === 0 ||
-        !/^[\x20-\x7E]+$/.test(operationId))
+        !/^[\x21-\x7E]+$/.test(operationId))
     ) {
       throw new AppError(
         'VALIDATION_ERROR',
@@ -264,6 +275,41 @@ export class BrainClient {
       });
     }
     return result;
+  }
+
+  async identity(): Promise<BrainServiceIdentity> {
+    const result = await this.request<unknown>('/api/brain/identity');
+    if (
+      !isRecord(result) ||
+      result.identityVersion !== 1 ||
+      typeof result.orgId !== 'string' || result.orgId.trim().length === 0 ||
+      typeof result.projectId !== 'string' || result.projectId.trim().length === 0 ||
+      result.role !== 'service'
+    ) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid authenticated service identity');
+    }
+    return {
+      identityVersion: 1,
+      orgId: result.orgId,
+      projectId: result.projectId,
+      role: 'service',
+    };
+  }
+
+  async resolveOperation(operationId: string): Promise<BrainOperationResolution> {
+    if (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId)) {
+      throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-255 printable ASCII characters and cannot be blank');
+    }
+    const result = await this.request<unknown>('/api/brain/operations/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ operationId }),
+    });
+    if (!isRecord(result)) throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned a malformed operation resolution');
+    if (result.found === false) return { found: false };
+    if (result.found !== true || (result.status !== 200 && result.status !== 201) || !isBrainEntry(result.entry)) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid positive operation receipt');
+    }
+    return { found: true, entry: result.entry, status: result.status };
   }
 
   async search(

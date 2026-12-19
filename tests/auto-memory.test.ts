@@ -254,18 +254,7 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
         status: 400,
         json: async () => ({ message: 'definitive backend rejection' }),
       })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 201,
-        json: async () => ({
-          id: '123e4567-e89b-42d3-a456-426614174000',
-          type: 'decision',
-          content: analysis.summary,
-          tags: analysis.tags,
-          timestamp: new Date().toISOString(),
-          source: { tool: 'manual', session_id: 'save-recovery-session' },
-        }),
-      }) as unknown as typeof fetch;
+      .mockResolvedValueOnce({ status: 200, json: async () => ({ found: false }) }) as unknown as typeof fetch;
 
     try {
       await expect(mw.processInteraction('save retry request', 'save retry response', {
@@ -283,12 +272,124 @@ describe('AutoMemoryMiddleware reservation recovery', () => {
       });
 
       expect(analyze).toHaveBeenCalledTimes(1);
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
       expect(mw.getStatus().sessionCounts['save-recovery-session']).toBeUndefined();
     } finally {
       mw.close();
       _resetBrainClientForTests();
     }
+  });
+});
+
+describe('Auto-Memory backend receipt reconciliation', () => {
+  it('uses the durable claim owner token as the default Backend operation ID', async () => {
+    const dedup = memoryDedup();
+    const markUnknown = vi.spyOn(dedup, 'markUnknown');
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    const analysis = {
+      isImportant: true,
+      type: 'decision' as const,
+      summary: 'Owner-scoped backend operation',
+      tags: ['idempotency'],
+      confidence: 1,
+    };
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174099',
+        type: 'decision',
+        content: analysis.summary,
+        tags: analysis.tags,
+        timestamp: new Date().toISOString(),
+        source: { tool: 'auto-memory' },
+      }),
+    }) as unknown as typeof fetch;
+
+    try {
+      await expect(mw.processInteraction(
+        'owner-scoped request',
+        'owner-scoped response',
+        { tool: 'api', session_id: 'owner-scoped-operation' },
+      )).resolves.toMatchObject({ saved: true });
+
+      expect(markUnknown).toHaveBeenCalledTimes(1);
+      const [, ownerToken, , storedOperationId] = markUnknown.mock.calls[0];
+      expect(ownerToken).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(storedOperationId).toBe(ownerToken);
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'Idempotency-Key': ownerToken,
+          }),
+        }),
+      );
+    } finally {
+      mw.close();
+      _resetBrainClientForTests();
+    }
+  });
+
+  it('recovers a committed write after response loss and process restart without another create', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-auto-reconcile-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const request = 'reconciliation request';
+    const response = 'reconciliation response';
+    const hash = contentHash(request + '\n---\n' + response);
+    let operationId = '';
+    const analysis = { isImportant: true, type: 'decision' as const, summary: 'Recovered committed decision', tags: ['recovery'], confidence: 1 };
+    const entry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision', content: analysis.summary, tags: analysis.tags,
+      timestamp: new Date().toISOString(), source: { tool: 'manual' },
+      metadata: { contentHash: hash },
+    };
+    const firstStore = createDedupStore(dbPath);
+    const first = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, firstStore);
+    vi.spyOn(first as any, 'analyzeImportance').mockResolvedValue(analysis);
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockRejectedValue(new TypeError('socket reset after backend commit')) as unknown as typeof fetch;
+    try {
+      await expect(first.processInteraction(request, response, { tool: 'manual', session_id: 'receipt-restart' })).rejects.toThrow();
+      expect(firstStore.status(hash)).toBe('unknown');
+      operationId = firstStore.unknownOperationId(hash) ?? '';
+      expect(operationId).toMatch(/^[0-9a-f-]{36}$/i);
+    } finally { first.close(); _resetBrainClientForTests(); }
+
+    const secondStore = createDedupStore(dbPath);
+    const second = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, secondStore);
+    const analyze = vi.spyOn(second as any, 'analyzeImportance');
+    global.fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ found: true, entry, status: 201 }) }) as unknown as typeof fetch;
+    try {
+      // A retry can arrive through a different caller tool. Reconciliation
+      // must compare against the original persisted source, not this retry.
+      await expect(second.processInteraction(request, response, { tool: 'api', session_id: 'receipt-restart' }))
+        .resolves.toMatchObject({ saved: false, reason: 'duplicate_reconciled' });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = (global.fetch as any).mock.calls[0];
+      expect(String(url)).toContain('/api/brain/operations/resolve');
+      expect(JSON.parse(String(init.body))).toEqual({ operationId });
+      expect(analyze).not.toHaveBeenCalled();
+      expect(secondStore.status(hash)).toBe('committed');
+    } finally { second.close(); _resetBrainClientForTests(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('keeps UNKNOWN when the resolver reports no receipt', async () => {
+    const dedup = memoryDedup();
+    const hash = contentHash('unknown request\n---\nunknown response');
+    const token = dedup.claim(hash, 2)!;
+    dedup.markUnknown(hash, token, 1000, token);
+    const mw = new AutoMemoryMiddleware({ enabled: true }, dedup);
+    _resetBrainClientForTests();
+    global.fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ found: false }) }) as unknown as typeof fetch;
+    try {
+      await expect(mw.processInteraction('unknown request', 'unknown response', { tool: 'api' }))
+        .resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
+      expect(dedup.status(hash)).toBe('unknown');
+    } finally { mw.close(); _resetBrainClientForTests(); }
   });
 });
 
@@ -482,7 +583,7 @@ describe('AutoMemoryMiddleware durable-save recovery', () => {
         tool: 'manual',
         session_id: 'durable-save-session',
       })).resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
     } finally {
       mw.close();
       _resetBrainClientForTests();
@@ -601,7 +702,7 @@ describe('pre-dispatch transport recovery', () => {
       expect(dedup.status(contentHash('ambiguous reset req\n---\nres'))).toBe('unknown');
       await expect(mw.processInteraction('ambiguous reset req', 'res', { tool: 'manual' }))
         .resolves.toMatchObject({ reason: 'outcome_unknown', retryable: false });
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
     } finally {
       mw.close();
       _resetBrainClientForTests();
@@ -734,6 +835,32 @@ describe('direct Auto-Memory save operation identity', () => {
     } finally {
       mw.close();
       _resetBrainClientForTests();
+    }
+  });
+});
+
+
+describe('tenant identity binding enforcement', () => {
+  it('rejects an in-memory Dedup store when authenticated identity binding is required', async () => {
+    const previousBinding = process.env.DEDUP_IDENTITY_BINDING_REQUIRED;
+    process.env.DEDUP_IDENTITY_BINDING_REQUIRED = '1';
+    const dedup = createMemoryDedupStore();
+    const guarded = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const analyze = vi.spyOn(guarded as any, 'analyzeImportance');
+
+    try {
+      await expect(guarded.processInteraction('identity guard request', 'identity guard response', {
+        tool: 'manual',
+      })).rejects.toMatchObject({ code: 'CONFIGURATION_ERROR' });
+      expect(analyze).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(dedup.size()).toBe(0);
+    } finally {
+      guarded.close();
+      if (previousBinding === undefined) delete process.env.DEDUP_IDENTITY_BINDING_REQUIRED;
+      else process.env.DEDUP_IDENTITY_BINDING_REQUIRED = previousBinding;
     }
   });
 });

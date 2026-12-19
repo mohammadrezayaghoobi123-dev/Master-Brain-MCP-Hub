@@ -66,6 +66,7 @@ export class AutoMemoryMiddleware {
   // cannot all pass the same stale persisted-count check.
   private readonly sessionReservations = new Map<string, number>();
   private readonly dedup: DedupStore;
+  private identityReady: Promise<void> | null = null;
   private purgeTimer: ReturnType<typeof setInterval> | null = null;
   private lastUnknownAlertKey: string | null = null;
 
@@ -109,6 +110,37 @@ export class AutoMemoryMiddleware {
     }
   }
 
+  private async ensureDedupIdentity(): Promise<void> {
+    // Enforce the binding in production and in the explicit real-Backend integration job.
+    // Isolated unit tests that exercise SQLite locking semantics do not configure a Backend
+    // identity and must not accidentally perform network I/O before reaching the behavior under test.
+    const bindingRequired = process.env.NODE_ENV === 'production' ||
+      ['1', 'true'].includes((process.env.DEDUP_IDENTITY_BINDING_REQUIRED ?? '').toLowerCase());
+    if (!bindingRequired) return;
+    if (this.dedup.backend !== 'sqlite') {
+      throw new AppError(
+        'CONFIGURATION_ERROR',
+        'Authenticated tenant identity binding requires persistent SQLite Dedup; refusing in-memory fallback',
+      );
+    }
+    if (!this.identityReady) {
+      this.identityReady = (async () => {
+        const identity = await getBrainClient().identity();
+        const binding = JSON.stringify({
+          identityVersion: identity.identityVersion,
+          orgId: identity.orgId,
+          projectId: identity.projectId,
+          role: identity.role,
+        });
+        this.dedup.bindIdentity(binding);
+      })().catch((error) => {
+        this.identityReady = null;
+        throw error;
+      });
+    }
+    await this.identityReady;
+  }
+
   private getAnthropic(): Anthropic {
     if (!this.anthropic) {
       if (!process.env.ANTHROPIC_API_KEY) {
@@ -132,6 +164,14 @@ export class AutoMemoryMiddleware {
       return { saved: false, reason: 'disabled' };
     }
 
+    // Never touch shared Dedup state until the authenticated Backend scope is verified.
+    await this.ensureDedupIdentity();
+
+    const hash = contentHash(request + '\n---\n' + response);
+    if (operationId !== undefined &&
+      (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId))) {
+      throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-255 printable ASCII characters and cannot be blank');
+    }
     const sessionKey = source.session_id || 'default';
     const count = this.sessionEntries.get(sessionKey) || 0;
     const reserved = this.sessionReservations.get(sessionKey) || 0;
@@ -142,7 +182,6 @@ export class AutoMemoryMiddleware {
     // This reservation is synchronous and therefore atomic within this
     // middleware instance, including across async analysis/save boundaries.
     this.sessionReservations.set(sessionKey, reserved + 1);
-    const hash = contentHash(request + '\n---\n' + response);
     let reservationToken: string | null = null;
     let persisted = false;
     // Once dispatch may begin, the claim is durably quarantined as UNKNOWN and
@@ -155,6 +194,21 @@ export class AutoMemoryMiddleware {
         const state = this.dedup.status(hash);
         if (state === 'committed') return { saved: false, reason: 'duplicate' };
         if (state === 'unknown') {
+          const storedOperationId = this.dedup.unknownOperationId(hash);
+          const storedSourceTool = this.dedup.unknownSourceTool(hash);
+          if (storedOperationId && storedSourceTool) {
+            try {
+              const receipt = await getBrainClient().resolveOperation(storedOperationId);
+              const receiptHash = receipt.found ? receipt.entry.metadata?.contentHash : undefined;
+              if (receipt.found && receiptHash === hash && receipt.entry.source.tool === storedSourceTool) {
+                const reconciled = this.dedup.reconcileUnknown(hash, storedOperationId, this.config.deduplicationWindowMinutes);
+                if (reconciled) return { saved: false, reason: 'duplicate_reconciled' };
+              }
+            } catch (error) {
+              // Missing, malformed, tombstoned, or unreachable receipts never release UNKNOWN.
+              this.logDedupError('receipt-reconciliation', error);
+            }
+          }
           return { saved: false, reason: 'outcome_unknown', retryable: false };
         }
         return { saved: false, reason: 'duplicate_in_flight', retryable: true };
@@ -179,11 +233,21 @@ export class AutoMemoryMiddleware {
         return { saved: false, reason: 'excluded_type', entry: analysis };
       }
 
+      // The receiver idempotency key is scoped to this durable claim, not to
+      // the content hash. UNKNOWN reconciliation reuses this persisted key;
+      // a later claim after the local dedup window gets a fresh key.
+      const stableOperationId = operationId ?? reservationToken;
+      const normalizedSourceTool = source.tool === 'manual' ? 'manual' : 'auto-memory';
       const brain = getBrainClient();
-      // Establish durable quarantine before invoking the external side effect.
-      // If ownership was lost or the transition cannot be confirmed, fail closed:
-      // no Brain request is dispatched.
-      if (!this.dedup.markUnknown(hash, reservationToken, this.brainTimeoutMs * 2 + 1000)) {
+      // Persist the original normalized source together with the UNKNOWN receipt
+      // key before dispatch; retries must not substitute their own caller tool.
+      if (!this.dedup.markUnknown(
+        hash,
+        reservationToken,
+        this.brainTimeoutMs * 2 + 1000,
+        stableOperationId,
+        normalizedSourceTool,
+      )) {
         return { saved: false, reason: 'claim_lost', retryable: false };
       }
       keepClaim = true;
@@ -192,14 +256,14 @@ export class AutoMemoryMiddleware {
           type: analysis.type,
           content: analysis.summary,
           tags: analysis.tags,
-          source: { ...source, tool: source.tool === 'manual' ? 'manual' : 'auto-memory' },
+          source: { ...source, tool: normalizedSourceTool },
           metadata: {
             confidence: analysis.confidence,
             originalRequest: request.substring(0, 500),
             context: analysis.context,
             contentHash: hash,
           },
-        }, operationId);
+        }, stableOperationId);
       } catch (error) {
         // Re-open the retry path only when the HTTP client can prove no connection
         // was established. Timeouts, resets, HTTP errors and malformed 2xx bodies

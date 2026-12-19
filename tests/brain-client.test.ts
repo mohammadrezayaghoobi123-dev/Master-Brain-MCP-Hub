@@ -162,6 +162,23 @@ describe('BrainClient — API calls', () => {
     },
   );
 
+  it('reads and validates authenticated Backend identity', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service' }),
+    });
+    await expect(client.identity()).resolves.toEqual({
+      identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service',
+    });
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://localhost:3001/api/brain/identity',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer test-key' }),
+      }),
+    );
+  });
+
   it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

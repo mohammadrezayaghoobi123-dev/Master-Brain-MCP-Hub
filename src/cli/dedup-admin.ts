@@ -119,6 +119,12 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
         io.err('No persistent SQLite dedup store is configured; there is nothing to resolve. Set DEDUP_DB_PATH or DATA_DIR.');
         return EXIT_REFUSED;
       }
+      const identityBindingRequired = process.env.NODE_ENV === 'production' ||
+        ['1', 'true'].includes((process.env.DEDUP_IDENTITY_BINDING_REQUIRED ?? '').toLowerCase());
+      if (identityBindingRequired) {
+        io.err('Refused: dedup-admin cannot inspect or mutate a production tenant-bound store without an authenticated Backend identity binding. Use an identity-aware operator workflow.');
+        return EXIT_REFUSED;
+      }
     }
     const { positional, flags } = parseFlags(rest);
     const allowedFlags =
