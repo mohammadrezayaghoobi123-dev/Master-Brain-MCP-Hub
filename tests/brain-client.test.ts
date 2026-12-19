@@ -1,10 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { BrainClient } from '../src/brain/client.js';
+import { BrainClient, getBrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
 import { AppError } from '../src/lib/errors.js';
 
 describe('BrainClient', () => {
+  it('rejects missing API credentials at construction', () => {
+    expect(() => new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: '' }))
+      .toThrow('BRAIN_API_KEY is required');
+  });
+  it('fails closed when BRAIN_API_KEY is absent from process configuration', () => {
+    const saved = process.env.BRAIN_API_KEY;
+    delete process.env.BRAIN_API_KEY;
+    _resetBrainClientForTests();
+    try {
+      expect(() => getBrainClient()).toThrow('BRAIN_API_KEY is required');
+    } finally {
+      if (saved === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = saved;
+      _resetBrainClientForTests();
+    }
+  });
+
   it('strips trailing slash from baseUrl', () => {
-    const c = new BrainClient({ baseUrl: 'http://localhost:3001/' });
+    const c = new BrainClient({ baseUrl: 'http://localhost:3001/', apiKey: 'test-key' });
     // @ts-expect-error private
     expect(c.baseUrl).toBe('http://localhost:3001');
   });
@@ -12,6 +29,7 @@ describe('BrainClient', () => {
   it('returns ok:false when server unreachable', async () => {
     const client = new BrainClient({
       baseUrl: 'http://127.0.0.1:1',
+      apiKey: 'test-key',
       timeoutMs: 200,
     });
     const result = await client.health();
@@ -36,13 +54,13 @@ describe('BrainClient — API calls', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'keyword' }),
     });
 
     const result = await client.search('test query');
 
     expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/brain/search'),
+      expect.stringContaining('/api/brain/search?q=test+query&mode=keyword'),
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: 'Bearer test-key',
@@ -50,6 +68,21 @@ describe('BrainClient — API calls', () => {
       })
     );
     expect(result.query).toBe('test');
+  });
+
+  it('preserves an explicitly requested hybrid mode without silently downgrading it', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
+    });
+
+    await client.search('test query', { mode: 'hybrid' });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining('mode=hybrid'),
+      expect.any(Object),
+    );
   });
 
   it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {
@@ -86,6 +119,48 @@ describe('BrainClient — API calls', () => {
     expect(firstHeaders['Idempotency-Key']).toMatch(/^[a-f0-9]{64}$/);
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
   });
+
+  it('uses a caller-stable operation ID unchanged for retries', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: 'operation-entry',
+        type: 'decision',
+        content: 'Stable operation',
+        tags: ['stable'],
+        timestamp: '2026-12-02T00:00:00.000Z',
+        source: { tool: 'manual' },
+      }),
+    });
+    const entry = {
+      type: 'decision' as const,
+      content: 'Stable operation',
+      tags: ['stable'],
+      source: { tool: 'manual' as const },
+    };
+
+    await client.save(entry, 'caller-op-2026-001');
+    await client.save(entry, 'caller-op-2026-001');
+
+    const firstHeaders = mockFetch.mock.calls[0][1].headers as Record<string, string>;
+    const retryHeaders = mockFetch.mock.calls[1][1].headers as Record<string, string>;
+    expect(firstHeaders['Idempotency-Key']).toBe('caller-op-2026-001');
+    expect(retryHeaders['Idempotency-Key']).toBe('caller-op-2026-001');
+  });
+
+  it.each(['', '   ', 'contains\nnewline', 'non-ascii-å', 'x'.repeat(256)])(
+    'rejects invalid caller operation IDs before network access',
+    async (operationId) => {
+      await expect(client.save({
+        type: 'decision',
+        content: 'Invalid operation ID',
+        tags: ['validation'],
+        source: { tool: 'manual' },
+      }, operationId)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
 
   it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
