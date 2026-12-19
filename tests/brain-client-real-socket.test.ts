@@ -131,7 +131,7 @@ describe('BrainClient — real socket transport classification', () => {
       await expect(middleware.processInteraction('redirect-req', 'redirect-res', { tool: 'api' })).rejects.toMatchObject({ code: 'BRAIN_UNREACHABLE' });
       const retry = await middleware.processInteraction('redirect-req', 'redirect-res', { tool: 'api' });
       expect(retry).toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
-      expect(received).toBe(1);
+      expect(received).toBe(2); // original write plus authenticated receipt lookup
     } finally {
       middleware.close();
     }

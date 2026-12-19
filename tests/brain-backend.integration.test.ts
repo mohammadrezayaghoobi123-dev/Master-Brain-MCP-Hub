@@ -1,7 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BrainClient } from '../src/brain/client.js';
+import { BrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
+import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
+import { createDedupStore } from '../src/lib/dedup-store.js';
+import { contentHash } from '../src/lib/hash.js';
 
 const integrationUrl = process.env.BRAIN_INTEGRATION_URL;
 const integrationToken = process.env.BRAIN_INTEGRATION_TOKEN;
@@ -135,6 +141,8 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
     const originalFetch = globalThis.fetch;
     let observedIdempotencyKey: string | undefined;
     let dropNextPostResponse = false;
+    let autoMemoryPostCount = 0;
+    let resolverCount = 0;
     globalThis.fetch = async (input, init) => {
       const requestUrl = typeof input === 'string'
         ? input
@@ -144,6 +152,10 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const isBrainPost = requestUrl === endpoint && (init?.method ?? 'GET').toUpperCase() === 'POST';
       if (isBrainPost) {
         observedIdempotencyKey = new Headers(init?.headers).get('Idempotency-Key') ?? undefined;
+        autoMemoryPostCount += 1;
+      }
+      if (requestUrl.endsWith('/api/brain/operations/resolve') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+        resolverCount += 1;
       }
 
       const response = await originalFetch(input, init);
@@ -290,6 +302,71 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       await waitForBackend(backendProcess);
       const replayAfterRestart = await client.save(lostResponseRequest, lostResponseOperationId);
       expect(replayAfterRestart).toEqual(lostResponseEntry);
+
+      const resolvedAfterRestart = await client.resolveOperation(lostResponseOperationId);
+      expect(resolvedAfterRestart).toMatchObject({ found: true, entry: lostResponseEntry, status: 201 });
+      await client.delete(lostResponseEntry.id);
+      persistedIds.delete(lostResponseEntry.id);
+      await expect(client.resolveOperation(lostResponseOperationId)).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 409 },
+      });
+
+      // End-to-end AutoMemory recovery: the Backend commits the write, the HTTP
+      // response is dropped, then a fresh middleware instance reconciles via the
+      // durable receipt without issuing a second create.
+      const savedBrainUrl = process.env.BRAIN_API_URL;
+      const savedBrainKey = process.env.BRAIN_API_KEY;
+      const dedupDirectory = mkdtempSync(join(tmpdir(), 'master-brain-auto-memory-e2e-'));
+      const dedupPath = join(dedupDirectory, 'dedup.sqlite');
+      const autoRequest = `auto-memory-receipt-request-${randomUUID()}`;
+      const autoResponse = `auto-memory-receipt-response-${randomUUID()}`;
+      const autoHash = contentHash(`${autoRequest}\n---\n${autoResponse}`);
+      const autoSummary = `AutoMemory receipt ${randomUUID()}`;
+      const autoOperationId = `auto-memory-${autoHash}`;
+      const beforeAutoPosts = autoMemoryPostCount;
+      const beforeResolvers = resolverCount;
+      process.env.BRAIN_API_URL = baseUrl;
+      process.env.BRAIN_API_KEY = token;
+      _resetBrainClientForTests();
+      let firstAuto: AutoMemoryMiddleware | undefined;
+      let restartedAuto: AutoMemoryMiddleware | undefined;
+      try {
+        firstAuto = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, createDedupStore(dedupPath));
+        (firstAuto as unknown as { analyzeImportance: () => Promise<unknown> }).analyzeImportance = async () => ({
+          isImportant: true, type: 'decision', summary: autoSummary, tags: ['integration'], confidence: 1,
+        });
+        dropNextPostResponse = true;
+        await expect(firstAuto.processInteraction(autoRequest, autoResponse, { tool: 'api', session_id: 'receipt-e2e' }))
+          .rejects.toMatchObject({ code: 'BRAIN_UNREACHABLE' });
+        expect(dropNextPostResponse).toBe(false);
+        expect(autoMemoryPostCount - beforeAutoPosts).toBe(1);
+        firstAuto.close();
+        firstAuto = undefined;
+        _resetBrainClientForTests(); // recreate the HTTP client as well as the middleware/store
+
+        restartedAuto = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, createDedupStore(dedupPath));
+        (restartedAuto as unknown as { analyzeImportance: () => Promise<unknown> }).analyzeImportance = async () => {
+          throw new Error('analysis must not run when a durable positive receipt exists');
+        };
+        await expect(restartedAuto.processInteraction(autoRequest, autoResponse, { tool: 'api', session_id: 'receipt-e2e' }))
+          .resolves.toMatchObject({ saved: false, reason: 'duplicate_reconciled' });
+        expect(autoMemoryPostCount - beforeAutoPosts).toBe(1);
+        expect(resolverCount - beforeResolvers).toBe(1);
+        expect(observedIdempotencyKey).toBe(autoOperationId);
+        const autoStored = (await client.recent(50)).filter((entry) => entry.content === autoSummary);
+        expect(autoStored).toHaveLength(1);
+        persistedIds.add(autoStored[0].id);
+      } finally {
+        firstAuto?.close();
+        restartedAuto?.close();
+        _resetBrainClientForTests();
+        if (savedBrainUrl === undefined) delete process.env.BRAIN_API_URL;
+        else process.env.BRAIN_API_URL = savedBrainUrl;
+        if (savedBrainKey === undefined) delete process.env.BRAIN_API_KEY;
+        else process.env.BRAIN_API_KEY = savedBrainKey;
+        rmSync(dedupDirectory, { recursive: true, force: true });
+      }
 
       // A replay whose durable result has been soft-deleted must surface as a
       // conflict, never as a success-shaped BrainEntry.
