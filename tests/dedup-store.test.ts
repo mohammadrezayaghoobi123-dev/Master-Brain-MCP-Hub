@@ -101,6 +101,128 @@ describe('SQLiteDedupStore integration', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it.skipIf(!Database)('serializes competing first identity binds across independent Node processes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-identity-race-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const scopeA = JSON.stringify({ identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service' });
+    const scopeB = JSON.stringify({ identityVersion: 1, orgId: 'org-b', projectId: 'project-b', role: 'service' });
+
+    try {
+      // Initialize the schema before the race so this test isolates first binding.
+      const initialized = createDedupStore(dbPath);
+      initialized.close();
+
+      const childScript = `
+        import { createDedupStore } from './src/lib/dedup-store.ts';
+        const [dbPath, identity] = process.argv.slice(1);
+        const store = createDedupStore(dbPath, { requireSqlite: true });
+        process.stdout.write('READY\\n');
+        let input = '';
+        for await (const chunk of process.stdin) {
+          input += chunk.toString();
+          if (input.includes('\\n')) break;
+        }
+        try {
+          if (input.trim() !== 'GO') throw new Error('missing race barrier');
+          store.bindIdentity(identity);
+          process.stdout.write('RESULT:bound\\n');
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (message.includes('identity mismatch')) process.stdout.write('RESULT:mismatch\\n');
+          else {
+            process.stderr.write(message + '\\n');
+            process.stdout.write('RESULT:error\\n');
+            process.exitCode = 2;
+          }
+        } finally {
+          store.close();
+        }
+      `;
+
+      const startChild = (identity: string) => {
+        const child = spawn(
+          process.execPath,
+          ['--import', 'tsx', '--input-type=module', '-e', childScript, dbPath, identity],
+          { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+        let stdout = '';
+        let stderr = '';
+        let ready = false;
+        let resolveReady!: () => void;
+        let rejectReady!: (error: Error) => void;
+        let resolveResult!: (value: string) => void;
+        let rejectResult!: (error: Error) => void;
+        const readyPromise = new Promise<void>((resolve, reject) => {
+          resolveReady = resolve;
+          rejectReady = reject;
+        });
+        const resultPromise = new Promise<string>((resolve, reject) => {
+          resolveResult = resolve;
+          rejectResult = reject;
+        });
+
+        child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+          stdout += chunk;
+          const lines = stdout.split('\\n');
+          if (!ready && lines.includes('READY')) {
+            ready = true;
+            resolveReady();
+          }
+          const resultLine = lines.find((line) => line.startsWith('RESULT:'));
+          if (resultLine) resolveResult(resultLine.slice('RESULT:'.length));
+        });
+        child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+        child.once('error', (error) => {
+          rejectReady(error);
+          rejectResult(error);
+        });
+        child.once('close', (code) => {
+          if (code !== 0) {
+            const error = new Error(`identity-bind child failed (${code}): ${stderr}`);
+            rejectReady(error);
+            rejectResult(error);
+          } else if (!stdout.split('\\n').some((line) => line.startsWith('RESULT:'))) {
+            rejectResult(new Error(`identity-bind child exited without a result: ${stdout}`));
+          }
+        });
+        return { child, readyPromise, resultPromise };
+      };
+
+      const workers = [startChild(scopeA), startChild(scopeB)];
+      const timeout = setTimeout(() => {
+        for (const worker of workers) worker.child.kill('SIGKILL');
+      }, 10_000);
+
+      try {
+        await Promise.all(workers.map((worker) => worker.readyPromise));
+        for (const worker of workers) worker.child.stdin.write('GO\\n');
+
+        const results = await Promise.all(workers.map((worker) => worker.resultPromise));
+        expect(results.filter((result) => result === 'bound')).toHaveLength(1);
+        expect(results.filter((result) => result === 'mismatch')).toHaveLength(1);
+        expect(results.every((result) => result === 'bound' || result === 'mismatch')).toBe(true);
+
+        // A fresh third connection must observe exactly the winner and reject the loser.
+        const verification = createDedupStore(dbPath);
+        try {
+          const winner = results[0] === 'bound' ? scopeA : scopeB;
+          const loser = results[0] === 'mismatch' ? scopeA : scopeB;
+          expect(() => verification.bindIdentity(winner)).not.toThrow();
+          expect(() => verification.bindIdentity(loser)).toThrow(/identity mismatch/);
+        } finally {
+          verification.close();
+        }
+      } finally {
+        clearTimeout(timeout);
+        for (const worker of workers) {
+          if (worker.child.exitCode === null && !worker.child.killed) worker.child.kill('SIGTERM');
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
   it.skipIf(!Database)('refuses to assign a new identity to a legacy non-empty SQLite Dedup file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-legacy-identity-'));
     const dbPath = join(dir, 'dedup.sqlite');
