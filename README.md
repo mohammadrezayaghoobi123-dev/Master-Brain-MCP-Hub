@@ -55,13 +55,15 @@ npm start
     "command": "node",
     "args": ["/absolute/path/to/Master-Brain-MCP-Hub/dist/index.js"],
     "env": {
-      "BRAIN_API_URL": "http://localhost:3001",
+      "BRAIN_API_URL": "http://127.0.0.1:7071",
       "BRAIN_API_KEY": "your-backend-api-token",
       "ANTHROPIC_API_KEY": "sk-ant-xxxxx"
     }
   }
 }
 ```
+
+Use `127.0.0.1:7071` only when Hub and Backend share the same host network namespace. For separate containers or machines, set `BRAIN_API_URL` to the Backend's reachable private service DNS/IP and configure Backend `BRAIN_HOST=0.0.0.0` only on a protected private network.
 
 Do **not** embed production hostnames or secrets in tracked files.
 
