@@ -8,16 +8,42 @@ describe('BrainClient', () => {
       .toThrow('BRAIN_API_KEY is required');
   });
   it('fails closed when BRAIN_API_KEY is absent from process configuration', () => {
-    const saved = process.env.BRAIN_API_KEY;
+    const savedKey = process.env.BRAIN_API_KEY;
+    const savedUrl = process.env.BRAIN_API_URL;
+    process.env.BRAIN_API_URL = 'http://127.0.0.1:7071';
     delete process.env.BRAIN_API_KEY;
     _resetBrainClientForTests();
     try {
       expect(() => getBrainClient()).toThrow('BRAIN_API_KEY is required');
     } finally {
-      if (saved === undefined) delete process.env.BRAIN_API_KEY;
-      else process.env.BRAIN_API_KEY = saved;
+      if (savedKey === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = savedKey;
+      if (savedUrl === undefined) delete process.env.BRAIN_API_URL;
+      else process.env.BRAIN_API_URL = savedUrl;
       _resetBrainClientForTests();
     }
+  });
+
+  it('fails closed when BRAIN_API_URL is absent instead of defaulting to localhost', () => {
+    const savedKey = process.env.BRAIN_API_KEY;
+    const savedUrl = process.env.BRAIN_API_URL;
+    process.env.BRAIN_API_KEY = 'test-key';
+    delete process.env.BRAIN_API_URL;
+    _resetBrainClientForTests();
+    try {
+      expect(() => getBrainClient()).toThrow('BRAIN_API_URL is required');
+    } finally {
+      if (savedKey === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = savedKey;
+      if (savedUrl === undefined) delete process.env.BRAIN_API_URL;
+      else process.env.BRAIN_API_URL = savedUrl;
+      _resetBrainClientForTests();
+    }
+  });
+
+  it('rejects an empty Backend URL at construction', () => {
+    expect(() => new BrainClient({ baseUrl: '', apiKey: 'test-key' }))
+      .toThrow('BRAIN_API_URL is required');
   });
 
   it('strips trailing slash from baseUrl', () => {
