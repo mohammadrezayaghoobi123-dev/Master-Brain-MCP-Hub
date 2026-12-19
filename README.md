@@ -132,6 +132,8 @@ See `.env.example`. Critical variables:
 | `AUTO_MEMORY_MIN_CONFIDENCE` | `0.0`–`1.0` |
 | `AUTO_MEMORY_MODEL` | Anthropic model id |
 | `DATA_DIR` / `DEDUP_DB_PATH` | Persistent dedup store location |
+| `DEDUP_IDENTITY_BINDING_REQUIRED` | Set to `1` in staging and persistent non-production deployments; production enforces authenticated Backend scope binding automatically |
+| `NODE_ENV` | In `production`, requires SQLite, an absolute persistent DB path, and authenticated tenant identity binding |
 
 ## Development
 
