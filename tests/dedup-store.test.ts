@@ -147,6 +147,7 @@ describe('SQLiteDedupStore integration', () => {
         );
         let stdout = '';
         let stderr = '';
+        let resultValue: string | null = null;
         let ready = false;
         let resolveReady!: () => void;
         let rejectReady!: (error: Error) => void;
@@ -169,7 +170,7 @@ describe('SQLiteDedupStore integration', () => {
             resolveReady();
           }
           const resultLine = lines.find((line) => line.startsWith('RESULT:'));
-          if (resultLine) resolveResult(resultLine.slice('RESULT:'.length));
+          if (resultLine) resultValue = resultLine.slice('RESULT:'.length);
         });
         child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
         child.once('error', (error) => {
@@ -181,8 +182,10 @@ describe('SQLiteDedupStore integration', () => {
             const error = new Error(`identity-bind child failed (${code}): ${stderr}`);
             rejectReady(error);
             rejectResult(error);
-          } else if (!stdout.split(String.fromCharCode(10)).some((line) => line.startsWith('RESULT:'))) {
+          } else if (resultValue === null) {
             rejectResult(new Error(`identity-bind child exited without a result: ${stdout}`));
+          } else {
+            resolveResult(resultValue);
           }
         });
         return { child, readyPromise, resultPromise };
