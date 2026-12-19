@@ -289,7 +289,7 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     const response = 'reconciliation response';
     const hash = contentHash(request + '\n---\n' + response);
     const operationId = `auto-memory-${hash}`;
-    const analysis = { summary: 'Recovered committed decision', tags: ['recovery'] };
+    const analysis = { isImportant: true, type: 'decision' as const, summary: 'Recovered committed decision', tags: ['recovery'], confidence: 1 };
     const entry = {
       id: '123e4567-e89b-42d3-a456-426614174000',
       type: 'decision', content: analysis.summary, tags: analysis.tags,
