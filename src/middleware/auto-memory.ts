@@ -168,8 +168,8 @@ export class AutoMemoryMiddleware {
     await this.ensureDedupIdentity();
 
     const hash = contentHash(request + '\n---\n' + response);
-    const stableOperationId = operationId ?? `auto-memory-${hash}`;
-    if (stableOperationId.length < 1 || stableOperationId.length > 255 || stableOperationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(stableOperationId)) {
+    if (operationId !== undefined &&
+      (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId))) {
       throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-255 printable ASCII characters and cannot be blank');
     }
     const sessionKey = source.session_id || 'default';
@@ -233,6 +233,10 @@ export class AutoMemoryMiddleware {
         return { saved: false, reason: 'excluded_type', entry: analysis };
       }
 
+      // The receiver idempotency key is scoped to this durable claim, not to
+      // the content hash. UNKNOWN reconciliation reuses this persisted key;
+      // a later claim after the local dedup window gets a fresh key.
+      const stableOperationId = operationId ?? reservationToken;
       const brain = getBrainClient();
       // Establish durable quarantine before invoking the external side effect.
       // If ownership was lost or the transition cannot be confirmed, fail closed:
