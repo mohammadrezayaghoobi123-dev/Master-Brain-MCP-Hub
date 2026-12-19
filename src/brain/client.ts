@@ -123,6 +123,9 @@ export class BrainClient {
   private readonly timeoutMs: number;
 
   constructor(config: BrainClientConfig) {
+    if (typeof config.baseUrl !== 'string' || config.baseUrl.trim().length === 0) {
+      throw new AppError('CONFIGURATION_ERROR', 'BRAIN_API_URL is required for BrainClient');
+    }
     if (typeof config.apiKey !== 'string' || config.apiKey.trim().length === 0) {
       throw new AppError('CONFIGURATION_ERROR', 'BRAIN_API_KEY is required for BrainClient');
     }
@@ -312,10 +315,10 @@ let brainClient: BrainClient | null = null;
 
 export function getBrainClient(): BrainClient {
   if (!brainClient) {
-    const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:3001';
+    const baseUrl = process.env.BRAIN_API_URL;
     const apiKey = process.env.BRAIN_API_KEY;
     const timeoutMs = Number(process.env.BRAIN_TIMEOUT_MS) || 30_000;
-    brainClient = new BrainClient({ baseUrl, apiKey: apiKey ?? '', timeoutMs });
+    brainClient = new BrainClient({ baseUrl: baseUrl ?? '', apiKey: apiKey ?? '', timeoutMs });
   }
   return brainClient;
 }
