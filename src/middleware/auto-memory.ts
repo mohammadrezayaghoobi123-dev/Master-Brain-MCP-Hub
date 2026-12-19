@@ -134,7 +134,7 @@ export class AutoMemoryMiddleware {
 
     const hash = contentHash(request + '\n---\n' + response);
     const stableOperationId = operationId ?? `auto-memory-${hash}`;
-    if (stableOperationId.length < 1 || stableOperationId.length > 255 || stableOperationId.trim().length === 0 || !/^[\x20-\x7E]+$/.test(stableOperationId)) {
+    if (stableOperationId.length < 1 || stableOperationId.length > 255 || stableOperationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(stableOperationId)) {
       throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-255 printable ASCII characters and cannot be blank');
     }
     const sessionKey = source.session_id || 'default';
