@@ -102,7 +102,7 @@ MCP stdio has no access to the chat transcript. Persist durable knowledge by cal
 }
 ```
 
-Typical places: SessionEnd hook, after a verified fix, or when the agent records a decision. Generate `operationId` once for a logical save and reuse it for retries; omit it to retain legacy content-derived idempotency. Auto-Memory's local content-hash deduplication still applies, so `operationId` does not force duplicate observations to be saved.
+Typical places: SessionEnd hook, after a verified fix, or when the agent records a decision. Generate `operationId` once for a logical save and reuse it for retries. When Auto-Memory is called without a caller ID, it uses the UUID of its durable claim as the Backend idempotency key and persists that exact key with the `UNKNOWN` transition. Receipt reconciliation after response loss reuses the stored key; a later new claim after the local content-deduplication window gets a new key, so the Backend receipt does not silently extend that window. Auto-Memory's local content-hash deduplication still applies, so `operationId` does not force duplicate observations to be saved.
 
 ## Auto-Memory behaviour
 
