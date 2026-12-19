@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - fix/require-brain-api-key-20261218
+      - feature/brain-backend-contract-v1-20261218
   pull_request:
     branches:
       - main
+      - fix/require-brain-api-key-20261218
   workflow_dispatch:
 
 permissions:
