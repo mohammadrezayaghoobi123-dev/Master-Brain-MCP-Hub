@@ -122,7 +122,7 @@ See `.env.example`. Critical variables:
 
 | Variable | Purpose |
 |----------|---------|
-| `BRAIN_API_URL` | Backend base URL |
+| `BRAIN_API_URL` | Required reachable Backend URL; no implicit localhost default, because Hub and Backend may run in separate containers/processes |
 | `BRAIN_API_KEY` | Required Bearer token for protected Backend routes; must match `API_TOKEN` on Master_Brain Backend |
 | `ANTHROPIC_API_KEY` | Required if Auto-Memory enabled |
 | `AUTO_MEMORY_ENABLED` | `true` / `false` |
