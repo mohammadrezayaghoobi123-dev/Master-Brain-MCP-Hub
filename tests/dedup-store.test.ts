@@ -10,6 +10,7 @@ const require = createRequire(import.meta.url);
 const Database = (() => {
   try {
     return require('better-sqlite3') as new (path: string) => {
+      exec(sql: string): void;
       prepare(sql: string): { run(...params: unknown[]): unknown; get(...params: unknown[]): unknown };
       close(): void;
     };
@@ -354,6 +355,55 @@ describe('SQLiteDedupStore integration', () => {
         expect(reopened.status(hash)).toBe('unknown');
         expect(reopened.unknownOperationId(hash)).toBe(operationId);
         expect(reopened.unknownSourceTool(hash)).toBe('manual');
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  
+  it.skipIf(!Database)('migrates a genuine pre-state SQLite schema and preserves legacy rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-pre-state-migration-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const legacyHash = 'legacy-pre-state-hash';
+    try {
+      // Recreate the actual two-column schema used before stateful Dedup migrations.
+      const legacy = new Database!(dbPath);
+      try {
+        legacy.exec(`
+          CREATE TABLE content_hashes (
+            hash TEXT PRIMARY KEY,
+            expires_at INTEGER NOT NULL
+          );
+          CREATE INDEX idx_hashes_expires ON content_hashes(expires_at);
+        `);
+        legacy.prepare('INSERT INTO content_hashes(hash, expires_at) VALUES (?, ?)').run(
+          legacyHash,
+          Date.now() + 60_000
+        );
+      } finally {
+        legacy.close();
+      }
+
+      // First open performs the additive migration; old rows must become committed,
+      // never silently disappear or acquire a tenant identity by inference.
+      const migrated = createDedupStore(dbPath);
+      try {
+        expect(migrated.status(legacyHash)).toBe('committed');
+        expect(migrated.has(legacyHash)).toBe(true);
+        expect(() => migrated.bindIdentity('scope-a')).toThrow(/non-empty legacy SQLite Dedup store/);
+      } finally {
+        migrated.close();
+      }
+
+      // A second open proves the migration is idempotent and preserves the same row.
+      const reopened = createDedupStore(dbPath);
+      try {
+        expect(reopened.status(legacyHash)).toBe('committed');
+        expect(reopened.has(legacyHash)).toBe(true);
+        expect(reopened.size()).toBe(1);
       } finally {
         reopened.close();
       }
