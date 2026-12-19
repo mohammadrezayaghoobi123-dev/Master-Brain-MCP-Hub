@@ -163,7 +163,7 @@ describe('SQLiteDedupStore integration', () => {
 
         child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
           stdout += chunk;
-          const lines = stdout.split('\\n');
+          const lines = stdout.split('\n');
           if (!ready && lines.includes('READY')) {
             ready = true;
             resolveReady();
@@ -181,7 +181,7 @@ describe('SQLiteDedupStore integration', () => {
             const error = new Error(`identity-bind child failed (${code}): ${stderr}`);
             rejectReady(error);
             rejectResult(error);
-          } else if (!stdout.split('\\n').some((line) => line.startsWith('RESULT:'))) {
+          } else if (!stdout.split('\n').some((line) => line.startsWith('RESULT:'))) {
             rejectResult(new Error(`identity-bind child exited without a result: ${stdout}`));
           }
         });
@@ -195,7 +195,7 @@ describe('SQLiteDedupStore integration', () => {
 
       try {
         await Promise.all(workers.map((worker) => worker.readyPromise));
-        for (const worker of workers) worker.child.stdin.write('GO\\n');
+        for (const worker of workers) worker.child.stdin.write('GO\n');
 
         const results = await Promise.all(workers.map((worker) => worker.resultPromise));
         expect(results.filter((result) => result === 'bound')).toHaveLength(1);
