@@ -6,10 +6,16 @@ import { createRequire } from 'node:module';
 import { createDedupStore } from '../src/lib/dedup-store.js';
 
 const require = createRequire(import.meta.url);
-const Database = require('better-sqlite3') as new (path: string) => {
-  prepare(sql: string): { run(...params: unknown[]): unknown; get(...params: unknown[]): unknown };
-  close(): void;
-};
+const Database = (() => {
+  try {
+    return require('better-sqlite3') as new (path: string) => {
+      prepare(sql: string): { run(...params: unknown[]): unknown; get(...params: unknown[]): unknown };
+      close(): void;
+    };
+  } catch {
+    return null;
+  }
+})();
 
 describe('SQLiteDedupStore integration', () => {
   it('opens a real SQLite database and persists hashes across reopen', () => {
@@ -38,7 +44,7 @@ describe('SQLiteDedupStore integration', () => {
     }
   });
 
-  it('clears stale operation ids when a legacy writer moves UNKNOWN back to PENDING', () => {
+  it.skipIf(!Database)('clears stale operation ids when a legacy writer moves UNKNOWN back to PENDING', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-legacy-writer-'));
     const dbPath = join(dir, 'dedup.sqlite');
     const hash = 'd'.repeat(64);
@@ -51,7 +57,7 @@ describe('SQLiteDedupStore integration', () => {
 
       // Simulate a pre-PR binary: it updates state/lease metadata but does not
       // know that operation_id exists and therefore cannot clear that column.
-      const legacyDb = new Database(dbPath);
+      const legacyDb = new Database!(dbPath);
       try {
         legacyDb.prepare(
           "UPDATE content_hashes SET state = 'pending', owner = ?, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL WHERE hash = ?"
