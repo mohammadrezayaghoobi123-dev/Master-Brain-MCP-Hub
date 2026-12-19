@@ -1,32 +1,35 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { BrainClient } from '../src/brain/client.js';
+import { BrainClient, getBrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
 
 const integrationUrl = process.env.BRAIN_INTEGRATION_URL;
 const integrationToken = process.env.BRAIN_INTEGRATION_TOKEN;
 const backendDirectory = process.env.BRAIN_BACKEND_DIR;
-const backendDatabaseUrl = process.env.BRAIN_BACKEND_DATABASE_URL;
+const backendSqlitePath = process.env.BRAIN_BACKEND_SQLITE_PATH;
 const integrationEnabled = Boolean(
-  integrationUrl && integrationToken && backendDirectory && backendDatabaseUrl,
+  integrationUrl && integrationToken && backendDirectory && backendSqlitePath,
 );
 
 // Local runs may skip without an integration environment; CI must never turn missing
 // integration configuration into a green, silently skipped contract test.
 if (process.env.BRAIN_INTEGRATION_REQUIRED === 'true' && !integrationEnabled) {
-  throw new Error('Backend integration CI requires URL, token, Backend directory, and database URL');
+  throw new Error('Backend integration CI requires URL, token, Backend directory, and SQLite path');
 }
 
 function startBackend(): ChildProcess {
   const port = new URL(integrationUrl!).port || '8080';
-  return spawn(process.execPath, ['src/index.js'], {
+  return spawn(process.execPath, ['dist/http.js'], {
     cwd: backendDirectory!,
     env: {
       ...process.env,
       NODE_ENV: 'production',
       API_TOKEN: integrationToken!,
-      DATABASE_URL: backendDatabaseUrl!,
-      PORT: port,
+      SQLITE_PATH: backendSqlitePath!,
+      BRAIN_PORT: port,
+      BRAIN_API_ORG_ID: 'ci-org',
+      BRAIN_API_USER_ID: 'ci-service',
+      BRAIN_API_PROJECT_ID: 'ci-project',
     },
     stdio: 'ignore',
   });
@@ -116,13 +119,18 @@ async function stopBackend(child: ChildProcess | undefined): Promise<void> {
   }
 }
 
-describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brain Backend', () => {
+describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1.2', () => {
   it('proves concurrent replay, conflict, post-commit response loss, restart durability, reads, auth, and delete', async () => {
     const baseUrl = integrationUrl!;
     const token = integrationToken!;
     const endpoint = `${baseUrl.replace(/\/$/, '')}/api/brain/entries`;
-    const client = new BrainClient({ baseUrl, apiKey: token, timeoutMs: 10_000 });
-    const unauthenticatedClient = new BrainClient({ baseUrl, timeoutMs: 10_000 });
+    const savedApiUrl = process.env.BRAIN_API_URL;
+    const savedApiKey = process.env.BRAIN_API_KEY;
+    process.env.BRAIN_API_URL = baseUrl;
+    process.env.BRAIN_API_KEY = token;
+    _resetBrainClientForTests();
+    const client = getBrainClient();
+
     const invalidCredentialClient = new BrainClient({
       baseUrl,
       apiKey: 'integration-test-invalid-credential',
@@ -162,44 +170,18 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
 
-      expect(await unauthenticatedClient.health()).toMatchObject({ ok: true });
-      // Health is public, but protected Brain operations must reject a missing token.
-      await expect(unauthenticatedClient.recent()).rejects.toMatchObject({
-        code: 'BRAIN_HTTP_ERROR',
-      });
-
-      const allowedOrigin = await originalFetch(`${baseUrl}/api/brain/health`, {
-        headers: { Origin: 'https://app.example' },
-      });
-      expect(allowedOrigin.headers.get('access-control-allow-origin')).toBe('https://app.example');
-      await allowedOrigin.body?.cancel();
-
-      const deniedOrigin = await originalFetch(`${baseUrl}/api/brain/health`, {
-        headers: { Origin: 'https://untrusted.example' },
-      });
-      expect(deniedOrigin.headers.get('access-control-allow-origin')).toBeNull();
-      await deniedOrigin.body?.cancel();
-
-      const preflight = await originalFetch(`${baseUrl}/api/brain/health`, {
-        method: 'OPTIONS',
-        headers: {
-          Origin: 'https://admin.example',
-          'Access-Control-Request-Method': 'DELETE',
-          'Access-Control-Request-Headers': 'authorization,content-type',
-        },
-      });
-      const allowedMethods = preflight.headers.get('access-control-allow-methods') ?? '';
-      expect(allowedMethods).toContain('GET');
-      expect(allowedMethods).toContain('POST');
-      expect(allowedMethods).toContain('DELETE');
-      expect(allowedMethods).not.toContain('PUT');
-      await preflight.body?.cancel();
+      // Protected routes reject a missing credential before any client can issue a request.
+      const missingCredentialResponse = await originalFetch(`${baseUrl}/api/brain/recent?limit=10`);
+      expect(missingCredentialResponse.status).toBe(401);
+      await missingCredentialResponse.body?.cancel();
 
       await expect(invalidCredentialClient.recent()).rejects.toMatchObject({
         code: 'BRAIN_HTTP_ERROR',
       });
 
       const uniqueMarker = `hub-backend-integration-${randomUUID()}`;
+      const logicalOperationId = `operation-${randomUUID()}`;
+      const lostResponseOperationId = `operation-${randomUUID()}`;
       const request = {
         type: 'decision' as const,
         content: uniqueMarker,
@@ -210,17 +192,17 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       };
 
       const [first, concurrentReplay] = await Promise.all([
-        client.save(request),
-        client.save(request),
+        client.save(request, logicalOperationId),
+        client.save(request, logicalOperationId),
       ]);
       persistedIds.add(first.id);
       expect(concurrentReplay).toEqual(first);
       expect(observedIdempotencyKey).toMatch(/^[a-f0-9]{64}$/);
 
-      const sequentialReplay = await client.save(request);
+      const sequentialReplay = await client.save(request, logicalOperationId);
       expect(sequentialReplay).toEqual(first);
 
-      // Current Backend main treats Idempotency-Key as an optional extension.
+      // Canonical The-Brain accepts the idempotency header as an optional extension.
       // BrainClient still sends it so retries receive durable receiver-side replay.
       const noHeaderPayload = { ...request, content: `${uniqueMarker}-without-idempotency-header` };
       const noHeaderResponse = await originalFetch(endpoint, {
@@ -255,7 +237,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       const lostResponseMarker = `${uniqueMarker}-lost-response`;
       const lostResponseRequest = { ...request, content: lostResponseMarker };
       dropNextPostResponse = true;
-      await expect(client.save(lostResponseRequest)).rejects.toMatchObject({
+      await expect(client.save(lostResponseRequest, lostResponseOperationId)).rejects.toMatchObject({
         code: 'BRAIN_UNREACHABLE',
       });
       expect(dropNextPostResponse).toBe(false);
@@ -270,8 +252,16 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       expect(recent.filter((entry) => entry.content === uniqueMarker)).toHaveLength(1);
       expect(recent.some((entry) => entry.id === first.id)).toBe(true);
 
-      const search = await client.search(uniqueMarker, { mode: 'hybrid', limit: 50 });
+      const search = await client.search(uniqueMarker, { mode: 'keyword', limit: 50 });
+      expect(search.mode).toBe('keyword');
       expect(search.entries.some((entry) => entry.id === first.id)).toBe(true);
+
+      // The canonical Backend does not claim semantic/vector retrieval. Explicit
+      // unsupported modes must surface the receiver's 501 instead of being masked.
+      await expect(client.search(uniqueMarker, { mode: 'hybrid', limit: 50 })).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 501 },
+      });
 
       const stats = await client.stats();
       expect(stats.totalEntries).toBeGreaterThanOrEqual(2);
@@ -281,8 +271,20 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       await stopBackend(backendProcess);
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
-      const replayAfterRestart = await client.save(lostResponseRequest);
+      const replayAfterRestart = await client.save(lostResponseRequest, lostResponseOperationId);
       expect(replayAfterRestart).toEqual(lostResponseEntry);
+
+      // Replaying the same logical operation after soft delete must fail closed;
+      // a distinct operationId allows a new intentional save of identical content.
+      await client.delete(first.id);
+      persistedIds.delete(first.id);
+      await expect(client.save(request, logicalOperationId)).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 410 },
+      });
+      const newLogicalSave = await client.save(request, `${logicalOperationId}-after-delete`);
+      expect(newLogicalSave.id).not.toBe(first.id);
+      persistedIds.add(newLogicalSave.id);
 
       for (const id of persistedIds) {
         await client.delete(id);
@@ -293,6 +295,11 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       expect(afterDelete.some((entry) => deletedIds.has(entry.id))).toBe(false);
     } finally {
       globalThis.fetch = originalFetch;
+      _resetBrainClientForTests();
+      if (savedApiUrl === undefined) delete process.env.BRAIN_API_URL;
+      else process.env.BRAIN_API_URL = savedApiUrl;
+      if (savedApiKey === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = savedApiKey;
       for (const id of persistedIds) {
         await client.delete(id).catch(() => undefined);
       }

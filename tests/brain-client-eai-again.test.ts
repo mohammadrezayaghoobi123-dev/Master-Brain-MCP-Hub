@@ -9,7 +9,7 @@ describe('BrainClient — Fetch DNS error classification', () => {
     const cause = Object.assign(new Error('temporary name resolution failure'), { code: 'EAI_AGAIN' });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed', { cause })));
 
-    const client = new BrainClient({ baseUrl: 'http://brain.invalid', timeoutMs: 1000 });
+    const client = new BrainClient({ baseUrl: 'http://brain.invalid', apiKey: 'test-key', timeoutMs: 1000 });
     let caught: unknown;
     try {
       await client.save({ type: 'decision', content: 'test', tags: [], source: { tool: 'api' } });
