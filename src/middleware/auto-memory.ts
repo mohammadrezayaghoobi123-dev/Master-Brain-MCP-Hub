@@ -66,6 +66,7 @@ export class AutoMemoryMiddleware {
   // cannot all pass the same stale persisted-count check.
   private readonly sessionReservations = new Map<string, number>();
   private readonly dedup: DedupStore;
+  private identityReady: Promise<void> | null = null;
   private purgeTimer: ReturnType<typeof setInterval> | null = null;
   private lastUnknownAlertKey: string | null = null;
 
@@ -109,6 +110,28 @@ export class AutoMemoryMiddleware {
     }
   }
 
+  private async ensureDedupIdentity(): Promise<void> {
+    // Production is required to use SQLite. Memory stores remain useful for isolated unit tests,
+    // but cannot provide cross-process persistence or tenant-sharing guarantees.
+    if (this.dedup.backend !== 'sqlite') return;
+    if (!this.identityReady) {
+      this.identityReady = (async () => {
+        const identity = await getBrainClient().identity();
+        const binding = JSON.stringify({
+          identityVersion: identity.identityVersion,
+          orgId: identity.orgId,
+          projectId: identity.projectId,
+          role: identity.role,
+        });
+        this.dedup.bindIdentity(binding);
+      })().catch((error) => {
+        this.identityReady = null;
+        throw error;
+      });
+    }
+    await this.identityReady;
+  }
+
   private getAnthropic(): Anthropic {
     if (!this.anthropic) {
       if (!process.env.ANTHROPIC_API_KEY) {
@@ -131,6 +154,9 @@ export class AutoMemoryMiddleware {
     if (!this.config.enabled) {
       return { saved: false, reason: 'disabled' };
     }
+
+    // Never touch shared Dedup state until the authenticated Backend scope is verified.
+    await this.ensureDedupIdentity();
 
     const hash = contentHash(request + '\n---\n' + response);
     const stableOperationId = operationId ?? `auto-memory-${hash}`;
