@@ -272,9 +272,9 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const replayAfterLostResponse = await client.save(lostResponseRequest, lostResponseOperationId);
       expect(replayAfterLostResponse).toEqual(lostResponseEntry);
 
-      // The managed-process job additionally proves replay across a Backend restart.
+      // The managed-process job proves replay durability across a Backend restart.
       // The private-container job uses an externally managed Backend container and
-      // proves the same contract across a real container network instead.
+      // verifies cross-network replay only; it does not exercise a Backend restart.
       if (process.env.BRAIN_INTEGRATION_EXTERNAL !== 'true') {
         await stopBackend(backendProcess);
         backendProcess = startBackend();
