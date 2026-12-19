@@ -116,22 +116,22 @@ describe('SQLiteDedupStore integration', () => {
         import { createDedupStore } from './src/lib/dedup-store.ts';
         const [dbPath, identity] = process.argv.slice(1);
         const store = createDedupStore(dbPath, { requireSqlite: true });
-        process.stdout.write('READY\\n');
+        process.stdout.write('READY' + String.fromCharCode(10));
         let input = '';
         for await (const chunk of process.stdin) {
           input += chunk.toString();
-          if (input.includes('\\n')) break;
+          if (input.includes(String.fromCharCode(10))) break;
         }
         try {
           if (input.trim() !== 'GO') throw new Error('missing race barrier');
           store.bindIdentity(identity);
-          process.stdout.write('RESULT:bound\\n');
+          process.stdout.write('RESULT:bound' + String.fromCharCode(10));
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          if (message.includes('identity mismatch')) process.stdout.write('RESULT:mismatch\\n');
+          if (message.includes('identity mismatch')) process.stdout.write('RESULT:mismatch' + String.fromCharCode(10));
           else {
-            process.stderr.write(message + '\\n');
-            process.stdout.write('RESULT:error\\n');
+            process.stderr.write(message + String.fromCharCode(10));
+            process.stdout.write('RESULT:error' + String.fromCharCode(10));
             process.exitCode = 2;
           }
         } finally {
@@ -163,7 +163,7 @@ describe('SQLiteDedupStore integration', () => {
 
         child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
           stdout += chunk;
-          const lines = stdout.split('\n');
+          const lines = stdout.split(String.fromCharCode(10));
           if (!ready && lines.includes('READY')) {
             ready = true;
             resolveReady();
@@ -181,7 +181,7 @@ describe('SQLiteDedupStore integration', () => {
             const error = new Error(`identity-bind child failed (${code}): ${stderr}`);
             rejectReady(error);
             rejectResult(error);
-          } else if (!stdout.split('\n').some((line) => line.startsWith('RESULT:'))) {
+          } else if (!stdout.split(String.fromCharCode(10)).some((line) => line.startsWith('RESULT:'))) {
             rejectResult(new Error(`identity-bind child exited without a result: ${stdout}`));
           }
         });
@@ -195,7 +195,7 @@ describe('SQLiteDedupStore integration', () => {
 
       try {
         await Promise.all(workers.map((worker) => worker.readyPromise));
-        for (const worker of workers) worker.child.stdin.write('GO\n');
+        for (const worker of workers) worker.child.stdin.write('GO' + String.fromCharCode(10));
 
         const results = await Promise.all(workers.map((worker) => worker.resultPromise));
         expect(results.filter((result) => result === 'bound')).toHaveLength(1);
