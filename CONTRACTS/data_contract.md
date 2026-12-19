@@ -43,6 +43,20 @@ Canonical source: `src/types/index.ts` → `MEMORY_TYPES`.
 
 ---
 
+## BrainStats API type
+
+| Field | Type | Meaning |
+|---|---|---|
+| `totalEntries` | number | Total canonical BrainEntry rows |
+| `entriesByType` | partial record of MemoryType to number | Count by canonical type |
+| `entriesBySource` | record of string to number | Count by source tool |
+| `lastUpdated` | ISO-8601 string or `null` | Newest canonical entry timestamp; `null` when no BrainEntry exists |
+| `storageSize` | string | PostgreSQL human-readable relation size |
+
+The nullable `lastUpdated` value is part of the Backend's actual empty-table response. Consumers must not assume that a freshly initialized BrainEntry store has a timestamp.
+
+---
+
 ## Local dedup store (MCP Hub only)
 
 SQLite table `content_hashes` (path: `$DATA_DIR/.data/auto-memory-dedup.sqlite`):
