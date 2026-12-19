@@ -344,7 +344,7 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     const entry = {
       id: '123e4567-e89b-42d3-a456-426614174000',
       type: 'decision', content: analysis.summary, tags: analysis.tags,
-      timestamp: new Date().toISOString(), source: { tool: 'auto-memory' },
+      timestamp: new Date().toISOString(), source: { tool: 'manual' },
       metadata: { contentHash: hash },
     };
     const firstStore = createDedupStore(dbPath);
@@ -353,7 +353,7 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     _resetBrainClientForTests();
     global.fetch = vi.fn().mockRejectedValue(new TypeError('socket reset after backend commit')) as unknown as typeof fetch;
     try {
-      await expect(first.processInteraction(request, response, { tool: 'api', session_id: 'receipt-restart' })).rejects.toThrow();
+      await expect(first.processInteraction(request, response, { tool: 'manual', session_id: 'receipt-restart' })).rejects.toThrow();
       expect(firstStore.status(hash)).toBe('unknown');
       operationId = firstStore.unknownOperationId(hash) ?? '';
       expect(operationId).toMatch(/^[0-9a-f-]{36}$/i);
@@ -364,6 +364,8 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     const analyze = vi.spyOn(second as any, 'analyzeImportance');
     global.fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ found: true, entry, status: 201 }) }) as unknown as typeof fetch;
     try {
+      // A retry can arrive through a different caller tool. Reconciliation
+      // must compare against the original persisted source, not this retry.
       await expect(second.processInteraction(request, response, { tool: 'api', session_id: 'receipt-restart' }))
         .resolves.toMatchObject({ saved: false, reason: 'duplicate_reconciled' });
       expect(global.fetch).toHaveBeenCalledTimes(1);
