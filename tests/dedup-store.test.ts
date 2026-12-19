@@ -52,7 +52,7 @@ describe('SQLiteDedupStore integration', () => {
     try {
       const store = createDedupStore(dbPath);
       const token = store.claim(hash, 2)!;
-      expect(store.markUnknown(hash, token, 1000, operationId)).toBe(true);
+      expect(store.markUnknown(hash, token, 1000, operationId, 'manual')).toBe(true);
       store.close();
 
       // Simulate a pre-PR binary: it updates state/lease metadata but does not
@@ -63,9 +63,10 @@ describe('SQLiteDedupStore integration', () => {
           "UPDATE content_hashes SET state = 'pending', owner = ?, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL WHERE hash = ?"
         ).run('legacy-owner', Date.now() + 60_000, hash);
         const row = legacyDb.prepare(
-          'SELECT operation_id FROM content_hashes WHERE hash = ?'
-        ).get(hash) as { operation_id: string | null };
+          'SELECT operation_id, source_tool FROM content_hashes WHERE hash = ?'
+        ).get(hash) as { operation_id: string | null; source_tool: string | null };
         expect(row.operation_id).toBeNull();
+        expect(row.source_tool).toBeNull();
       } finally {
         legacyDb.close();
       }
