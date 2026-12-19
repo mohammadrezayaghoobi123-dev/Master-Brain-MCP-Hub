@@ -239,7 +239,7 @@ export class BrainClient {
   }
 
   async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>, operationId?: string): Promise<BrainEntry> {
-    if (operationId !== undefined && !/^[\\x21-\\x7E]{1,128}$/.test(operationId)) {
+    if (operationId !== undefined && !/^[\x21-\x7E]{1,128}$/.test(operationId)) {
       throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-128 printable ASCII characters');
     }
     const body = JSON.stringify(entry);
