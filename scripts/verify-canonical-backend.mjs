@@ -54,6 +54,11 @@ const backendPath = process.env.THE_BRAIN_PATH;
 const explicitApiKey = process.env.API_TOKEN ?? process.env.THE_BRAIN_TOKEN;
 const apiKey = explicitApiKey ?? (backendPath ? `${randomUUID()}-${randomUUID()}` : undefined);
 let baseUrl = process.env.THE_BRAIN_URL;
+// This verifier creates and deletes a record. Never point it at a configured service
+// unless the operator explicitly opts into mutating that external Backend.
+if (baseUrl && process.env.ALLOW_MUTATING_BACKEND_URL !== 'true') {
+  throw new Error('Refusing to mutate THE_BRAIN_URL without ALLOW_MUTATING_BACKEND_URL=true');
+}
 let backendProcess;
 let temporaryDirectory;
 
