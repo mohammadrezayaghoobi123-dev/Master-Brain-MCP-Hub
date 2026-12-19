@@ -137,7 +137,7 @@ class MemoryDedupStore implements DedupStore {
   }
 
   markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string): boolean {
-    if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x20-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
+    if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
     const e = this.live(hash);
     if (!e || e.state !== 'pending' || e.owner !== token) return false;
     const now = Date.now();
@@ -422,7 +422,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string): boolean {
-    if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x20-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
+    if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x21-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
     const now = Date.now();
     const resolveNotBefore = notBefore(now, inFlightBudgetMs); // validate before mutating PENDING
     const result = this.db
@@ -509,7 +509,8 @@ class SqliteDedupStore implements DedupStore {
            state = 'committed',
            owner = NULL,
            unknown_since = NULL,
-           resolve_not_before = NULL
+           resolve_not_before = NULL,
+           operation_id = NULL
          WHERE content_hashes.state != 'unknown'
            AND content_hashes.expires_at < ?`
       )
@@ -585,7 +586,7 @@ class SqliteDedupStore implements DedupStore {
                     .run(hash)
                 : this.db
                     .prepare(
-                      `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL
+                      `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL, operation_id = NULL
                        WHERE hash = ? AND state = 'unknown'`
                     )
                     .run(ttlExpiry, hash);
