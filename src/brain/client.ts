@@ -105,6 +105,10 @@ function getNetworkCauseCode(error: unknown): string | undefined {
   return undefined;
 }
 
+export type BrainOperationResolution =
+  | { found: false }
+  | { found: true; entry: BrainEntry; status: 200 | 201 };
+
 export interface BrainClientConfig {
   baseUrl: string;
   apiKey: string;
@@ -264,6 +268,22 @@ export class BrainClient {
       });
     }
     return result;
+  }
+
+  async resolveOperation(operationId: string): Promise<BrainOperationResolution> {
+    if (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x20-\x7E]+$/.test(operationId)) {
+      throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-255 printable ASCII characters and cannot be blank');
+    }
+    const result = await this.request<unknown>('/api/brain/operations/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ operationId }),
+    });
+    if (!isRecord(result)) throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned a malformed operation resolution');
+    if (result.found === false) return { found: false };
+    if (result.found !== true || (result.status !== 200 && result.status !== 201) || !isBrainEntry(result.entry)) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid positive operation receipt');
+    }
+    return { found: true, entry: result.entry, status: result.status };
   }
 
   async search(
