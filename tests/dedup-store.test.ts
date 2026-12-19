@@ -2,7 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 import { createDedupStore } from '../src/lib/dedup-store.js';
+
+const require = createRequire(import.meta.url);
+const Database = require('better-sqlite3') as new (path: string) => {
+  prepare(sql: string): { run(...params: unknown[]): unknown; get(...params: unknown[]): unknown };
+  close(): void;
+};
 
 describe('SQLiteDedupStore integration', () => {
   it('opens a real SQLite database and persists hashes across reopen', () => {
@@ -23,6 +30,44 @@ describe('SQLiteDedupStore integration', () => {
       try {
         expect(reopened.has('integration-hash')).toBe(true);
         expect(reopened.size()).toBe(1);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('clears stale operation ids when a legacy writer moves UNKNOWN back to PENDING', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-legacy-writer-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const hash = 'd'.repeat(64);
+    const operationId = 'auto-memory-' + hash;
+    try {
+      const store = createDedupStore(dbPath);
+      const token = store.claim(hash, 2)!;
+      expect(store.markUnknown(hash, token, 1000, operationId)).toBe(true);
+      store.close();
+
+      // Simulate a pre-PR binary: it updates state/lease metadata but does not
+      // know that operation_id exists and therefore cannot clear that column.
+      const legacyDb = new Database(dbPath);
+      try {
+        legacyDb.prepare(
+          "UPDATE content_hashes SET state = 'pending', owner = ?, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL WHERE hash = ?"
+        ).run('legacy-owner', Date.now() + 60_000, hash);
+        const row = legacyDb.prepare(
+          'SELECT operation_id FROM content_hashes WHERE hash = ?'
+        ).get(hash) as { operation_id: string | null };
+        expect(row.operation_id).toBeNull();
+      } finally {
+        legacyDb.close();
+      }
+
+      const reopened = createDedupStore(dbPath);
+      try {
+        expect(reopened.status(hash)).toBe('pending');
+        expect(reopened.unknownOperationId(hash)).toBeNull();
       } finally {
         reopened.close();
       }
