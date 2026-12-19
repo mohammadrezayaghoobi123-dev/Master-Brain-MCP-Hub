@@ -11,6 +11,7 @@ export const saveSchema = z.object({
   tags: z.array(z.string().trim().min(1)).min(1).max(10).describe('Tags für die Suche (1-10 non-blank)'),
   summary: z.string().max(200).optional().describe('Kurze Zusammenfassung'),
   project: z.string().optional().describe('Projekt-Name'),
+  operationId: z.string().regex(/^[\x21-\x7E]{1,128}$/).optional().describe('Stable operation ID; reuse for retries, use a new value for a distinct logical save'),
 });
 
 export type SaveInput = z.infer<typeof saveSchema>;
@@ -28,7 +29,7 @@ export async function brainSave(input: SaveInput): Promise<MCPToolResult> {
         tool: 'claude-code',
         project: input.project,
       },
-    });
+    }, input.operationId);
 
     return {
       success: true,
@@ -77,6 +78,12 @@ export const saveToolDefinition = {
       project: {
         type: 'string',
         description: 'Optionaler Projekt-Name',
+      },
+      operationId: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 128,
+        description: 'Stable operation ID; reuse for retries, use a new value for a distinct logical save',
       },
     },
     required: ['content', 'type', 'tags'],

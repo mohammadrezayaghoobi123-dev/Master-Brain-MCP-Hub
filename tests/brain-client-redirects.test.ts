@@ -58,7 +58,7 @@ describe('BrainClient real-socket redirect policy', () => {
     const firstPort = await listen(firstHop);
     servers.push(firstHop);
 
-    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${firstPort}`, apiKey: 'test-key', apiKey: 'test-key' });
+    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${firstPort}`, apiKey: 'test-key' });
 
     await expect(client.save({
       type: 'decision',
@@ -96,7 +96,7 @@ describe('BrainClient real-socket redirect policy', () => {
     const firstPort = await listen(firstHop);
     servers.push(firstHop);
 
-    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${firstPort}`, apiKey: 'test-key', apiKey: 'test-key' });
+    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${firstPort}`, apiKey: 'test-key' });
     await expect(client.stats()).resolves.toMatchObject({ totalEntries: 0 });
     expect(redirectedReads).toBe(1);
   });

@@ -11,10 +11,10 @@
     "dev": "tsx watch src/index.ts",
     "test": "vitest",
     "test:run": "vitest run",
-    "verify:canonical-backend": "npm run build && node scripts/verify-canonical-backend.mjs",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
-    "dedup:admin": "node dist/cli/dedup-admin.js"
+    "dedup:admin": "node dist/cli/dedup-admin.js",
+    "verify:canonical-backend": "npm run build && node scripts/verify-canonical-backend.mjs"
   },
   "keywords": [
     "mcp",

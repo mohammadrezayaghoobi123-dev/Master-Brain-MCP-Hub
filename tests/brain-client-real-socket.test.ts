@@ -65,7 +65,7 @@ describe('BrainClient — real socket transport classification', () => {
 
   it('marks a genuine ECONNREFUSED on a closed loopback port as not_dispatched', async () => {
     const port = await closedPort();
-    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: 'test-key', apiKey: 'test-key', timeoutMs: 2000 });
+    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: 'test-key', timeoutMs: 2000 });
     const error = await failure(client.save(ENTRY));
     expect(error.code).toBe('BRAIN_UNREACHABLE');
     expect(error.details?.networkCode).toBe('ECONNREFUSED');
@@ -94,7 +94,7 @@ describe('BrainClient — real socket transport classification', () => {
     servers.push(server);
     const port = await listen(server);
 
-    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: 'test-key', apiKey: 'test-key', timeoutMs: 2000 });
+    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: 'test-key', timeoutMs: 2000 });
     const error = await failure(client.save(ENTRY));
     expect(received).toBe(1);
     expect(error.details?.requestDisposition).toBeUndefined();
@@ -151,7 +151,7 @@ describe('BrainClient — real socket transport classification', () => {
     servers.push(front);
     const frontPort = await listen(front);
 
-    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${frontPort}`, apiKey: 'test-key', apiKey: 'test-key', timeoutMs: 2000 });
+    const client = new BrainClient({ baseUrl: `http://127.0.0.1:${frontPort}`, apiKey: 'test-key', timeoutMs: 2000 });
     await expect(client.health()).resolves.toMatchObject({ ok: true });
   });
 });

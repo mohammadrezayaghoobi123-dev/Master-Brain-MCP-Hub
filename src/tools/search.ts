@@ -11,7 +11,7 @@ export const searchSchema = z.object({
     .enum(['semantic', 'keyword', 'hybrid'])
     .optional()
     .default('keyword')
-    .describe('keyword is supported; semantic and hybrid require a backend search engine and return UNSUPPORTED_SEARCH_MODE until available'),
+    .describe('Suchmodus'),
   type: z.enum(MEMORY_TYPES).optional().describe('Filtern nach Typ'),
   tags: z.array(z.string()).optional().describe('Filtern nach Tags'),
   limit: z.number().min(1).max(50).optional().default(10).describe('Max. Ergebnisse'),
@@ -53,7 +53,7 @@ export async function brainSearch(input: SearchInput): Promise<MCPToolResult> {
 export const searchToolDefinition = {
   name: 'brain_search',
   description:
-    'Durchsucht gespeichertes Wissen mit Keyword Search; semantic/hybrid bleiben bis zur Implementierung eines Such-Engines explizit nicht verfügbar.',
+    'Durchsucht das Master Brain per keyword (Standard). Semantic und hybrid sind im Backend v1.2 nicht implementiert und liefern HTTP 501.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -62,7 +62,7 @@ export const searchToolDefinition = {
         type: 'string',
         enum: ['semantic', 'keyword', 'hybrid'],
         default: 'keyword',
-        description: 'Suchmodus',
+        description: 'Suchmodus; keyword wird unterstützt, semantic/hybrid liefern derzeit HTTP 501.',
       },
       type: {
         type: 'string',

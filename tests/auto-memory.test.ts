@@ -9,9 +9,23 @@ import { createDedupStore, createMemoryDedupStore } from '../src/lib/dedup-store
 import { contentHash } from '../src/lib/hash.js';
 
 const originalFetch = global.fetch;
+const originalBrainApiUrl = process.env.BRAIN_API_URL;
+const originalBrainApiKey = process.env.BRAIN_API_KEY;
+
+beforeEach(() => {
+  // These tests mock fetch and exercise Auto-Memory behavior, not deployment discovery.
+  // Keep the production fail-closed URL/key requirement while providing explicit
+  // non-secret test-only configuration to every test that reaches BrainClient.
+  process.env.BRAIN_API_URL = 'http://127.0.0.1:3001';
+  process.env.BRAIN_API_KEY = 'test-only-brain-api-key-not-a-secret';
+});
 
 afterEach(() => {
   global.fetch = originalFetch;
+  if (originalBrainApiUrl === undefined) delete process.env.BRAIN_API_URL;
+  else process.env.BRAIN_API_URL = originalBrainApiUrl;
+  if (originalBrainApiKey === undefined) delete process.env.BRAIN_API_KEY;
+  else process.env.BRAIN_API_KEY = originalBrainApiKey;
   _resetBrainClientForTests();
 });
 

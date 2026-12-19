@@ -19,8 +19,14 @@ let dir: string;
 let dbPath: string;
 let nowSpy: ReturnType<typeof vi.spyOn>;
 let clock: number;
+let savedBrainApiUrl: string | undefined;
+let savedBrainApiKey: string | undefined;
 
 beforeEach(() => {
+  savedBrainApiUrl = process.env.BRAIN_API_URL;
+  savedBrainApiKey = process.env.BRAIN_API_KEY;
+  process.env.BRAIN_API_URL = 'http://127.0.0.1:3001';
+  process.env.BRAIN_API_KEY = 'dedup-test-token';
   dir = mkdtempSync(join(tmpdir(), 'master-brain-two-phase-'));
   dbPath = join(dir, 'dedup.sqlite');
   clock = T0;
@@ -32,6 +38,10 @@ beforeEach(() => {
 afterEach(() => {
   global.fetch = originalFetch;
   vi.restoreAllMocks();
+  if (savedBrainApiUrl === undefined) delete process.env.BRAIN_API_URL;
+  else process.env.BRAIN_API_URL = savedBrainApiUrl;
+  if (savedBrainApiKey === undefined) delete process.env.BRAIN_API_KEY;
+  else process.env.BRAIN_API_KEY = savedBrainApiKey;
   _resetBrainClientForTests();
   rmSync(dir, { recursive: true, force: true });
 });

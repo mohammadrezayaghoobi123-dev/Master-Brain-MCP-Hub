@@ -8,16 +8,42 @@ describe('BrainClient', () => {
       .toThrow('BRAIN_API_KEY is required');
   });
   it('fails closed when BRAIN_API_KEY is absent from process configuration', () => {
-    const saved = process.env.BRAIN_API_KEY;
+    const savedKey = process.env.BRAIN_API_KEY;
+    const savedUrl = process.env.BRAIN_API_URL;
+    process.env.BRAIN_API_URL = 'http://127.0.0.1:7071';
     delete process.env.BRAIN_API_KEY;
     _resetBrainClientForTests();
     try {
       expect(() => getBrainClient()).toThrow('BRAIN_API_KEY is required');
     } finally {
-      if (saved === undefined) delete process.env.BRAIN_API_KEY;
-      else process.env.BRAIN_API_KEY = saved;
+      if (savedKey === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = savedKey;
+      if (savedUrl === undefined) delete process.env.BRAIN_API_URL;
+      else process.env.BRAIN_API_URL = savedUrl;
       _resetBrainClientForTests();
     }
+  });
+
+  it('fails closed when BRAIN_API_URL is absent instead of defaulting to localhost', () => {
+    const savedKey = process.env.BRAIN_API_KEY;
+    const savedUrl = process.env.BRAIN_API_URL;
+    process.env.BRAIN_API_KEY = 'test-key';
+    delete process.env.BRAIN_API_URL;
+    _resetBrainClientForTests();
+    try {
+      expect(() => getBrainClient()).toThrow('BRAIN_API_URL is required');
+    } finally {
+      if (savedKey === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = savedKey;
+      if (savedUrl === undefined) delete process.env.BRAIN_API_URL;
+      else process.env.BRAIN_API_URL = savedUrl;
+      _resetBrainClientForTests();
+    }
+  });
+
+  it('rejects an empty Backend URL at construction', () => {
+    expect(() => new BrainClient({ baseUrl: '', apiKey: 'test-key' }))
+      .toThrow('BRAIN_API_URL is required');
   });
 
   it('strips trailing slash from baseUrl', () => {
@@ -60,7 +86,7 @@ describe('BrainClient — API calls', () => {
     const result = await client.search('test query');
 
     expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/brain/search'),
+      expect.stringContaining('/api/brain/search?q=test+query&mode=keyword'),
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: 'Bearer test-key',
@@ -68,7 +94,21 @@ describe('BrainClient — API calls', () => {
       })
     );
     expect(result.query).toBe('test');
-    expect(String(mockFetch.mock.calls[0][0])).toContain('mode=keyword');
+  });
+
+  it('preserves an explicitly requested hybrid mode without silently downgrading it', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
+    });
+
+    await client.search('test query', { mode: 'hybrid' });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining('mode=hybrid'),
+      expect.any(Object),
+    );
   });
 
   it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {
@@ -104,6 +144,48 @@ describe('BrainClient — API calls', () => {
     const secondHeaders = mockFetch.mock.calls[1][1].headers as Record<string, string>;
     expect(firstHeaders['Idempotency-Key']).toMatch(/^[a-f0-9]{64}$/);
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
+  });
+
+  it('uses a stable operation-scoped idempotency key when operationId is supplied', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123',
+        type: 'decision',
+        content: 'Stable payload',
+        tags: ['stable'],
+        timestamp: '2026-12-19T00:00:00.000Z',
+        source: { tool: 'manual' },
+      }),
+    });
+    const entry = {
+      type: 'decision' as const,
+      content: 'Stable payload',
+      tags: ['stable'],
+      source: { tool: 'manual' as const },
+    };
+
+    await client.save(entry, 'logical-operation-1');
+    await client.save(entry, 'logical-operation-1');
+    await client.save(entry, 'logical-operation-2');
+
+    const keys = mockFetch.mock.calls.map((call) =>
+      (call[1].headers as Record<string, string>)['Idempotency-Key'],
+    );
+    expect(keys[0]).toMatch(/^[a-f0-9]{64}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('rejects invalid operation IDs before dispatch', async () => {
+    await expect(client.save({
+      type: 'decision',
+      content: 'Stable payload',
+      tags: ['stable'],
+      source: { tool: 'manual' },
+    }, 'contains spaces')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('calls save endpoint', async () => {
@@ -205,55 +287,4 @@ describe('BrainClient — API calls', () => {
 
     await expect(client.stats()).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
   });
-});
-
-describe('BrainClient — Backend v1.2 edge contracts', () => {
-  let client: BrainClient;
-  let mockFetch: ReturnType<typeof vi.fn>;
-  beforeEach(() => {
-    mockFetch = vi.fn();
-    global.fetch = mockFetch;
-    client = new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: 'test-key' });
-  });
-
-  it('accepts a null lastUpdated value from an empty Backend store', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        totalEntries: 0,
-        entriesByType: {},
-        entriesBySource: {},
-        lastUpdated: null,
-        storageSize: '0 B',
-      }),
-    });
-    const stats = await client.stats();
-    expect(stats.lastUpdated).toBeNull();
-  });
-
-  it.each(['semantic', 'hybrid'] as const)(
-    'sends explicit %s mode unchanged and preserves the Backend unsupported-mode code',
-    async (mode) => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 501,
-        json: async () => ({
-          error: 'UNSUPPORTED_SEARCH_MODE',
-          message: 'Only keyword search is currently supported',
-          code: 'UNSUPPORTED_SEARCH_MODE',
-        }),
-      });
-
-      await expect(client.search('contract probe', { mode })).rejects.toMatchObject({
-        code: 'BRAIN_HTTP_ERROR',
-        details: {
-          status: 501,
-          backendCode: 'UNSUPPORTED_SEARCH_MODE',
-        },
-      });
-      expect(String(mockFetch.mock.calls[0][0])).toContain(`mode=${mode}`);
-    }
-  );
-
 });

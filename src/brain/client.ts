@@ -26,7 +26,13 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-function brainEntryIdempotencyKey(serializedBody: string): string {
+function brainEntryIdempotencyKey(serializedBody: string, operationId?: string): string {
+  if (operationId !== undefined) {
+    return createHash('sha256')
+      .update('brain-entry-operation-v1\n')
+      .update(operationId)
+      .digest('hex');
+  }
   const parsed = JSON.parse(serializedBody) as unknown;
   return createHash('sha256')
     .update('brain-entry-request-v1\n')
@@ -117,6 +123,9 @@ export class BrainClient {
   private readonly timeoutMs: number;
 
   constructor(config: BrainClientConfig) {
+    if (typeof config.baseUrl !== 'string' || config.baseUrl.trim().length === 0) {
+      throw new AppError('CONFIGURATION_ERROR', 'BRAIN_API_URL is required for BrainClient');
+    }
     if (typeof config.apiKey !== 'string' || config.apiKey.trim().length === 0) {
       throw new AppError('CONFIGURATION_ERROR', 'BRAIN_API_KEY is required for BrainClient');
     }
@@ -233,12 +242,15 @@ export class BrainClient {
     }
   }
 
-  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
+  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>, operationId?: string): Promise<BrainEntry> {
+    if (operationId !== undefined && !/^[\x21-\x7E]{1,128}$/.test(operationId)) {
+      throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-128 printable ASCII characters');
+    }
     const body = JSON.stringify(entry);
     if (body === undefined) {
       throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
     }
-    const idempotencyKey = brainEntryIdempotencyKey(body);
+    const idempotencyKey = brainEntryIdempotencyKey(body, operationId);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
@@ -304,10 +316,10 @@ let brainClient: BrainClient | null = null;
 
 export function getBrainClient(): BrainClient {
   if (!brainClient) {
-    const baseUrl = process.env.BRAIN_API_URL || 'http://localhost:3001';
+    const baseUrl = process.env.BRAIN_API_URL;
     const apiKey = process.env.BRAIN_API_KEY;
     const timeoutMs = Number(process.env.BRAIN_TIMEOUT_MS) || 30_000;
-    brainClient = new BrainClient({ baseUrl, apiKey: apiKey ?? '', timeoutMs });
+    brainClient = new BrainClient({ baseUrl: baseUrl ?? '', apiKey: apiKey ?? '', timeoutMs });
   }
   return brainClient;
 }
