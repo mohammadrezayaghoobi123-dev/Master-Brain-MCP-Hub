@@ -4,8 +4,8 @@
 > Änderungen nur mit expliziter Genehmigung: `ÄNDERUNG ERLAUBT: ...`
 
 **Version:** 1.2.0  
-**Letzte Änderung:** 2026-11-08  
-**Genehmigt:** engineering review (aligned with `src/brain/client.ts`)
+**Letzte Änderung:** 2026-12-19  
+**Status:** Candidate contract for the open Hub PR; branch-level integration verified, independent approval and production deployment not established.
 
 ---
 
@@ -32,9 +32,12 @@
 | 400 | Bad Request |
 | 401 | Unauthorized |
 | 403 | Forbidden |
-| 404 | Not Found |\n| 410 | Idempotency result is no longer active |
+| 404 | Not Found |
+| 410 | Idempotency result is no longer active |
 | 429 | Too Many Requests |
 | 500 | Internal Server Error |
+| 501 | Requested search mode is not implemented |
+| 409 | Idempotency key reused with a different request |
 
 ---
 
@@ -52,7 +55,7 @@
 
 ### POST /api/brain/entries
 **Auth:** Required Bearer token  
-**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. Replaying a receipt whose memory is missing or soft-deleted returns HTTP 410 (`IDEMPOTENCY_RESULT_INACTIVE`), never a successful tombstoned record. The header is optional for compatibility. At the MCP `brain_save` layer, optional `operationId` is hashed into a request-scoped key: reuse the same value for retries of one logical operation and supply a new value for a distinct intentional save, including a save after deletion. When omitted, the legacy payload-derived content-deduplication key remains in effect.  
+**Idempotency:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. Replaying a receipt whose memory is missing or soft-deleted returns HTTP 410 (`IDEMPOTENCY_RESULT_INACTIVE`), never a successful tombstoned record. The header is optional for compatibility. At the MCP `brain_save` layer, optional `operationId` is hashed into a request-scoped key: reuse the same value for retries of one logical operation and supply a new value for a distinct intentional save, including a save after deletion. When omitted, the legacy payload-derived content-deduplication key remains in effect. This optional `operationId` is not part of `brain_observe` / Auto-Memory's independent content-hash deduplication contract.  
 **Request:**
 ```json
 {
@@ -84,12 +87,10 @@
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
 
-**Capability boundary:** Canonical Backend v1.2 currently implements keyword search only. The Hub defaults to `keyword`. Explicit `semantic` or `hybrid` requests are forwarded unchanged and the Backend returns HTTP 501 (`UNSUPPORTED_SEARCH_MODE`); the Hub must not silently relabel or downgrade the requested mode.
-
 **Response 200:**
 ```json
 {
-  "entries": [/* BrainEntry */],
+  "entries": [],
   "total": 0,
   "query": "…",
   "mode": "keyword"
@@ -111,18 +112,18 @@
 
 ### GET /api/brain/recent
 **Auth:** Required Bearer token  
-**Query parameters:** `limit` (default 10), `type` (optional MemoryType)
-
+**Query parameters:** `limit` (default 10), `type` (optional MemoryType)  
 **Response 200:** array of `BrainEntry`.
 
 ### DELETE /api/brain/entries/:id
 **Auth:** Required Bearer token  
-**Response 200:** empty or `{ "ok": true }`.
+**Response 200:** empty or `{ "ok": true }`. A successful delete is a soft-delete; subsequent replay of the original idempotency receipt returns HTTP 410.
 
 ---
 
 ## Changelog
 
-| Datum | Änderung | Genehmigt von |
-|-------|----------|---------------|
-| 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
+| Datum | Änderung | Status |
+|-------|----------|--------|
+| 2026-11-08 | Initial endpoint alignment with BrainClient | Historical |
+| 2026-12-19 | Documented canonical Backend v1.2 keyword-only search, HTTP 409/410/501 semantics, operation-scoped `brain_save` idempotency, and candidate approval boundary | Candidate; pending independent review and controlled release |
