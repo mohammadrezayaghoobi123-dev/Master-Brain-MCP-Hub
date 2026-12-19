@@ -82,28 +82,7 @@ export const observeToolDefinition = {
         type: 'string',
         minLength: 1,
         maxLength: 255,
-        pattern: '^(?=.*[^ ])[ -~]{1,255}
-        description: 'Stable backend retry ID; local Auto-Memory content-hash deduplication still applies',
-      },
-      session_id: {
-        type: 'string',
-        description: 'Session id for per-session rate limiting (optional)',
-      },
-      project: {
-        type: 'string',
-        description: 'Project name (optional)',
-      },
-      tool: {
-        type: 'string',
-        enum: ['claude-code', 'codex', 'cursor', 'api', 'manual'],
-        default: 'claude-code',
-        description: 'Originating client tool',
-      },
-    },
-    required: ['request', 'response'],
-  },
-};
-,
+        pattern: '^(?=.*[^ ])[ -~]{1,255}$',
         description: 'Stable backend retry ID; local Auto-Memory content-hash deduplication still applies',
       },
       session_id: {
