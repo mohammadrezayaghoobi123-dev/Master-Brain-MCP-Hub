@@ -199,6 +199,12 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
         code: 'BRAIN_HTTP_ERROR',
       });
 
+      // A fresh canonical BrainEntry table has no newest-entry timestamp.
+      // The Backend contract explicitly returns null rather than an empty string.
+      const emptyStats = await client.stats();
+      expect(emptyStats.totalEntries).toBe(0);
+      expect(emptyStats.lastUpdated).toBeNull();
+
       const uniqueMarker = `hub-backend-integration-${randomUUID()}`;
       const request = {
         type: 'decision' as const,
