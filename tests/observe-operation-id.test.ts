@@ -29,7 +29,7 @@ describe('brain_observe operationId contract', () => {
     expect(observeSchema.parse(validObserve).operationId).toBeUndefined();
   });
 
-  it.each(['', '   ', 'contains\\nnewline', 'non-ascii-å', 'x'.repeat(256)])(
+  it.each(['', '   ', 'contains\nnewline', 'non-ascii-å', 'x'.repeat(256)])(
     'rejects invalid operation IDs before Auto-Memory is invoked',
     (operationId) => {
       expect(() => observeSchema.parse({ ...validObserve, operationId })).toThrow();
@@ -38,10 +38,11 @@ describe('brain_observe operationId contract', () => {
   );
 
   it('passes the caller operationId unchanged to Auto-Memory', async () => {
-    const result = await brainObserve({
+    const parsed = observeSchema.parse({
       ...validObserve,
       operationId: 'caller-observe-op-001',
-    } as never);
+    });
+    const result = await brainObserve(parsed);
 
     expect(result.success).toBe(true);
     expect(processInteraction).toHaveBeenCalledWith(
