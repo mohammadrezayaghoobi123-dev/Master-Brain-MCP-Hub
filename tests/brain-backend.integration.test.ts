@@ -291,6 +291,15 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       const replayAfterRestart = await client.save(lostResponseRequest, lostResponseOperationId);
       expect(replayAfterRestart).toEqual(lostResponseEntry);
 
+      const resolvedAfterRestart = await client.resolveOperation(lostResponseOperationId);
+      expect(resolvedAfterRestart).toMatchObject({ found: true, entry: lostResponseEntry, status: 201 });
+      await client.delete(lostResponseEntry.id);
+      persistedIds.delete(lostResponseEntry.id);
+      await expect(client.resolveOperation(lostResponseOperationId)).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 409 },
+      });
+
       // A replay whose durable result has been soft-deleted must surface as a
       // conflict, never as a success-shaped BrainEntry.
       await client.delete(first.id);
