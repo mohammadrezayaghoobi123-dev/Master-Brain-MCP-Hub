@@ -81,3 +81,104 @@ jobs:
           BRAIN_API_USER_ID: ci-service
           BRAIN_API_PROJECT_ID: ci-project
         run: npm exec -- vitest run tests/brain-backend.integration.test.ts
+
+  private-container-network:
+    name: Hub and Backend in isolated Docker containers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BACKEND_COMMIT: 3aff915a6e93a20d23fba7c360581b1e1983e911
+      INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
+      SQLITE_PATH: ${{ github.workspace }}/backend/data/container-integration.sqlite
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout immutable canonical The-Brain feature commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/The-Brain
+          ref: ${{ env.BACKEND_COMMIT }}
+          path: backend
+          persist-credentials: false
+
+      - name: Verify immutable Backend commit
+        run: test "$(git -C backend rev-parse HEAD)" = "$BACKEND_COMMIT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.14.0"
+          package-manager-cache: false
+
+      - name: Install locked dependencies and build Backend
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend --no-audit --no-fund
+          npm run build --prefix backend
+
+      - name: Provision isolated container-test service principal
+        env:
+          SQLITE_PATH: ${{ env.SQLITE_PATH }}
+          BRAIN_API_ORG_ID: ci-container-org
+          BRAIN_API_ORG_NAME: CI Container Integration
+          BRAIN_API_USER_ID: ci-container-service
+          BRAIN_API_USER_EMAIL: ci-container-service@example.invalid
+          BRAIN_API_PROJECT_ID: ci-container-project
+          BRAIN_API_PROJECT_NAME: CI Container Integration
+        run: npm run provision:service --prefix backend
+
+      - name: Create private Docker network
+        run: docker network create --driver bridge --internal brain-private
+
+      - name: Start Backend container without publishing host ports
+        run: |
+          docker run --detach --name brain-backend \
+            --network brain-private --network-alias brain-backend \
+            --volume "$GITHUB_WORKSPACE/backend:/workspace/backend" \
+            --workdir /workspace/backend \
+            --env NODE_ENV=production \
+            --env API_TOKEN="$INTEGRATION_TOKEN" \
+            --env BRAIN_HOST=0.0.0.0 \
+            --env BRAIN_ALLOW_NON_LOOPBACK_BIND=true \
+            --env BRAIN_PORT=7071 \
+            --env SQLITE_PATH=/workspace/backend/data/container-integration.sqlite \
+            --env BRAIN_API_ORG_ID=ci-container-org \
+            --env BRAIN_API_USER_ID=ci-container-service \
+            --env BRAIN_API_PROJECT_ID=ci-container-project \
+            node:22.14.0-bookworm-slim node dist/http.js
+          test -z "$(docker port brain-backend)"
+
+      - name: Run Hub client from a separate container on the private network
+        run: |
+          docker run --rm --network brain-private \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            --env BRAIN_INTEGRATION_URL=http://brain-backend:7071 \
+            --env BRAIN_INTEGRATION_TOKEN="$INTEGRATION_TOKEN" \
+            --env BRAIN_BACKEND_DIR=/workspace/backend \
+            --env BRAIN_BACKEND_SQLITE_PATH=/workspace/backend/data/container-integration.sqlite \
+            --env BRAIN_INTEGRATION_REQUIRED=true \
+            --env BRAIN_INTEGRATION_EXTERNAL=true \
+            node:22.14.0-bookworm-slim sh -lc '
+              for attempt in $(seq 1 60); do
+                if node -e "fetch(\"http://brain-backend:7071/api/brain/health\").then(r => process.exit(r.status === 200 ? 0 : 1)).catch(() => process.exit(1))"; then
+                  break
+                fi
+                if [ "$attempt" -eq 60 ]; then
+                  echo "Backend did not become reachable over the private Docker network"
+                  exit 1
+                fi
+                sleep 2
+              done
+              npm exec -- vitest run tests/brain-backend.integration.test.ts
+            '
+
+      - name: Collect Backend logs and remove private network
+        if: always()
+        run: |
+          docker logs brain-backend || true
+          docker rm --force brain-backend || true
+          docker network rm brain-private || true

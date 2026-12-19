@@ -17,7 +17,8 @@ if (process.env.BRAIN_INTEGRATION_REQUIRED === 'true' && !integrationEnabled) {
   throw new Error('Backend integration CI requires URL, token, Backend directory, and SQLite path');
 }
 
-function startBackend(): ChildProcess {
+function startBackend(): ChildProcess | undefined {
+  if (process.env.BRAIN_INTEGRATION_EXTERNAL === 'true') return undefined;
   const port = new URL(integrationUrl!).port || '8080';
   return spawn(process.execPath, ['dist/http.js'], {
     cwd: backendDirectory!,
@@ -35,10 +36,10 @@ function startBackend(): ChildProcess {
   });
 }
 
-async function waitForBackend(child: ChildProcess): Promise<void> {
+async function waitForBackend(child: ChildProcess | undefined): Promise<void> {
   let lastFailure = 'health endpoint did not become ready';
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    if (child.exitCode !== null || child.signalCode !== null) {
+    if (child && (child.exitCode !== null || child.signalCode !== null)) {
       throw new Error(`Backend exited before readiness (code=${child.exitCode}, signal=${child.signalCode})`);
     }
     try {
@@ -120,7 +121,7 @@ async function stopBackend(child: ChildProcess | undefined): Promise<void> {
 }
 
 describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1.2', () => {
-  it('proves concurrent replay, conflict, post-commit response loss, restart durability, reads, auth, and delete', async () => {
+  it('proves concurrent replay, conflict, post-commit response loss, reads, auth, delete, and managed-process restart durability', async () => {
     const baseUrl = integrationUrl!;
     const token = integrationToken!;
     const endpoint = `${baseUrl.replace(/\/$/, '')}/api/brain/entries`;
@@ -267,12 +268,20 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
       expect(stats.totalEntries).toBeGreaterThanOrEqual(2);
       expect(stats.entriesBySource.manual).toBeGreaterThanOrEqual(2);
 
-      // Verify a lost post-commit response can be recovered after Backend process restart.
-      await stopBackend(backendProcess);
-      backendProcess = startBackend();
-      await waitForBackend(backendProcess);
-      const replayAfterRestart = await client.save(lostResponseRequest, lostResponseOperationId);
-      expect(replayAfterRestart).toEqual(lostResponseEntry);
+      // Verify durable receiver-side replay immediately after a lost post-commit response.
+      const replayAfterLostResponse = await client.save(lostResponseRequest, lostResponseOperationId);
+      expect(replayAfterLostResponse).toEqual(lostResponseEntry);
+
+      // The managed-process job additionally proves replay across a Backend restart.
+      // The private-container job uses an externally managed Backend container and
+      // proves the same contract across a real container network instead.
+      if (process.env.BRAIN_INTEGRATION_EXTERNAL !== 'true') {
+        await stopBackend(backendProcess);
+        backendProcess = startBackend();
+        await waitForBackend(backendProcess);
+        const replayAfterRestart = await client.save(lostResponseRequest, lostResponseOperationId);
+        expect(replayAfterRestart).toEqual(lostResponseEntry);
+      }
 
       // Replaying the same logical operation after soft delete must fail closed;
       // a distinct operationId allows a new intentional save of identical content.
