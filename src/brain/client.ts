@@ -26,7 +26,13 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-function brainEntryIdempotencyKey(serializedBody: string): string {
+function brainEntryIdempotencyKey(serializedBody: string, operationId?: string): string {
+  if (operationId !== undefined) {
+    return createHash('sha256')
+      .update('brain-entry-operation-v1\n')
+      .update(operationId)
+      .digest('hex');
+  }
   const parsed = JSON.parse(serializedBody) as unknown;
   return createHash('sha256')
     .update('brain-entry-request-v1\n')
@@ -232,12 +238,15 @@ export class BrainClient {
     }
   }
 
-  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
+  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>, operationId?: string): Promise<BrainEntry> {
+    if (operationId !== undefined && !/^[\\x21-\\x7E]{1,128}$/.test(operationId)) {
+      throw new AppError('VALIDATION_ERROR', 'operationId must contain 1-128 printable ASCII characters');
+    }
     const body = JSON.stringify(entry);
     if (body === undefined) {
       throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
     }
-    const idempotencyKey = brainEntryIdempotencyKey(body);
+    const idempotencyKey = brainEntryIdempotencyKey(body, operationId);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
