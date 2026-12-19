@@ -65,7 +65,11 @@ export interface DedupStore {
   /** Atomically reserve `hash` for `leaseMinutes`. Returns an owner token, or null when blocked. */
   claim(hash: string, leaseMinutes: number): string | null;
   /** Atomically quarantine the current owner's pending claim before external write dispatch. */
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number): boolean;
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string): boolean;
+  /** Read the stable receiver idempotency key from an UNKNOWN row; null for legacy rows. */
+  unknownOperationId(hash: string): string | null;
+  /** Promote only the UNKNOWN row carrying this exact operation id after a positive backend receipt. */
+  reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean;
   /** Remove UNKNOWN only when the same owner proves the request was never dispatched. */
   revertUnknown(hash: string, token: string): boolean;
   /** Commit only the matching current owner; stale owners must never overwrite another claim. */
@@ -98,6 +102,7 @@ interface MemoryEntry {
   unknownSince: number | null;
   /** Earliest time an operator may resolve this row while the original Brain request may still complete. */
   resolveNotBefore?: number | null;
+  operationId?: string | null;
 }
 
 class MemoryDedupStore implements DedupStore {
@@ -131,7 +136,8 @@ class MemoryDedupStore implements DedupStore {
     return owner;
   }
 
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number): boolean {
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string): boolean {
+    if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x20-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
     const e = this.live(hash);
     if (!e || e.state !== 'pending' || e.owner !== token) return false;
     const now = Date.now();
@@ -140,6 +146,20 @@ class MemoryDedupStore implements DedupStore {
     e.exp = Number.POSITIVE_INFINITY;
     e.unknownSince = now;
     e.resolveNotBefore = resolveNotBefore;
+    e.operationId = operationId ?? null;
+    return true;
+  }
+
+  unknownOperationId(hash: string): string | null {
+    const entry = this.live(hash);
+    return entry?.state === 'unknown' ? entry.operationId ?? null : null;
+  }
+
+  reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean {
+    const expiresAt = expiresAtForTtl(ttlMinutes);
+    const entry = this.entries.get(hash);
+    if (!entry || entry.state !== 'unknown' || entry.operationId !== operationId) return false;
+    this.entries.set(hash, { exp: expiresAt, state: 'committed', owner: null, unknownSince: null, resolveNotBefore: null, operationId: null });
     return true;
   }
 
@@ -300,6 +320,7 @@ class SqliteDedupStore implements DedupStore {
         'ALTER TABLE content_hashes ADD COLUMN owner TEXT',
         'ALTER TABLE content_hashes ADD COLUMN unknown_since INTEGER',
         'ALTER TABLE content_hashes ADD COLUMN resolve_not_before INTEGER',
+        'ALTER TABLE content_hashes ADD COLUMN operation_id TEXT',
       ]) {
         try {
           this.db.exec(ddl);
@@ -391,7 +412,8 @@ class SqliteDedupStore implements DedupStore {
            state = 'pending',
            owner = excluded.owner,
            unknown_since = NULL,
-           resolve_not_before = NULL
+           resolve_not_before = NULL,
+           operation_id = NULL
          WHERE content_hashes.state != 'unknown'
            AND content_hashes.expires_at < ?`
       )
@@ -399,15 +421,27 @@ class SqliteDedupStore implements DedupStore {
     return result.changes === 1 ? owner : null;
   }
 
-  markUnknown(hash: string, token: string, inFlightBudgetMs?: number): boolean {
+  markUnknown(hash: string, token: string, inFlightBudgetMs?: number, operationId?: string): boolean {
+    if (operationId !== undefined && (operationId.length < 1 || operationId.length > 255 || operationId.trim().length === 0 || !/^[\x20-\x7E]+$/.test(operationId))) throw new Error('Invalid operationId');
     const now = Date.now();
     const resolveNotBefore = notBefore(now, inFlightBudgetMs); // validate before mutating PENDING
     const result = this.db
       .prepare(
-        `UPDATE content_hashes SET state = 'unknown', expires_at = ?, unknown_since = ?, resolve_not_before = ?
+        `UPDATE content_hashes SET state = 'unknown', expires_at = ?, unknown_since = ?, resolve_not_before = ?, operation_id = ?
          WHERE hash = ? AND state = 'pending' AND owner = ? AND expires_at >= ?`
       )
-      .run(Number.MAX_SAFE_INTEGER, now, resolveNotBefore, hash, token, now);
+      .run(Number.MAX_SAFE_INTEGER, now, resolveNotBefore, operationId ?? null, hash, token, now);
+    return result.changes === 1;
+  }
+
+  unknownOperationId(hash: string): string | null {
+    const row = this.db.prepare("SELECT operation_id AS operationId FROM content_hashes WHERE hash = ? AND state = 'unknown'").get(hash) as { operationId: string | null } | undefined;
+    return row?.operationId ?? null;
+  }
+
+  reconcileUnknown(hash: string, operationId: string, ttlMinutes: number): boolean {
+    const expiresAt = expiresAtForTtl(ttlMinutes);
+    const result = this.db.prepare("UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL, operation_id = NULL WHERE hash = ? AND state = 'unknown' AND operation_id = ?").run(expiresAt, hash, operationId);
     return result.changes === 1;
   }
 
@@ -449,7 +483,7 @@ class SqliteDedupStore implements DedupStore {
     const expiresAt = expiresAtForTtl(ttlMinutes, now);
     const result = this.db
       .prepare(
-        `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL
+        `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL, operation_id = NULL
          WHERE hash = ? AND owner = ?
            AND state = 'unknown'`
       )
