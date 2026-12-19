@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 25
     env:
       BACKEND_REPO: mohammadrezayaghoobi123-dev/The-Brain
-      BACKEND_COMMIT: 78e9fa910aea4f2780eea6789b1d6d548596e154
+      BACKEND_COMMIT: 970c1de4dce487c3ca976d1680b8b04f69dbfb0b
       INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
       SQLITE_PATH: ${{ github.workspace }}/backend/data/container-integration.sqlite
     steps:
