@@ -339,7 +339,7 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     const request = 'reconciliation request';
     const response = 'reconciliation response';
     const hash = contentHash(request + '\n---\n' + response);
-    const operationId = `auto-memory-${hash}`;
+    let operationId = '';
     const analysis = { isImportant: true, type: 'decision' as const, summary: 'Recovered committed decision', tags: ['recovery'], confidence: 1 };
     const entry = {
       id: '123e4567-e89b-42d3-a456-426614174000',
@@ -355,6 +355,8 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     try {
       await expect(first.processInteraction(request, response, { tool: 'api', session_id: 'receipt-restart' })).rejects.toThrow();
       expect(firstStore.status(hash)).toBe('unknown');
+      operationId = firstStore.unknownOperationId(hash) ?? '';
+      expect(operationId).toMatch(/^[0-9a-f-]{36}$/i);
     } finally { first.close(); _resetBrainClientForTests(); }
 
     const secondStore = createDedupStore(dbPath);
@@ -377,7 +379,7 @@ describe('Auto-Memory backend receipt reconciliation', () => {
     const dedup = memoryDedup();
     const hash = contentHash('unknown request\n---\nunknown response');
     const token = dedup.claim(hash, 2)!;
-    dedup.markUnknown(hash, token, 1000, `auto-memory-${hash}`);
+    dedup.markUnknown(hash, token, 1000, token);
     const mw = new AutoMemoryMiddleware({ enabled: true }, dedup);
     _resetBrainClientForTests();
     global.fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ found: false }) }) as unknown as typeof fetch;
