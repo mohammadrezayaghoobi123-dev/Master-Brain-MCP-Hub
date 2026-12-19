@@ -116,7 +116,13 @@ export class AutoMemoryMiddleware {
     // identity and must not accidentally perform network I/O before reaching the behavior under test.
     const bindingRequired = process.env.NODE_ENV === 'production' ||
       ['1', 'true'].includes((process.env.DEDUP_IDENTITY_BINDING_REQUIRED ?? '').toLowerCase());
-    if (!bindingRequired || this.dedup.backend !== 'sqlite') return;
+    if (!bindingRequired) return;
+    if (this.dedup.backend !== 'sqlite') {
+      throw new AppError(
+        'CONFIGURATION_ERROR',
+        'Authenticated tenant identity binding requires persistent SQLite Dedup; refusing in-memory fallback',
+      );
+    }
     if (!this.identityReady) {
       this.identityReady = (async () => {
         const identity = await getBrainClient().identity();
