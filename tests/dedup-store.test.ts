@@ -18,7 +18,7 @@ const Database = (() => {
 })();
 
 describe('SQLiteDedupStore integration', () => {
-  it('opens a real SQLite database and persists hashes across reopen', () => {
+  it.skipIf(!Database)('opens a real SQLite database and persists hashes across reopen', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-'));
     const dbPath = join(dir, 'dedup.sqlite');
 
