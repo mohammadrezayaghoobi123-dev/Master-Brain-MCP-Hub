@@ -343,6 +343,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against canonical The-Brain v1
         expect(autoMemoryPostCount - beforeAutoPosts).toBe(1);
         firstAuto.close();
         firstAuto = undefined;
+        _resetBrainClientForTests(); // recreate the HTTP client as well as the middleware/store
 
         restartedAuto = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, createDedupStore(dedupPath));
         (restartedAuto as unknown as { analyzeImportance: () => Promise<unknown> }).analyzeImportance = async () => {
