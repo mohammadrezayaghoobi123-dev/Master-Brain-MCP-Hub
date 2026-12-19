@@ -82,7 +82,7 @@ describe('SQLiteDedupStore integration', () => {
     }
   });
 
-  it('atomically binds a SQLite Dedup file to one authenticated Backend scope', () => {
+  it.skipIf(!Database)('atomically binds a SQLite Dedup file to one authenticated Backend scope', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-identity-'));
     const dbPath = join(dir, 'dedup.sqlite');
     const scopeA = JSON.stringify({ identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service' });
@@ -100,7 +100,7 @@ describe('SQLiteDedupStore integration', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('refuses to assign a new identity to a legacy non-empty SQLite Dedup file', () => {
+  it.skipIf(!Database)('refuses to assign a new identity to a legacy non-empty SQLite Dedup file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-legacy-identity-'));
     const dbPath = join(dir, 'dedup.sqlite');
     try {
