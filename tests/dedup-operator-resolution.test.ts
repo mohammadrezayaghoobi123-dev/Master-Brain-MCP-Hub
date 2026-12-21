@@ -574,7 +574,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
       "  process.stdout.write('RESULT:' + JSON.stringify(result) + '\\n');",
       "  store.close();",
       "}",
-    ].join('\\n');
+    ].join('\n');
 
     const startWorker = (operator: string) => {
       const child = spawn(
@@ -593,7 +593,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
 
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         stdout += chunk;
-        const lines = stdout.split('\\n');
+        const lines = stdout.split('\n');
         if (lines.includes('READY')) resolveReady();
         const resultLine = lines.find((line) => line.startsWith('RESULT:'));
         if (resultLine) resolveResult(JSON.parse(resultLine.slice('RESULT:'.length)) as { ok: boolean; reason?: string });
@@ -616,7 +616,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
     const timeout = setTimeout(() => { for (const worker of workers) worker.child.kill('SIGKILL'); }, 10_000);
     try {
       await Promise.all(workers.map((worker) => worker.readyPromise));
-      for (const worker of workers) worker.child.stdin.write('GO\\n');
+      for (const worker of workers) worker.child.stdin.write('GO\n');
       const results = await Promise.all(workers.map((worker) => worker.resultPromise));
       expect(results.filter((result) => result.ok)).toHaveLength(1);
       expect(results.filter((result) => !result.ok && result.reason === 'not_found')).toHaveLength(1);
