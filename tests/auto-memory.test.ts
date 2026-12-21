@@ -656,7 +656,7 @@ describe('Auto-Memory Backend operation identity', () => {
     const dir = mkdtempSync(join(tmpdir(), 'auto-memory-operation-id-'));
     const dbPath = join(dir, 'dedup.sqlite');
     const hash = contentHash('operation id request\\n---\\noperation id response');
-    const store = createDedupStore(dbPath);
+    const store = createDedupStore(dbPath, { requireSqlite: true });
     expect(store.backend).toBe('sqlite');
 
     const analysis = {
@@ -686,7 +686,11 @@ describe('Auto-Memory Backend operation identity', () => {
         } as Response;
       }
       sentOperationId = (init?.headers as Record<string, string>)['Idempotency-Key'];
-      throw new TypeError('fetch failed after dispatch may have begun');
+      return {
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'simulated post-dispatch failure' }),
+      } as Response;
     }) as unknown as typeof fetch;
 
     try {
@@ -696,13 +700,13 @@ describe('Auto-Memory Backend operation identity', () => {
         'operation id request',
         'operation id response',
         { tool: 'manual', session_id: 'operation-id-session' },
-      )).rejects.toMatchObject({ code: 'BRAIN_UNREACHABLE' });
+      )).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
       expect(sentOperationId).toMatch(/^auto-memory-[a-f0-9]{64}$/);
       expect(store.status(hash)).toBe('unknown');
       middleware.close();
       middleware = undefined;
 
-      reopened = createDedupStore(dbPath);
+      reopened = createDedupStore(dbPath, { requireSqlite: true });
       const rows = reopened.listUnknown(10);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toHaveProperty('operationId', sentOperationId);
