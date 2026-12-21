@@ -324,7 +324,7 @@ export class BrainClient {
         endpoint: '/api/brain/identity',
       });
     }
-    return result as BrainIdentity;
+    return result as unknown as BrainIdentity;
   }
 
   async resolveOperation(operationId: string): Promise<OperationResolution> {
