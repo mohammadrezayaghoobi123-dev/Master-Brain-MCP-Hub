@@ -66,6 +66,7 @@ export class AutoMemoryMiddleware {
   // cannot all pass the same stale persisted-count check.
   private readonly sessionReservations = new Map<string, number>();
   private readonly dedup: DedupStore;
+  private dedupIdentityBinding: Promise<void> | null = null;
   private purgeTimer: ReturnType<typeof setInterval> | null = null;
   private lastUnknownAlertKey: string | null = null;
 
@@ -122,6 +123,26 @@ export class AutoMemoryMiddleware {
     return this.anthropic;
   }
 
+  private async bindPersistentDedupToIdentity(): Promise<void> {
+    // The in-memory fallback is process-local and non-persistent. SQLite state,
+    // however, survives restarts and must be bound to the authenticated service scope.
+    if (this.dedup.backend !== 'sqlite') return;
+    if (!this.dedupIdentityBinding) {
+      this.dedupIdentityBinding = getBrainClient()
+        .identity()
+        .then((identity) => {
+          this.dedup.bindTenant(identity.orgId, identity.projectId);
+        })
+        .catch((error: unknown) => {
+          // A failed/mismatched binding is not cached as success; every later
+          // interaction retries the identity check and remains fail-closed.
+          this.dedupIdentityBinding = null;
+          throw error;
+        });
+    }
+    await this.dedupIdentityBinding;
+  }
+
   async processInteraction(
     request: string,
     response: string,
@@ -130,6 +151,10 @@ export class AutoMemoryMiddleware {
     if (!this.config.enabled) {
       return { saved: false, reason: 'disabled' };
     }
+
+    // Do not touch persistent dedup state or dispatch a Brain write until the
+    // configured service principal has been authenticated and its scope bound.
+    await this.bindPersistentDedupToIdentity();
 
     const sessionKey = source.session_id || 'default';
     const count = this.sessionEntries.get(sessionKey) || 0;

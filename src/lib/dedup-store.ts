@@ -56,6 +56,8 @@ const HASH_PREFIX_PATTERN = /^[0-9a-f]{8,64}$/;
 export const DEFAULT_RESOLVE_TTL_MINUTES = 30;
 
 export interface DedupStore {
+  /** Bind persistent local state to the authenticated Backend service scope; fail closed on legacy/unmatched state. */
+  bindTenant(orgId: string, projectId: string): void;
   /** Which backend is actually in use (observability: memory means no cross-process dedup). */
   readonly backend: 'sqlite' | 'memory';
   /** True when a committed, pending, or quarantined unknown entry exists. */
@@ -102,8 +104,23 @@ interface MemoryEntry {
 
 class MemoryDedupStore implements DedupStore {
   readonly backend = 'memory' as const;
+  private tenantScope: { orgId: string; projectId: string } | null = null;
   private readonly entries = new Map<string, MemoryEntry>();
   private readonly resolutions: ResolutionRecord[] = [];
+
+  bindTenant(orgId: string, projectId: string): void {
+    assertTenantIdentity(orgId, projectId);
+    if (this.tenantScope === null) {
+      if (this.entries.size > 0) {
+        throw new Error('[DedupStore] cannot bind a non-empty unscoped memory store to a tenant');
+      }
+      this.tenantScope = { orgId, projectId };
+      return;
+    }
+    if (this.tenantScope.orgId !== orgId || this.tenantScope.projectId !== projectId) {
+      throw new Error('[DedupStore] tenant identity mismatch; refusing to reuse local dedup state');
+    }
+  }
 
   private live(hash: string): MemoryEntry | undefined {
     const e = this.entries.get(hash);
@@ -310,6 +327,29 @@ class SqliteDedupStore implements DedupStore {
       this.db.exec(
         'CREATE INDEX IF NOT EXISTS idx_hashes_state_unknown_since ON content_hashes(state, unknown_since)'
       );
+      // One persistent dedup database belongs to exactly one authenticated service scope.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS dedup_scope (
+          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          bound_at INTEGER NOT NULL
+        );
+      `);
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS protect_dedup_scope_update
+        BEFORE UPDATE ON dedup_scope
+        BEGIN
+          SELECT RAISE(ABORT, 'dedup tenant binding is immutable');
+        END;
+      `);
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS protect_dedup_scope_delete
+        BEFORE DELETE ON dedup_scope
+        BEGIN
+          SELECT RAISE(ABORT, 'dedup tenant binding is immutable');
+        END;
+      `);
       // Append-only operator audit trail; additive, so older binaries ignore it.
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS unknown_resolutions (
@@ -372,6 +412,40 @@ class SqliteDedupStore implements DedupStore {
         this.db.close();
       } catch {
         // Preserve the original schema/migration error.
+      }
+      throw error;
+    }
+  }
+
+  bindTenant(orgId: string, projectId: string): void {
+    assertTenantIdentity(orgId, projectId);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.db
+        .prepare('SELECT org_id AS orgId, project_id AS projectId FROM dedup_scope WHERE singleton = 1')
+        .get() as { orgId: string; projectId: string } | undefined;
+      if (row) {
+        if (row.orgId !== orgId || row.projectId !== projectId) {
+          throw new Error('[DedupStore] tenant identity mismatch; refusing to reuse local dedup state');
+        }
+      } else {
+        const contentRows = this.db.prepare("SELECT COUNT(*) AS count FROM content_hashes WHERE state = 'unknown' OR expires_at >= ?").get(Date.now()) as { count: number };
+        const auditRows = this.db.prepare('SELECT COUNT(*) AS count FROM unknown_resolutions').get() as { count: number };
+        if (contentRows.count > 0 || auditRows.count > 0) {
+          throw new Error(
+            '[DedupStore] legacy persistent state has no tenant binding; refusing automatic adoption. Reconcile or migrate it explicitly before reuse.'
+          );
+        }
+        this.db.prepare(
+          'INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)'
+        ).run(orgId, projectId, Date.now());
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // Preserve the original binding failure.
       }
       throw error;
     }
@@ -638,6 +712,15 @@ class SqliteDedupStore implements DedupStore {
 
   close(): void {
     this.db.close();
+  }
+}
+
+function assertTenantIdentity(orgId: string, projectId: string): void {
+  if (typeof orgId !== 'string' || orgId.trim().length === 0) {
+    throw new TypeError('[DedupStore] orgId must be a non-empty string');
+  }
+  if (typeof projectId !== 'string' || projectId.trim().length === 0) {
+    throw new TypeError('[DedupStore] projectId must be a non-empty string');
   }
 }
 
