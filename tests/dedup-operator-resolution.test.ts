@@ -584,6 +584,76 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
   );
 });
 
+
+for (const backend of backends) {
+  describe(`Backend receipt reconciliation — ${backend.name} store`, () => {
+    let dir: string;
+    let store: DedupStore;
+
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), 'dedup-reconcile-'));
+      store = backend.open(dir);
+    });
+
+    afterEach(() => {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('keeps UNKNOWN quarantined when a found receipt has a different content hash', () => {
+      const hash = hex(120);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+
+      expect(store.reconcileUnknown(operationId, { found: true, contentHash: hex(121) }, {
+        operator: 'ops',
+        minAgeMs: 0,
+      })).toEqual({ ok: false, reason: 'receipt_mismatch' });
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    });
+
+    it('commits UNKNOWN only when the Backend receipt content hash exactly matches the quarantined claim', () => {
+      const hash = hex(122);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+
+      expect(store.reconcileUnknown(operationId, { found: true, contentHash: hash }, {
+        operator: 'ops',
+        minAgeMs: 60_000,
+      })).toEqual({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' });
+      expect(store.status(hash)).toBe('committed');
+      expect(store.listResolutions()).toMatchObject([{ outcome: 'stored', operator: 'ops' }]);
+    });
+
+    it('releases UNKNOWN as not_stored only after the minimum age when the Backend confirms no receipt', () => {
+      const hash = hex(123);
+      const owner = store.claim(hash, 5);
+      if (owner === null) throw new Error('claim unexpectedly blocked');
+      const now = 1_700_000_000_000;
+      vi.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        expect(store.markUnknown(hash, owner, 120_000)).toBe(true);
+        const operationId = autoMemoryOperationId(owner);
+        expect(store.reconcileUnknown(operationId, { found: false }, {
+          operator: 'ops',
+          minAgeMs: 60_000,
+          now: now + 119_999,
+        })).toEqual({ ok: false, reason: 'in_flight' });
+        expect(store.status(hash)).toBe('unknown');
+        expect(store.reconcileUnknown(operationId, { found: false }, {
+          operator: 'ops',
+          minAgeMs: 60_000,
+          now: now + 120_000,
+        })).toEqual({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored' });
+        expect(store.status(hash)).toBeNull();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  });
+}
+
 describe('dedup-admin CLI', () => {
   let store: DedupStore;
   let out: string[];
