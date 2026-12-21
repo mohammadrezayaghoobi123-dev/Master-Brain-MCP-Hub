@@ -90,7 +90,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 - If the original result was soft-deleted, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_TOMBSTONED`) and MUST NOT restore or report the entry as an active successful save.
 - If the receipt exists but the referenced persisted entry is unavailable, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_UNAVAILABLE`).
 - If the stored receipt is malformed, inconsistent with the persisted entry, or fails request-hash verification, replay returns HTTP 409 (`IDEMPOTENCY_RECEIPT_CORRUPT`). It MUST NOT trust the receipt as proof of persistence.
-- When `operationId` is omitted, the Hub MUST retain its legacy behavior for backward compatibility: derive `Idempotency-Key` as SHA-256 over the domain-separated canonical JSON representation of the exact serialized `BrainEntry` request body. This receiver-side request identity is distinct from the Auto-Memory interaction content hash. Identical serialized request bodies therefore share the same legacy key; callers that intend two distinct saves with identical payloads MUST supply distinct operation IDs. This fallback preserves old callers but does not provide caller-stable identity across semantically distinct saves with identical content.
+- When `operationId` is omitted, the Hub MUST retain its exact legacy fallback: parse the serialized request body as JSON, canonicalize it recursively (arrays preserve order; object keys whose values are not `undefined` are sorted lexicographically; keys and scalar values use JSON stringification; `null` is `null`), then compute the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes of `brain-entry-request-v1\n` followed by that canonical JSON. This receiver-side request identity is distinct from the Auto-Memory interaction content hash. Identical canonical request bodies therefore share the same legacy key; callers that intend two distinct saves with identical payloads MUST supply distinct operation IDs. This fallback preserves old callers but does not provide caller-stable identity across semantically distinct saves with identical content.
 
 **Request:**
 ```json
@@ -187,6 +187,8 @@ The Hub preserves this machine-readable error and MUST NOT retry or substitute `
   "storageSize": "0 B"
 }
 ```
+
+For `GET /api/brain/stats`, `lastUpdated` MUST be an ISO-8601 timestamp string when at least one entry exists and MUST be `null` when the scoped store contains no entries.
 
 ### GET /api/brain/recent
 **Auth:** Required Bearer token  
