@@ -50,6 +50,7 @@ describe('BrainClient — API calls', () => {
       })
     );
     expect(result.query).toBe('test');
+    expect(String(mockFetch.mock.calls[0][0])).toContain('mode=keyword');
   });
 
   it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {
