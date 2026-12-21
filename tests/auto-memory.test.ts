@@ -655,7 +655,7 @@ describe('Auto-Memory Backend operation identity', () => {
   it('persists a per-claim Backend operation ID with UNKNOWN across restart', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'auto-memory-operation-id-'));
     const dbPath = join(dir, 'dedup.sqlite');
-    const hash = contentHash('operation id request\\n---\\noperation id response');
+    const hash = contentHash('operation id request\n---\noperation id response');
     const store = createDedupStore(dbPath, { requireSqlite: true });
     expect(store.backend).toBe('sqlite');
 
