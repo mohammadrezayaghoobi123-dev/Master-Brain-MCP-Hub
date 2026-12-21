@@ -36,7 +36,7 @@ describe('BrainClient — API calls', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'keyword' }),
     });
 
     const result = await client.search('test query');
@@ -85,6 +85,78 @@ describe('BrainClient — API calls', () => {
     const secondHeaders = mockFetch.mock.calls[1][1].headers as Record<string, string>;
     expect(firstHeaders['Idempotency-Key']).toMatch(/^[a-f0-9]{64}$/);
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
+  });
+
+  it('forwards a caller-stable operationId unchanged and keeps legacy fallback when omitted', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: 'Test content',
+        tags: ['test'],
+        timestamp: new Date().toISOString(),
+        source: { tool: 'manual' },
+      }),
+    });
+    const entry = {
+      type: 'decision' as const,
+      content: 'Test content',
+      tags: ['test'],
+      source: { tool: 'manual' as const },
+    };
+    await client.save(entry, 'caller-operation-001');
+    await client.save(entry);
+    expect((mockFetch.mock.calls[0][1].headers as Record<string, string>)['Idempotency-Key'])
+      .toBe('caller-operation-001');
+    expect((mockFetch.mock.calls[1][1].headers as Record<string, string>)['Idempotency-Key'])
+      .toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it.each(['', 'contains space', 'x'.repeat(256), 'ümlaut'])(
+    'rejects invalid caller operationId %j before dispatch',
+    async (operationId) => {
+      await expect(client.save({
+        type: 'decision',
+        content: 'Test content',
+        tags: ['test'],
+        source: { tool: 'manual' },
+      }, operationId)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reads fixed authenticated service identity', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service' }),
+    });
+    await expect(client.identity()).resolves.toEqual({
+      identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service',
+    });
+    expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:3001/api/brain/identity');
+    expect(mockFetch.mock.calls[0][1].headers.Authorization).toBe('Bearer test-key');
+  });
+
+  it('resolves an operation receipt read-only using the caller operationId', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ found: false }),
+    });
+    await expect(client.resolveOperation('caller-operation-001')).resolves.toEqual({ found: false });
+    expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:3001/api/brain/operations/resolve');
+    expect(mockFetch.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ operationId: 'caller-operation-001' }),
+      headers: { Authorization: 'Bearer test-key' },
+    });
+  });
+
+  it('rejects invalid operation resolution response bodies', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ found: true, entry: {} }) });
+    await expect(client.resolveOperation('caller-operation-001'))
+      .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
   });
 
   it('calls save endpoint', async () => {
