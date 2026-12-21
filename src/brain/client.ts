@@ -276,7 +276,8 @@ export class BrainClient {
     if (body === undefined) {
       throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
     }
-    if (operationId !== undefined) validateOperationId(operationId);\n    const idempotencyKey = operationId ?? brainEntryIdempotencyKey(body);
+    if (operationId !== undefined) validateOperationId(operationId);
+    const idempotencyKey = operationId ?? brainEntryIdempotencyKey(body);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
