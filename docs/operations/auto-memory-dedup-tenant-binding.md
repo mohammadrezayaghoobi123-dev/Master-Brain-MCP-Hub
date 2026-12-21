@@ -50,4 +50,13 @@ Each Auto-Memory reservation now derives a distinct Backend `operationId` from i
 
 The operator-only `dedup-admin list` output may expose this derived `operationId`, but never the raw owner token or full content hash. The read-only `brain_operation_resolve` MCP tool can use that ID to inspect the Backend receipt. A receipt lookup is evidence only; it does not release local quarantine. The state transition remains operator-only and must still satisfy the persisted in-flight deadline and minimum-age guard.
 
-Current limitation: the CLI does not yet invoke the Backend resolver automatically. Operators can use the displayed operation ID with the read-only resolver, compare the returned entry's `metadata.contentHash` to the quarantined content, then perform the explicit local resolution. If the resolver is unavailable, corrupt, or returns an ambiguous/tombstoned outcome, keep the row quarantined.
+The operator CLI now supports:
+
+```sh
+npm run dedup:admin -- reconcile --yes
+npm run dedup:admin -- reconcile --yes --operation-id auto-memory-<64-hex-digest>
+```
+
+For each selected UNKNOWN row, the CLI calls the Backend's read-only operation resolver and then asks the local store to reconcile the exact claim inside one SQLite write transaction. A `found: true` receipt is accepted only when its `entry.metadata.contentHash` exactly matches the quarantined row's full local hash; a match promotes the row to COMMITTED and appends the audit record. A missing receipt can release the row as `not_stored` only after both the persisted `resolve_not_before` deadline and the conservative minimum age have elapsed. Receipt mismatch, malformed response, network error, unknown owner, ambiguous operation ID, missing timestamp, or an active deadline leaves the row UNKNOWN. Read-only receipt lookup alone never mutates quarantine state.
+
+The command requires explicit `--yes`, refuses non-persistent in-memory stores, and is intentionally not exposed as an MCP tool. It processes at most 1,000 rows per invocation; use `--operation-id` for a targeted reconciliation.
