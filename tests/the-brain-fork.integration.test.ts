@@ -103,6 +103,24 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
       const identity = await client.identity();
       expect(identity).toMatchObject({
         identityVersion: 1,
+        orgId: 'org-hub-integration',
+        projectId: 'project-hub-integration',
+        role: 'service',
+      });
+      const spoofedIdentityResponse = await fetch(`${baseUrl}/api/brain/identity`, {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'x-org-id': 'attacker-org',
+          'x-project-id': 'attacker-project',
+          'x-user-id': 'attacker-user',
+          'x-user-role': 'admin',
+        },
+      });
+      expect(spoofedIdentityResponse.status).toBe(200);
+      await expect(spoofedIdentityResponse.json()).resolves.toMatchObject({
+        identityVersion: 1,
+        orgId: 'org-hub-integration',
+        projectId: 'project-hub-integration',
         role: 'service',
       });
       middleware = new AutoMemoryMiddleware({ enabled: true }, store);
