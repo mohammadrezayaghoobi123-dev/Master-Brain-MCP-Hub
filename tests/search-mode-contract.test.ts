@@ -6,6 +6,11 @@ describe('brain_search mode contract', () => {
     expect(searchSchema.safeParse({ query: 'ledger fencing', mode }).success).toBe(true);
   });
 
+  it('defaults to keyword unless a caller explicitly selects another mode', () => {
+    expect(searchSchema.parse({ query: 'ledger fencing' }).mode).toBe('keyword');
+    expect(searchToolDefinition.inputSchema.properties.mode.default).toBe('keyword');
+  });
+
   it('declares semantic availability as Backend-enforced and forbids silent fallback', () => {
     expect(searchToolDefinition.inputSchema.properties.mode.enum).toEqual([
       'semantic',
