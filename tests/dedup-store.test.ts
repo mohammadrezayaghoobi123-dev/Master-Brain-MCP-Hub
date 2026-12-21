@@ -69,4 +69,55 @@ describe('SQLiteDedupStore integration', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it('binds persistent state to one authenticated org/project and preserves the binding across reopen', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-scope-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    try {
+      const first = createDedupStore(dbPath);
+      expect(first.backend).toBe('sqlite');
+      try {
+        first.bindTenant('org-a', 'project-a');
+        first.add('tenant-a-hash', 30);
+        expect(() => first.bindTenant('org-a', 'project-a')).not.toThrow();
+      } finally {
+        first.close();
+      }
+
+      const reopened = createDedupStore(dbPath);
+      try {
+        expect(() => reopened.bindTenant('org-a', 'project-a')).not.toThrow();
+        expect(() => reopened.bindTenant('org-b', 'project-a')).toThrow(/tenant identity mismatch/);
+        expect(reopened.has('tenant-a-hash')).toBe(true);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to auto-adopt legacy persistent rows without a tenant binding', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-legacy-scope-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    try {
+      const legacy = createDedupStore(dbPath);
+      expect(legacy.backend).toBe('sqlite');
+      try {
+        legacy.add('legacy-unscoped-hash', 30);
+      } finally {
+        legacy.close();
+      }
+
+      const reopened = createDedupStore(dbPath);
+      try {
+        expect(() => reopened.bindTenant('org-a', 'project-a')).toThrow(/legacy persistent state has no tenant binding/);
+        expect(reopened.has('legacy-unscoped-hash')).toBe(true);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });
