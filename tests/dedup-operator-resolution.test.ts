@@ -14,6 +14,7 @@ import { createDedupStore, createMemoryDedupStore, type DedupStore } from '../sr
 import { runCli, EXIT_CONFIRM, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from '../src/cli/dedup-admin.js';
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import { _resetBrainClientForTests } from '../src/brain/client.js';
+import { autoMemoryOperationId } from '../src/lib/hash.js';
 
 const hex = (n: number, lead = 'ab12cd34'): string => lead + n.toString(16).padStart(64 - lead.length, '0');
 const MIN = 60_000;
@@ -47,8 +48,8 @@ for (const backend of backends) {
     });
 
     it('lists only UNKNOWN rows as 12-character prefixes', () => {
-      quarantine(store, hex(1));
-      quarantine(store, hex(2));
+      const ownerOne = quarantine(store, hex(1));
+      const ownerTwo = quarantine(store, hex(2));
       store.claim(hex(3), 5); // pending: must not be listed
       const committedToken = store.claim(hex(4), 5) as string;
       store.markUnknown(hex(4), committedToken);
@@ -58,6 +59,12 @@ for (const backend of backends) {
       expect(listed).toHaveLength(2);
       for (const row of listed) expect(row.hashPrefix).toHaveLength(12);
       expect(listed.map((row) => row.hashPrefix).sort()).toEqual([hex(1).slice(0, 12), hex(2).slice(0, 12)]);
+      expect(listed.map((row) => row.operationId).sort()).toEqual([
+        autoMemoryOperationId(ownerOne),
+        autoMemoryOperationId(ownerTwo),
+      ].sort());
+      expect(listed.map((row) => row.operationId)).not.toContain(ownerOne);
+      expect(listed.map((row) => row.operationId)).not.toContain(ownerTwo);
     });
 
     it('does not resolve UNKNOWN until the original request in-flight budget has elapsed', () => {
@@ -594,10 +601,12 @@ describe('dedup-admin CLI', () => {
     expect(runCli(['list'], { store, io })).toBe(EXIT_OK);
     expect(out.join('\n')).toContain('No quarantined');
     out.length = 0;
-    quarantine(store, hex(100));
+    const owner = quarantine(store, hex(100));
     expect(runCli(['list'], { store, io })).toBe(EXIT_OK);
     expect(out.join('\n')).toContain(hex(100).slice(0, 12));
     expect(out.join('\n')).not.toContain(hex(100));
+    expect(out.join('\n')).toContain(`operationId ${autoMemoryOperationId(owner)}`);
+    expect(out.join('\n')).not.toContain(owner);
   });
 
   it('resolve dry run does not report a truncated-prefix candidate count and changes nothing', () => {
