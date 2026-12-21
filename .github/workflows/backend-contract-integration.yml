@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - fix/hub-backend-idempotency-key-20261202
+      - integration/pr1-pr2-pr3-pr4-aligned-2026-11-13
+      - fix/integration-head-ci-20261221
   pull_request:
     branches:
       - main
