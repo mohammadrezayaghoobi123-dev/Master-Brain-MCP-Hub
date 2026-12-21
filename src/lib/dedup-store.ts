@@ -41,11 +41,13 @@ export interface ResolveUnknownOptions {
   ttlMinutes?: number;
   note?: string;
   now?: number;
+  expectedOperationId?: string;
+  receiptContentHash?: string;
 }
 
 export type ResolveUnknownResult =
   | { ok: true; hashPrefix: string; outcome: UnknownOutcome }
-  | { ok: false; reason: 'invalid_prefix' | 'not_found' | 'ambiguous' | 'too_recent' | 'in_flight' | 'missing_timestamp' };
+  | { ok: false; reason: 'invalid_prefix' | 'not_found' | 'ambiguous' | 'too_recent' | 'in_flight' | 'missing_timestamp' | 'operation_mismatch' | 'receipt_hash_mismatch' };
 
 export interface ResolutionRecord {
   at: number;
@@ -238,6 +240,8 @@ class MemoryDedupStore implements DedupStore {
     if (matches.length === 0) return { ok: false, reason: 'not_found' };
     if (matches.length > 1) return { ok: false, reason: 'ambiguous' };
     const [hash, entry] = matches[0];
+    if (options.expectedOperationId !== undefined && (!entry.owner || autoMemoryOperationId(entry.owner) !== options.expectedOperationId)) return { ok: false, reason: 'operation_mismatch' };
+    if (options.receiptContentHash !== undefined && options.receiptContentHash !== hash) return { ok: false, reason: 'receipt_hash_mismatch' };
     const now = options.now ?? Date.now();
     const blocked = resolveBlock(entry.unknownSince, entry.resolveNotBefore ?? null, now, options.minAgeMs);
     if (blocked) return { ok: false, reason: blocked };
@@ -623,10 +627,11 @@ class SqliteDedupStore implements DedupStore {
       try {
         const rows = this.db
           .prepare(
-            "SELECT hash, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND substr(hash, 1, ?) = ? LIMIT 2"
+            "SELECT hash, owner, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND substr(hash, 1, ?) = ? LIMIT 2"
           )
           .all(prefix.length, prefix) as Array<{
           hash: string;
+          owner: string | null;
           unknownSince: number | null;
           resolveNotBefore: number | null;
         }>;
@@ -636,7 +641,14 @@ class SqliteDedupStore implements DedupStore {
         } else if (rows.length > 1) {
           result = { ok: false, reason: 'ambiguous' };
         } else {
-          const blocked = resolveBlock(
+          const proofMismatch =
+            options.expectedOperationId !== undefined &&
+            (!rows[0].owner || autoMemoryOperationId(rows[0].owner) !== options.expectedOperationId)
+              ? 'operation_mismatch'
+              : options.receiptContentHash !== undefined && options.receiptContentHash !== rows[0].hash
+                ? 'receipt_hash_mismatch'
+                : null;
+          const blocked = proofMismatch ?? resolveBlock(
             rows[0].unknownSince,
             rows[0].resolveNotBefore ?? null,
             now,
@@ -736,9 +748,17 @@ function assertTenantIdentity(orgId: string, projectId: string): void {
 }
 
 function assertResolveOptions(options: ResolveUnknownOptions): void {
+
+
+
+
   if (!options || typeof options !== 'object') {
     throw new TypeError('[DedupStore] resolve options must be an object');
   }
+  if (options.expectedOperationId !== undefined && (typeof options.expectedOperationId !== 'string' || !/^[\x21-\x7E]{1,255}$/.test(options.expectedOperationId))) throw new TypeError('[DedupStore] expectedOperationId is invalid');
+  if (options.receiptContentHash !== undefined && !/^[0-9a-f]{64}$/.test(options.receiptContentHash)) throw new TypeError('[DedupStore] receiptContentHash is invalid');
+  if (options.receiptContentHash !== undefined && options.expectedOperationId === undefined) throw new TypeError('[DedupStore] receiptContentHash requires expectedOperationId');
+  if (options.expectedOperationId !== undefined && ((options.outcome === 'stored' && options.receiptContentHash === undefined) || (options.outcome === 'not_stored' && options.receiptContentHash !== undefined))) throw new TypeError('[DedupStore] proof-backed outcomes require a receipt hash only for stored');
   if (options.outcome !== 'not_stored' && options.outcome !== 'stored') {
     throw new RangeError('[DedupStore] outcome must be not_stored or stored');
   }

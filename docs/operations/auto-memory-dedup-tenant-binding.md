@@ -50,4 +50,24 @@ Each Auto-Memory reservation now derives a distinct Backend `operationId` from i
 
 The operator-only `dedup-admin list` output may expose this derived `operationId`, but never the raw owner token or full content hash. The read-only `brain_operation_resolve` MCP tool can use that ID to inspect the Backend receipt. A receipt lookup is evidence only; it does not release local quarantine. The state transition remains operator-only and must still satisfy the persisted in-flight deadline and minimum-age guard.
 
-Current limitation: the CLI does not yet invoke the Backend resolver automatically. Operators can use the displayed operation ID with the read-only resolver, compare the returned entry's `metadata.contentHash` to the quarantined content, then perform the explicit local resolution. If the resolver is unavailable, corrupt, or returns an ambiguous/tombstoned outcome, keep the row quarantined.
+The `dedup-admin reconcile` command now invokes the read-only Backend resolver and performs the local state change only after an explicit `--yes`. A positive receipt must match the local content hash and current claim operation ID. A negative receipt remains subject to both persisted `resolve_not_before` and the minimum-age guard. If the resolver is unavailable, malformed, ambiguous, or returns a tombstone/conflict, keep the row quarantined; see **Proof-backed CLI reconciliation** below.
+
+
+## Proof-backed CLI reconciliation
+
+The operator CLI now provides a Backend-assisted path:
+
+```powershell
+npm run dedup:admin -- reconcile <8-to-12-hex-prefix>
+npm run dedup:admin -- reconcile <8-to-12-hex-prefix> --yes
+```
+
+The first invocation is read-only dry-run. The second applies a local SQLite transition only after the Backend resolver responds and the local store atomically rechecks the claim identity.
+
+- A positive receipt is accepted only when the returned entry contains a valid SHA-256 `metadata.contentHash` that exactly matches the local full hash. The store also verifies that the current UNKNOWN row still has the same derived operation ID that was queried.
+- `found:false` is eligible for `not_stored` only after both the persisted `resolve_not_before` deadline and the conservative minimum age have elapsed. A negative lookup before those deadlines leaves UNKNOWN untouched.
+- Network failures, HTTP 409 tombstone/missing-result conflicts, malformed receipts, hash mismatches, stale claim IDs, ambiguous prefixes, missing timestamps, and corrupted state all fail closed.
+- The Backend resolver remains read-only. Only the local operator CLI changes the local dedup row, and every applied result is recorded in the existing SQLite audit table.
+- The command intentionally accepts at most 12 prefix characters because the operator index exposes 12-character prefixes. The store performs the final uniqueness check inside its resolution transaction.
+
+A negative receipt is still time-bounded evidence, not proof that an arbitrary remote worker has stopped. The persisted in-flight budget is therefore mandatory and cannot be bypassed with a CLI flag. Keep the row quarantined whenever the Backend response is unavailable or not an unambiguous active/missing receipt result.

@@ -1,14 +1,16 @@
 // Operator CLI for quarantined (UNKNOWN) auto-memory writes.
 //
 // Deliberately NOT an MCP tool: it needs file-level access to the dedup database, so an
-// AI client can never lift the quarantine on its own. Resolving an entry is an assertion by
-// the operator, made after checking the backend, about whether the write was persisted.
+// AI client can never lift quarantine directly. `reconcile` uses Backend receipt proof; `resolve` is
+// still an explicit manual operator assertion about whether the write was persisted.
 //
 //   npm run dedup:admin -- list
 //   npm run dedup:admin -- resolve <hash-prefix> --outcome not_stored|stored [--yes]
 //   npm run dedup:admin -- audit [--limit N]
+//   npm run dedup:admin -- reconcile <hash-prefix> [--yes]
 import { userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { getBrainClient, type OperationResolution } from '../brain/client.js';
 import {
   createDedupStore,
   DEFAULT_RESOLVE_TTL_MINUTES,
@@ -28,6 +30,7 @@ export interface CliOptions {
   store?: DedupStore;
   now?: number;
   operator?: string;
+  brainResolver?: (operationId: string) => Promise<OperationResolution>;
 }
 
 export const EXIT_OK = 0;
@@ -52,6 +55,7 @@ const USAGE = [
   '  dedup-admin resolve <hash-prefix> --outcome not_stored|stored [--note TEXT]',
   `                      [--ttl-minutes N (stored only, default ${DEFAULT_RESOLVE_TTL_MINUTES})] [--yes]`,
   '  dedup-admin audit [--limit N]',
+  '  dedup-admin reconcile <hash-prefix> [--yes]  (Backend receipt proof; apply only with --yes)',
 ].join('\n');
 
 function parseFlags(args: string[]): { positional: string[]; flags: Map<string, string | boolean> } {
@@ -225,9 +229,128 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
 const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {
   try {
-    process.exitCode = runCli(process.argv.slice(2));
+    void runCliAsync(process.argv.slice(2)).then((code) => { process.exitCode = code; }).catch((error: unknown) => { console.error(`dedup-admin failed: ${error instanceof Error ? error.message : String(error)}`); process.exitCode = EXIT_REFUSED; });
   } catch (error) {
     console.error(`dedup-admin failed: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = EXIT_REFUSED;
+  }
+}
+
+
+/**
+ * Proof-backed Backend reconciliation. The Backend resolver is read-only; only
+ * this local operator CLI may change UNKNOWN state, and only after --yes.
+ */
+export async function runCliAsync(argv: string[], options: CliOptions = {}): Promise<number> {
+  if (argv[0] !== 'reconcile') return runCli(argv, options);
+
+  const io: CliIo = options.io ?? { out: (line) => console.log(line), err: (line) => console.error(line) };
+  const { positional, flags } = parseFlags(argv.slice(1));
+  if (
+    positional.length !== 1 ||
+    [...flags.keys()].some((name) => name !== 'yes')
+  ) {
+    io.err(USAGE);
+    return EXIT_USAGE;
+  }
+
+  const prefix = positional[0].trim().toLowerCase();
+  if (!/^[0-9a-f]{8,12}$/.test(prefix)) {
+    io.err('The reconciliation prefix must be 8-12 hexadecimal characters because the operator index exposes 12-character prefixes only.');
+    return EXIT_USAGE;
+  }
+
+  let store = options.store;
+  const ownsStore = store === undefined;
+  try {
+    if (!store) {
+      store = createDedupStore();
+      if (store.backend !== 'sqlite') {
+        io.err('No persistent SQLite dedup store is configured; refusing Backend reconciliation.');
+        return EXIT_REFUSED;
+      }
+    }
+
+    const matches = store.listUnknown(1000).filter((row) => row.hashPrefix.startsWith(prefix));
+    if (matches.length === 0) {
+      io.err('No UNKNOWN entry matches this prefix.');
+      return EXIT_REFUSED;
+    }
+    if (matches.length > 1) {
+      io.err('The prefix is ambiguous; use a longer prefix up to 12 hexadecimal characters.');
+      return EXIT_REFUSED;
+    }
+
+    const candidate = matches[0];
+    if (!candidate.operationId) {
+      io.err('The UNKNOWN row has no recoverable Backend operation ID; quarantine remains unchanged.');
+      return EXIT_REFUSED;
+    }
+
+    let resolution: OperationResolution;
+    try {
+      const resolver = options.brainResolver ?? ((operationId: string) => getBrainClient().resolveOperation(operationId));
+      resolution = await resolver(candidate.operationId);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      io.err(`Backend receipt lookup failed or was ambiguous; UNKNOWN remains quarantined. ${message}`);
+      return EXIT_REFUSED;
+    }
+
+    const outcome: UnknownOutcome = resolution.found ? 'stored' : 'not_stored';
+    let receiptContentHash: string | undefined;
+    if (resolution.found) {
+      const value = resolution.entry.metadata?.contentHash;
+      if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
+        io.err('Backend returned a positive receipt without a valid metadata.contentHash; UNKNOWN remains quarantined.');
+        return EXIT_REFUSED;
+      }
+      receiptContentHash = value;
+    }
+
+    if (flags.get('yes') !== true) {
+      io.out(`Dry run only: Backend resolver reports ${outcome} for operationId ${candidate.operationId}.`);
+      if (resolution.found) {
+        io.out('Apply will atomically verify operationId and receipt metadata.contentHash against the current UNKNOWN row before marking it stored.');
+      } else {
+        io.out('Apply will release UNKNOWN only if the persisted resolve_not_before deadline and the minimum safety age have both elapsed.');
+      }
+      io.out('No local state changed. Re-run with --yes to apply the proof-backed resolution.');
+      return EXIT_CONFIRM;
+    }
+
+    const operator = options.operator ?? userInfo().username;
+    const minAgeMs = minResolveAgeMs();
+    const result = store.resolveUnknown(prefix, {
+      outcome,
+      operator,
+      minAgeMs,
+      ttlMinutes: DEFAULT_RESOLVE_TTL_MINUTES,
+      note: resolution.found
+        ? 'Backend operation receipt verified; metadata.contentHash matched local claim.'
+        : 'Backend operation resolver returned found:false; local safety deadlines enforced.',
+      now: options.now,
+      expectedOperationId: candidate.operationId,
+      ...(receiptContentHash ? { receiptContentHash } : {}),
+    });
+    if (!result.ok) {
+      const why: Record<string, string> = {
+        invalid_prefix: 'invalid hash prefix',
+        not_found: 'UNKNOWN row no longer exists',
+        ambiguous: 'hash prefix is ambiguous',
+        too_recent: `minimum ${Math.ceil(minAgeMs / 60_000)}-minute safety age has not elapsed`,
+        in_flight: 'persisted resolve_not_before deadline has not elapsed; the original request may still complete',
+        missing_timestamp: 'UNKNOWN row has no quarantine timestamp',
+        operation_mismatch: 'UNKNOWN claim changed after receipt lookup; operation ID no longer matches',
+        receipt_hash_mismatch: 'Backend receipt metadata.contentHash does not match the local content hash',
+      };
+      io.err(`Refused: ${why[result.reason]}; UNKNOWN remains quarantined.`);
+      return EXIT_REFUSED;
+    }
+
+    io.out(`Reconciled ${result.hashPrefix} as ${result.outcome}; operator audit recorded for ${operator}.`);
+    return EXIT_OK;
+  } finally {
+    if (ownsStore && store) store.close();
   }
 }
