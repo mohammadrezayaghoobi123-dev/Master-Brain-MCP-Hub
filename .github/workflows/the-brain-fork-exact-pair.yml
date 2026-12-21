@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 25
     env:
       BACKEND_COMMIT: 86c3a9972fad1c44e30964ebff1ecfebbba34c9c
-      SQLITE_PATH: ${{ runner.temp }}/brain.sqlite
+      SQLITE_PATH: /tmp/brain.sqlite
       API_TOKEN: hub-fork-integration-token-000000000000000000000000000000000000
       BRAIN_API_ORG_ID: org-hub-integration
       BRAIN_API_ORG_NAME: Hub Integration Org
@@ -43,7 +43,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
-          ref: ${{ env.BACKEND_COMMIT }}
+          ref: 86c3a9972fad1c44e30964ebff1ecfebbba34c9c
           path: backend
           persist-credentials: false
 
@@ -72,8 +72,8 @@ jobs:
 
       - name: Start pinned Backend
         run: |
-          nohup node backend/dist/http.js > "$RUNNER_TEMP/backend.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/backend.pid"
+          nohup node backend/dist/http.js > "/tmp/backend.log" 2>&1 &
+          echo $! > "/tmp/backend.pid"
           for attempt in $(seq 1 40); do
             if curl --fail --silent http://127.0.0.1:7071/api/brain/health >/dev/null; then
               exit 0
