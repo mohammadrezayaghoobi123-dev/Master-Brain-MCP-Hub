@@ -55,7 +55,7 @@ export async function brainSearch(input: SearchInput): Promise<MCPToolResult> {
 export const searchToolDefinition = {
   name: 'brain_search',
   description:
-    'Searches saved Brain knowledge. Keyword is the default; semantic and hybrid are explicit opt-in modes and may return an unavailable error without fallback.',
+    'Searches saved Brain knowledge. Keyword is the default; semantic and hybrid are explicit opt-in modes and may return a structured error without fallback.',
   inputSchema: {
     type: 'object',
     properties: {
