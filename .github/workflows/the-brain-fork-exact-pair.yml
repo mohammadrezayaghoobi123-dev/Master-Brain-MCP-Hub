@@ -1,0 +1,97 @@
+name: Hub to The-Brain fork exact-pair contract
+
+on:
+  push:
+    branches:
+      - feat/hub-v12-operation-identity-resolve-20261221
+  pull_request:
+    branches:
+      - fix/api-contract-v1.2.0-identity-receipts-20261221
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-the-brain-fork-exact-pair-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  exact-pair-contract:
+    name: Hub client against immutable The-Brain fork PR11
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BACKEND_COMMIT: 86c3a9972fad1c44e30964ebff1ecfebbba34c9c
+      SQLITE_PATH: ${{ runner.temp }}/brain.sqlite
+      API_TOKEN: hub-fork-integration-token-000000000000000000000000000000000000
+      BRAIN_API_ORG_ID: org-hub-integration
+      BRAIN_API_ORG_NAME: Hub Integration Org
+      BRAIN_API_USER_ID: svc-hub-integration
+      BRAIN_API_USER_EMAIL: hub-integration@example.invalid
+      BRAIN_API_PROJECT_ID: project-hub-integration
+      BRAIN_API_PROJECT_NAME: Hub Integration Project
+      BRAIN_PORT: "7071"
+      BRAIN_HOST: 127.0.0.1
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout immutable Backend fork commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/The-Brain
+          ref: ${{ env.BACKEND_COMMIT }}
+          path: backend
+          persist-credentials: false
+
+      - name: Verify immutable Backend SHA
+        run: test "$(git -C backend rev-parse HEAD)" = "$BACKEND_COMMIT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install locked Hub and Backend dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend --no-audit --no-fund
+
+      - name: Build and run Backend's own test suite at the pinned SHA
+        run: npm test --prefix backend
+
+      - name: Build Hub
+        run: npm run build
+
+      - name: Provision isolated Backend service principal
+        run: npm run provision:service --prefix backend
+
+      - name: Start pinned Backend
+        run: |
+          nohup node backend/dist/http.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/backend.pid"
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:7071/api/brain/health >/dev/null; then
+              exit 0
+            fi
+            sleep 0.25
+          done
+          cat "$RUNNER_TEMP/backend.log"
+          exit 1
+
+      - name: Run Hub client exact-pair integration tests
+        env:
+          BRAIN_FORK_INTEGRATION_URL: http://127.0.0.1:7071
+          BRAIN_FORK_INTEGRATION_TOKEN: hub-fork-integration-token-000000000000000000000000000000000000
+        run: npm exec -- vitest run tests/the-brain-fork.integration.test.ts
+
+      - name: Stop pinned Backend
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/backend.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/backend.pid")" 2>/dev/null || true
+          fi
