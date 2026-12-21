@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import type { DedupStore } from '../src/lib/dedup-store.js';
@@ -647,4 +648,71 @@ describe('Auto-Memory producer contract', () => {
       }
     }
   );
+});
+
+
+describe('Auto-Memory Backend operation identity', () => {
+  it('uses a stable domain-separated Idempotency-Key across independent middleware instances', async () => {
+    const request = 'stable operation identity request';
+    const response = 'stable operation identity response';
+    const hash = contentHash(request + '\\n---\\n' + response);
+    const expectedOperationId = 'auto-memory-' + createHash('sha256')
+      .update('master-brain-auto-memory-operation-v1\\n')
+      .update(hash, 'utf8')
+      .digest('hex');
+    const sentKeys: string[] = [];
+    const analysis = {
+      isImportant: true,
+      type: 'decision' as const,
+      summary: 'Stable operation identity summary',
+      tags: ['idempotency'],
+      confidence: 1,
+      context: 'Stable operation identity test',
+    };
+
+    global.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/brain/identity') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            identityVersion: 1,
+            orgId: 'org-auto-memory-idempotency',
+            projectId: 'project-auto-memory-idempotency',
+            role: 'service',
+          }),
+        } as Response;
+      }
+      sentKeys.push((init?.headers as Record<string, string>)['Idempotency-Key']);
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          id: '123e4567-e89b-42d3-a456-426614174000',
+          type: 'decision',
+          content: analysis.summary,
+          tags: analysis.tags,
+          timestamp: new Date().toISOString(),
+          source: { tool: 'manual' },
+          metadata: { contentHash: hash },
+        }),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const middleware = new AutoMemoryMiddleware(
+        { enabled: true, minConfidence: 0.5 },
+        memoryDedup(),
+      );
+      vi.spyOn(middleware as any, 'analyzeImportance').mockResolvedValue(analysis);
+      await expect(middleware.processInteraction(request, response, {
+        tool: 'manual',
+        session_id: 'stable-operation-session',
+      })).resolves.toMatchObject({ saved: true });
+      middleware.close();
+    }
+
+    expect(sentKeys).toEqual([expectedOperationId, expectedOperationId]);
+  });
 });
