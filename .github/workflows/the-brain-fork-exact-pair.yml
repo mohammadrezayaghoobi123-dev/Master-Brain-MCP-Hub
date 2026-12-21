@@ -80,7 +80,7 @@ jobs:
             fi
             sleep 0.25
           done
-          cat "$RUNNER_TEMP/backend.log"
+          cat "/tmp/backend.log"
           exit 1
 
       - name: Run Hub client exact-pair integration tests
@@ -92,6 +92,6 @@ jobs:
       - name: Stop pinned Backend
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/backend.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/backend.pid")" 2>/dev/null || true
+          if [ -f "/tmp/backend.pid" ]; then
+            kill "$(cat "/tmp/backend.pid")" 2>/dev/null || true
           fi
