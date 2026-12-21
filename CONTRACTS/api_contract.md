@@ -1,11 +1,11 @@
 # API Contract — Master Brain Backend
 
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
-> Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Präzisierung wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
+> Vertragsänderungen benötigen eine explizite Projektfreigabe. Version 1.2.0 wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-12-21 autorisiert.
 
-**Version:** 1.1.1  
-**Letzte Änderung:** 2026-12-09
-**Änderungsfreigabe:** project owner (explicit authorization)  
+**Version:** 1.2.0  
+**Letzte Änderung:** 2026-12-21
+**Änderungsfreigabe:** project owner (explicit authorization; 2026-12-21)  
 **Conformance-Hinweis:** Dieses Dokument definiert die erwartete Hub↔Backend-Schnittstelle. Es beweist nicht, dass ein bestimmter deployed Backend-Endpoint diese Spezifikation erfüllt; dafür ist ein separater, gegen eine identifizierte Backend-Version ausgeführter Contract-Test erforderlich.
 
 ---
@@ -13,8 +13,10 @@
 ## Konventionen
 
 ### Request Format
-- Content-Type: `application/json`
-- Auth: `Authorization: Bearer <BRAIN_API_KEY>` required for every protected Brain route; only `GET /api/brain/health` is public. `BRAIN_API_KEY` must equal the Backend's `API_TOKEN`.
+- Content-Type: `application/json` for JSON request bodies.
+- Auth: `Authorization: Bearer <BRAIN_API_KEY>` required for every protected Brain route; only `GET /api/brain/health` is public.
+- `BRAIN_API_KEY` must equal the configured Backend service principal's `API_TOKEN`.
+- Protected routes derive organization and project scope exclusively from the authenticated, server-configured service principal. Caller-supplied identity headers or request metadata MUST NOT override this scope.
 
 ### Error Format
 ```json
@@ -34,6 +36,7 @@
 | 401 | Unauthorized |
 | 403 | Forbidden |
 | 404 | Not Found |
+| 409 | Conflict; includes idempotency conflict, tombstone, unavailable or corrupt receipt |
 | 429 | Too Many Requests |
 | 500 | Internal Server Error |
 | 501 | Capability not implemented / unavailable |
@@ -54,9 +57,41 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 }
 ```
 
+### GET /api/brain/identity
+**Auth:** Required Bearer token  
+**Purpose:** Return the fixed service scope bound to the authenticated Backend credential. This is workload identity for the configured deployment, not end-user authentication and not a tenant-switching API.
+
+**Response 200:**
+```json
+{
+  "identityVersion": 1,
+  "orgId": "<configured-org-id>",
+  "projectId": "<configured-project-id>",
+  "role": "service"
+}
+```
+
+- `identityVersion` MUST equal `1`; `orgId` and `projectId` MUST be non-empty strings; `role` MUST equal `service`.
+- Values MUST be derived from the server-side authenticated service principal.
+- Caller-supplied `x-org-id`, `x-project-id`, `x-user-id`, `x-user-role`, request body fields, and client metadata MUST NOT alter the returned scope.
+- Missing or invalid credentials return HTTP 401. A missing or invalid server-side service-principal configuration MUST fail closed; it MUST NOT fall back to caller-provided identity.
+- The Hub MUST bind any persistent tenant-scoped local state to the returned `orgId` + `projectId` pair and refuse a mismatch. This endpoint does not itself prove that local storage is correctly bound.
+
 ### POST /api/brain/entries
 **Auth:** Required Bearer token  
-**Optional idempotency extension:** `Idempotency-Key` accepts 1–255 printable ASCII characters. A repeated key with the same request replays the original response; reuse with a different request returns HTTP 409. The header is optional for compatibility, but the Hub sends it to make retries safe.  
+**Idempotency:** The `Idempotency-Key` header is optional for backward compatibility. When supplied, it MUST contain 1–255 printable non-space ASCII characters (`[!-~]`). The Hub's `brain_save` tool accepts an optional caller-supplied `operationId` under the same constraints and forwards it unchanged as `Idempotency-Key`.
+
+**Caller-stable operation semantics:**
+- The caller MUST generate one `operationId` for one logical save and reuse that exact value for every retry of that logical save, including retries after timeout, connection reset, or process restart.
+- A distinct intentional save MUST use a new `operationId`, even if its payload is byte-for-byte identical.
+- The operation ID is a retry identity only. It is not a user identity, authorization claim, tenant selector, or proof of ownership. Bearer authentication and server-derived scope remain mandatory.
+- Reusing a key with the same canonical request payload replays the original successful result only while the referenced entry remains active.
+- Reusing a key with a different request payload returns HTTP 409 (`IDEMPOTENCY_KEY_REUSED`).
+- If the original result was soft-deleted, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_TOMBSTONED`) and MUST NOT restore or report the entry as an active successful save.
+- If the receipt exists but the referenced persisted entry is unavailable, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_UNAVAILABLE`).
+- If the stored receipt is malformed, inconsistent with the persisted entry, or fails request-hash verification, replay returns HTTP 409 (`IDEMPOTENCY_RECEIPT_CORRUPT`). It MUST NOT trust the receipt as proof of persistence.
+- When `operationId` is omitted, the Hub retains its legacy canonical-content-derived idempotency key for backward compatibility, including its content-deduplication behavior. This legacy mode does not provide caller-stable identity across semantically distinct saves with identical content.
+
 **Request:**
 ```json
 {
@@ -77,19 +112,48 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 
 **Response 200/201:** Full `BrainEntry`, including server-assigned `id` (UUID) and `timestamp` (ISO-8601 string). The complete field-level constraints for `BrainEntry` and `MemorySource` are normative in `CONTRACTS/data_contract.md` → `BrainEntry` / `MemorySource`; they are not redefined independently here.
 
-**Hub confirmation rule:** The Hub treats a save as confirmed only when the HTTP status is 200 or 201 **and** the returned body satisfies the complete `BrainEntry` domain contract. A missing, unreadable, malformed, or out-of-contract response after a dispatched write is an ambiguous outcome and remains in local `UNKNOWN` quarantine; it is not automatically retried. This is a client safety rule, not evidence that the deployed Backend has been tested for conformance.
+**Hub confirmation and ambiguity rule:** The Hub treats a save as confirmed only when the HTTP status is 200 or 201 **and** the returned body satisfies the complete `BrainEntry` domain contract. A missing, unreadable, malformed, or out-of-contract response after a dispatched write is an ambiguous outcome and remains in local `UNKNOWN` quarantine; it is not automatically retried with a new operation ID. The Hub MUST retain and reuse the exact operation ID when retrying or reconciling the same logical write. This is a client safety rule, not evidence that a deployed Backend conforms.
 
-The Hub derives `Idempotency-Key` as SHA-256 over the domain-separated canonical JSON representation of the exact serialized BrainEntry request body. This receiver-side request identity is distinct from the Auto-Memory interaction content hash. The Backend header remains optional for API compatibility; the pinned Backend revision and disposable PostgreSQL integration environment are verified by `.github/workflows/backend-contract-integration.yml`. Deployed Backend conformance remains UNKNOWN until the deployed revision and configuration are independently identified and tested. No end-to-end exactly-once guarantee is made.
+The receiver-side idempotency key is distinct from the Auto-Memory interaction content hash. No end-to-end exactly-once guarantee is made: the contract defines retry identity and receipt replay/reconciliation, not global exactly-once execution.
+
+### POST /api/brain/operations/resolve
+**Auth:** Required Bearer token  
+**Purpose:** Read-only reconciliation of a previously dispatched `POST /api/brain/entries` create operation after an ambiguous client outcome.
+
+**Request:** Strict JSON object; unknown properties MUST be rejected.
+```json
+{
+  "operationId": "1–255 printable non-space ASCII characters"
+}
+```
+
+**Scope and lookup:**
+- The lookup MUST be constrained to the authenticated server-derived `orgId`, `projectId`, operation name `brain.entries.create`, and exact `operationId`.
+- The endpoint MUST NOT accept caller-supplied tenant/project scope as authority.
+- A receipt in another project or organization MUST NOT be visible through this endpoint.
+- The endpoint MUST verify the stored receipt against the persisted `BrainEntry` and the original request hash before returning a positive result.
+
+**Responses:**
+- **200 — no receipt:** `{ "found": false }`. This means no matching receipt exists at lookup time; it is NOT proof that an in-flight create can no longer commit. The Hub MUST preserve the ambiguous `UNKNOWN` state and MUST NOT infer a safe new operation ID solely from this response.
+- **200 — verified receipt:** `{ "found": true, "entry": <BrainEntry>, "status": 200 | 201 }`. The entry is the original persisted active entry; `status` is the original create response status. No new entry is created.
+- **409 — tombstone:** `IDEMPOTENCY_RESULT_TOMBSTONED`. The original entry was soft-deleted; it MUST NOT be reported as a successful active save or restored by reconciliation.
+- **409 — unavailable result:** `IDEMPOTENCY_RESULT_UNAVAILABLE`. The receipt exists but its referenced persisted entry cannot be found in the authenticated scope.
+- **409 — corrupt/inconsistent receipt:** `IDEMPOTENCY_RECEIPT_CORRUPT`. Receipt JSON, persisted entry, or request-hash verification failed. The Hub MUST retain an unresolved/UNKNOWN outcome and MUST NOT promote it to confirmed.
+- Invalid request bodies return HTTP 400; missing or invalid credentials return HTTP 401.
+
+**Read-only invariant:** This endpoint MUST NOT create, update, delete, extend, release, or otherwise mutate memories, idempotency receipts, or audit rows. A resolver response is observational evidence only. A `found:false` response does not cancel an in-flight write or prove non-commit.
 
 ### GET /api/brain/search
 **Auth:** Required Bearer token  
+**Capability boundary:** Keyword search is the only supported/default search mode for the currently specified Backend capability. The Hub MUST default to `keyword`. Explicit `semantic` or `hybrid` requests MUST be forwarded unchanged and return HTTP 501 (`UNSUPPORTED_SEARCH_MODE`) while those capabilities are unavailable. The Hub MUST NOT silently relabel, downgrade, or substitute another mode.
+
 **Query parameters:**
 | Param | Type | Default | Notes |
 |-------|------|---------|-------|
 | q | string | required | search query |
-| mode | semantic\|keyword\|hybrid | hybrid | `semantic` is declared but currently returns HTTP 501 until Backend retrieval is implemented; no fallback is performed. |
+| mode | semantic\|keyword\|hybrid | keyword | semantic/hybrid are currently unsupported and return HTTP 501 |
 | type | MemoryType | — | optional filter |
-| tags | comma-separated | — | optional filter |
+| tags | comma-separated | — | optional filter; all requested tags are conjunctive (AND) when supported |
 | limit | int 1–50 | 10 | |
 
 **Response 200:**
@@ -98,18 +162,18 @@ The Hub derives `Idempotency-Key` as SHA-256 over the domain-separated canonical
   "entries": ["BrainEntry"],
   "total": 0,
   "query": "…",
-  "mode": "hybrid"
+  "mode": "keyword"
 }
 ```
 Each returned entry follows the `BrainEntry` domain contract referenced above.
 
-**Response 501 — semantic unavailable (current pinned Backend behavior):**
+**Response 501 — unsupported mode:**
 ```json
 {
-  "error": "SEMANTIC_SEARCH_UNAVAILABLE"
+  "error": "UNSUPPORTED_SEARCH_MODE"
 }
 ```
-The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Backend remains authoritative for availability. The Hub preserves this machine-readable error and MUST NOT retry or substitute `keyword` or `hybrid`.
+The Hub preserves this machine-readable error and MUST NOT retry or substitute `keyword` or `hybrid`.
 
 ### GET /api/brain/stats
 **Auth:** Required Bearer token  
@@ -132,6 +196,7 @@ The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Bac
 
 ### DELETE /api/brain/entries/:id
 **Auth:** Required Bearer token  
+**Semantics:** Soft-delete the entry in the authenticated organization/project scope. A deleted entry is a tombstone for idempotency purposes; retries and receipt resolution MUST NOT resurrect it or report it as an active successful save.  
 **Response 200:** empty or `{ "ok": true }`.
 
 ---
@@ -143,3 +208,4 @@ The Hub accepts `semantic` as a declared mode and forwards it unchanged. The Bac
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
 | 2026-11-28 | Referenced canonical BrainEntry constraints, specified POST success statuses, and documented the external Backend conformance boundary | project owner (explicit authorization) |
 | 2026-12-09 | Documented semantic mode as declared but unavailable (HTTP 501); no fallback | project owner (explicit authorization) |
+| 2026-12-21 | Version 1.2.0: caller-stable operationId/Idempotency-Key semantics; keyword-only default search; authenticated fixed service identity; read-only tenant/project-scoped operation receipt resolution; tombstone and receipt-integrity outcomes | project owner (explicit authorization) |
