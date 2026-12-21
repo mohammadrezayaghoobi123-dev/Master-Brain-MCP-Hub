@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
-import { BrainClient } from '../src/brain/client.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { BrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
+import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
+import { createDedupStore } from '../src/lib/dedup-store.js';
 
 const baseUrl = process.env.BRAIN_FORK_INTEGRATION_URL;
 const apiKey = process.env.BRAIN_FORK_INTEGRATION_TOKEN;
@@ -64,4 +69,91 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
       if (savedId) await client.delete(savedId).catch(() => undefined);
     }
   });
+
+  it('binds persistent Auto-Memory dedup to the real authenticated Backend scope across restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hub-backend-tenant-dedup-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const previousUrl = process.env.BRAIN_API_URL;
+    const previousKey = process.env.BRAIN_API_KEY;
+    process.env.BRAIN_API_URL = baseUrl!;
+    process.env.BRAIN_API_KEY = apiKey!;
+    _resetBrainClientForTests();
+
+    const client = new BrainClient({ baseUrl: baseUrl!, apiKey: apiKey!, timeoutMs: 10_000 });
+    const store = createDedupStore(dbPath);
+    expect(store.backend).toBe('sqlite');
+    const marker = 'auto-memory-real-tenant-dedup-' + randomUUID();
+    const request = marker + '-request';
+    const responseText = marker + '-response';
+    const analysis = {
+      isImportant: true,
+      type: 'decision' as const,
+      summary: marker,
+      tags: ['tenant-binding', 'exact-pair'],
+      confidence: 1,
+      context: 'Exact-pair integration of persistent dedup scope',
+    };
+    let middleware: AutoMemoryMiddleware | undefined;
+    let restarted: AutoMemoryMiddleware | undefined;
+    let savedId: string | undefined;
+    let reopenedStore: ReturnType<typeof createDedupStore> | undefined;
+
+    try {
+      const identity = await client.identity();
+      expect(identity).toMatchObject({
+        identityVersion: 1,
+        role: 'service',
+      });
+      middleware = new AutoMemoryMiddleware({ enabled: true }, store);
+      vi.spyOn(middleware as any, 'analyzeImportance').mockResolvedValue(analysis);
+
+      await expect(middleware.processInteraction(request, responseText, {
+        tool: 'manual',
+        project: 'hub-fork-integration',
+        session_id: marker,
+      })).resolves.toMatchObject({ saved: true });
+
+      const firstRead = (await client.recent(50)).filter(entry => entry.content === marker);
+      expect(firstRead).toHaveLength(1);
+      savedId = firstRead[0].id;
+
+      await expect(middleware.processInteraction(request, responseText, {
+        tool: 'manual',
+        project: 'hub-fork-integration',
+        session_id: marker,
+      })).resolves.toMatchObject({ saved: false, reason: 'duplicate' });
+      expect((await client.recent(50)).filter(entry => entry.content === marker)).toHaveLength(1);
+
+      middleware.close();
+      middleware = undefined;
+
+      reopenedStore = createDedupStore(dbPath);
+      expect(reopenedStore.backend).toBe('sqlite');
+      expect(() => reopenedStore!.bindTenant(identity.orgId, identity.projectId)).not.toThrow();
+      expect(() => reopenedStore!.bindTenant('foreign-org', 'foreign-project'))
+        .toThrow(/tenant identity mismatch/);
+
+      restarted = new AutoMemoryMiddleware({ enabled: true }, reopenedStore);
+      reopenedStore = undefined;
+      vi.spyOn(restarted as any, 'analyzeImportance').mockResolvedValue(analysis);
+      await expect(restarted.processInteraction(request, responseText, {
+        tool: 'manual',
+        project: 'hub-fork-integration',
+        session_id: marker,
+      })).resolves.toMatchObject({ saved: false, reason: 'duplicate' });
+      expect((await client.recent(50)).filter(entry => entry.content === marker)).toHaveLength(1);
+    } finally {
+      restarted?.close();
+      middleware?.close();
+      reopenedStore?.close();
+      if (savedId) await client.delete(savedId).catch(() => undefined);
+      _resetBrainClientForTests();
+      if (previousUrl === undefined) delete process.env.BRAIN_API_URL;
+      else process.env.BRAIN_API_URL = previousUrl;
+      if (previousKey === undefined) delete process.env.BRAIN_API_KEY;
+      else process.env.BRAIN_API_KEY = previousKey;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });
