@@ -78,9 +78,11 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
         return EXIT_REFUSED;
       }
     }
-    const rows = store.listUnknown(parsed.limit).filter((row) =>
-      parsed.operationId === undefined || row.operationId === parsed.operationId
-    );
+    // A targeted operation ID is already a unique selector; do not make it
+    // depend on its position in the bounded UNKNOWN listing page.
+    const rows = parsed.operationId
+      ? [{ hashPrefix: 'target operation', operationId: parsed.operationId }]
+      : store.listUnknown(parsed.limit);
     if (rows.length === 0) {
       io.out('No matching quarantined UNKNOWN entries with a resolvable operation ID.');
       return EXIT_OK;
