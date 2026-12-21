@@ -762,6 +762,86 @@ describe('dedup-admin CLI', () => {
   });
 });
 
+describe('dedup-admin Backend reconciliation command', () => {
+  let dir: string;
+  let server: Server;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'dedup-admin-reconcile-'));
+  });
+
+  afterEach(async () => {
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('uses the Backend operation receipt and commits only the matching UNKNOWN content hash', async () => {
+    const path = join(dir, 'dedup.sqlite');
+    const hash = 'a'.repeat(64);
+    const seed = createDedupStore(path, { requireSqlite: true });
+    const owner = seed.claim(hash, 5);
+    if (owner === null) throw new Error('claim unexpectedly blocked');
+    expect(seed.markUnknown(hash, owner, 120_000)).toBe(true);
+    seed.close();
+
+    server = createServer((req, res) => {
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        expect(req.method).toBe('POST');
+        expect(req.url).toBe('/api/brain/operations/resolve');
+        expect(JSON.parse(body)).toEqual({ operationId: autoMemoryOperationId(owner) });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({
+          found: true,
+          status: 201,
+          entry: {
+            id: '123e4567-e89b-42d3-a456-426614174000',
+            type: 'decision',
+            content: 'verified content',
+            tags: ['verified'],
+            timestamp: '2026-12-21T12:00:00.000Z',
+            source: { tool: 'auto-memory' },
+            metadata: { contentHash: hash },
+          },
+        }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as AddressInfo;
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli/dedup-admin.ts', 'reconcile', '--yes'], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        DEDUP_REQUIRE_SQLITE: '1',
+        DEDUP_DB_PATH: path,
+        BRAIN_API_URL: `http://127.0.0.1:${address.port}`,
+        BRAIN_API_KEY: 'test-key',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+    const exitCode = await new Promise<number>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code) => resolve(code ?? -1));
+    });
+
+    expect(exitCode, stderr + stdout).toBe(0);
+    const verify = createDedupStore(path, { requireSqlite: true });
+    try {
+      expect(verify.status(hash)).toBe('committed');
+      expect(verify.listResolutions()).toMatchObject([{ outcome: 'stored' }]);
+    } finally {
+      verify.close();
+    }
+  });
+});
+
 describe('quarantine log line', () => {
   let server: Server;
   let received = 0;
