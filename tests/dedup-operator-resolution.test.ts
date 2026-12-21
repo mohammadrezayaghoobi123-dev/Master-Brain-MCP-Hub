@@ -550,6 +550,96 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
     }
   }, 20_000);
 
+  it('races two independent processes reconciling one operationId and appends exactly one audit', async () => {
+    const path = join(dir, 'reconcile-race.sqlite');
+    const hash = hex(130);
+    const seed = createDedupStore(path, { requireSqlite: true });
+    const owner = quarantine(seed, hash);
+    const operationId = autoMemoryOperationId(owner);
+    seed.close();
+
+    const childScript = [
+      "import { createDedupStore } from './src/lib/dedup-store.ts';",
+      "const path = process.argv[1];",
+      "const hash = process.argv[2];",
+      "const operationId = process.argv[3];",
+      "const operator = process.argv[4];",
+      "const store = createDedupStore(path, { requireSqlite: true });",
+      "process.stdout.write('READY\\n');",
+      "let input = '';",
+      "for await (const chunk of process.stdin) { input += chunk.toString(); if (input.includes('\\n')) break; }",
+      "if (input.trim() !== 'GO') { store.close(); process.exitCode = 2; }",
+      "else {",
+      "  const result = store.reconcileUnknown(operationId, { found: true, contentHash: hash }, { operator, minAgeMs: 0 });",
+      "  process.stdout.write('RESULT:' + JSON.stringify(result) + '\\n');",
+      "  store.close();",
+      "}",
+    ].join('\\n');
+
+    const startWorker = (operator: string) => {
+      const child = spawn(
+        process.execPath,
+        ['--import', 'tsx', '--input-type=module', '-e', childScript, path, hash, operationId, operator],
+        { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'] }
+      );
+      let stdout = '';
+      let stderr = '';
+      let resolveReady!: () => void;
+      let rejectReady!: (error: Error) => void;
+      let resolveResult!: (value: { ok: boolean; reason?: string }) => void;
+      let rejectResult!: (error: Error) => void;
+      const readyPromise = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+      const resultPromise = new Promise<{ ok: boolean; reason?: string }>((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
+
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        stdout += chunk;
+        const lines = stdout.split('\\n');
+        if (lines.includes('READY')) resolveReady();
+        const resultLine = lines.find((line) => line.startsWith('RESULT:'));
+        if (resultLine) resolveResult(JSON.parse(resultLine.slice('RESULT:'.length)) as { ok: boolean; reason?: string });
+      });
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+      child.once('error', (error) => { rejectReady(error); rejectResult(error); });
+      child.once('close', (code) => {
+        if (code !== 0) {
+          const error = new Error('reconciliation worker failed (' + code + '): ' + stderr);
+          rejectReady(error);
+          rejectResult(error);
+        } else if (!stdout.split('\\n').some((line) => line.startsWith('RESULT:'))) {
+          rejectResult(new Error('reconciliation worker exited without a result: ' + stdout));
+        }
+      });
+      return { child, readyPromise, resultPromise };
+    };
+
+    const workers = [startWorker('operator-a'), startWorker('operator-b')];
+    const timeout = setTimeout(() => { for (const worker of workers) worker.child.kill('SIGKILL'); }, 10_000);
+    try {
+      await Promise.all(workers.map((worker) => worker.readyPromise));
+      for (const worker of workers) worker.child.stdin.write('GO\\n');
+      const results = await Promise.all(workers.map((worker) => worker.resultPromise));
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      expect(results.filter((result) => !result.ok && result.reason === 'not_found')).toHaveLength(1);
+
+      const verification = createDedupStore(path, { requireSqlite: true });
+      try {
+        expect(verification.status(hash)).toBe('committed');
+        expect(verification.listResolutions()).toHaveLength(1);
+        expect(verification.listResolutions()[0]).toMatchObject({
+          hashPrefix: hash.slice(0, 12),
+          outcome: 'stored',
+        });
+      } finally {
+        verification.close();
+      }
+    } finally {
+      clearTimeout(timeout);
+      for (const worker of workers) {
+        if (worker.child.exitCode === null && !worker.child.killed) worker.child.kill('SIGTERM');
+      }
+    }
+  }, 20_000);
+
   it.each(['not_stored', 'stored'] as const)(
     'rolls back the UNKNOWN state mutation when the audit INSERT fails (%s)',
     (outcome) => {
