@@ -3,8 +3,8 @@
 > **REGEL:** Keine stillen Änderungen an Typen/Feldern.
 > Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Revision wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
 
-**Version:** 1.2.0  
-**Letzte Änderung:** 2026-11-28  
+**Version:** 1.2.1  
+**Letzte Änderung:** 2026-12-11  
 **Scope:** Memory-Domain und lokale Dedup-Persistenz des MCP Hub. Dieser Vertrag beschreibt NICHT das SQLite-/Backend-Speicherschema des externen Brain-Dienstes.
 
 ---
@@ -67,7 +67,8 @@ CREATE TABLE content_hashes (
   expires_at INTEGER NOT NULL,
   state TEXT NOT NULL DEFAULT 'committed', -- pending | unknown | committed
   owner TEXT,
-  unknown_since INTEGER
+  unknown_since INTEGER,
+  resolve_not_before INTEGER
 );
 
 CREATE INDEX idx_hashes_expires
@@ -85,6 +86,8 @@ CREATE TABLE unknown_resolutions (
   note TEXT
 );
 ```
+
+The `resolve_not_before` column is nullable. It stores the earliest operator-reconciliation time calculated when the write enters UNKNOWN, based on the configured in-flight budget. It is a safety deadline, not evidence that the external Brain request completed or failed.
 
 ### Dedup state machine
 
@@ -115,6 +118,7 @@ free --claim--> pending --markUnknown--> unknown --commit--> committed
 - `not_stored` deletes the matching UNKNOWN row, reopening the content for a future claim. `stored` converts it to `committed` for the selected TTL.
 - The state change and corresponding `unknown_resolutions` insert occur in one `BEGIN IMMEDIATE` transaction. A failed transaction rolls back both.
 - The audit row records timestamp, 12-character hash prefix, outcome, normalized operator, and optional normalized note. The implementation does not provide cryptographic tamper evidence, external anchoring, or protection against an actor with direct database write access. Those controls require a separate trusted system.
+- `resolve_not_before` prevents operator resolution before the original request's configured in-flight safety window has elapsed; the operator's minimum-age guard is applied separately. Neither time condition proves the remote write outcome.
 - Owner tokens and full content hashes are never included in safe operational summaries or CLI listing output.
 
 This local store does **not** guarantee exactly-once writes to the external Brain Backend. Runtime Backend support for `Idempotency-Key`, endpoint identity, and durability must be verified independently.
@@ -127,3 +131,4 @@ This local store does **not** guarantee exactly-once writes to the external Brai
 |-------|----------|---------------|
 | 2026-11-08 | Defined real memory domain; added local dedup table | engineering |
 | 2026-11-28 | Corrected local dedup schema, three-state lifecycle, owner rules, transactional operator resolution, and external-audit limitations | project owner (explicit authorization) |
+| 2026-12-11 | Documented the existing `resolve_not_before` SQLite column and its operator-reconciliation safety semantics; aligned the normative schema with the implementation | project owner (explicit authorization) |
