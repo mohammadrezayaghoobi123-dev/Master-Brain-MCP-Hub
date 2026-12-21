@@ -7,6 +7,9 @@ on:
   pull_request:
     branches:
       - fix/api-contract-v1.2.0-identity-receipts-20261221
+      - feat/hub-v12-operation-identity-resolve-20261221
+      - fix/dedup-persistent-tenant-binding-20261221
+      - docs/idempotency-legacy-hash-exact-formula-20261221
   workflow_dispatch:
 
 permissions:
