@@ -153,7 +153,7 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
       expect(operationReceipt.found).toBe(true);
       if (operationReceipt.found) {
         expect(operationReceipt.entry.metadata?.contentHash)
-          .toBe(contentHash(request + '\\n---\\n' + responseText));
+          .toBe(contentHash(request + '\n---\n' + responseText));
       }
 
       await expect(middleware.processInteraction(request, responseText, {
