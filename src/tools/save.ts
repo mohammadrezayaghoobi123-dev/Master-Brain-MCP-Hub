@@ -28,7 +28,7 @@ export async function brainSave(input: SaveInput): Promise<MCPToolResult> {
         tool: 'claude-code',
         project: input.project,
       },
-    });
+    }, input.operationId);
 
     return {
       success: true,
@@ -77,6 +77,18 @@ export const saveToolDefinition = {
       project: {
         type: 'string',
         description: 'Optionaler Projekt-Name',
+      },
+      operationId: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 255,
+        pattern: '^[\\x21-\\x7E]{1,255}
+    },
+    required: ['content', 'type', 'tags'],
+  },
+};
+,
+        description: 'Stable ID for one logical save; reuse unchanged for retries',
       },
     },
     required: ['content', 'type', 'tags'],
