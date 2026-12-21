@@ -45,7 +45,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 
 ---
 
-## Brain Endpoints (implemented by client)
+## Brain Endpoints (Backend API consumed by the Hub)
 
 ### GET /api/brain/health
 **Auth:** None  
@@ -79,7 +79,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 
 ### POST /api/brain/entries
 **Auth:** Required Bearer token  
-**Idempotency:** The `Idempotency-Key` header is optional for backward compatibility. When supplied, it MUST contain 1–255 printable non-space ASCII characters (`[!-~]`). The Hub's `brain_save` tool accepts an optional caller-supplied `operationId` under the same constraints and forwards it unchanged as `Idempotency-Key`.
+**Idempotency:** The `Idempotency-Key` header is optional for backward compatibility. When supplied, it MUST contain 1–255 printable non-space ASCII characters (`[!-~]`). The v1.2.0-conforming Hub MUST expose an optional caller-supplied `operationId` on its `brain_save` tool, validate it under the same constraints, and forward it unchanged as `Idempotency-Key`. This is a normative client requirement; its presence in this contract does not claim that every Integration-branch client revision has already implemented it.
 
 **Caller-stable operation semantics:**
 - The caller MUST generate one `operationId` for one logical save and reuse that exact value for every retry of that logical save, including retries after timeout, connection reset, or process restart.
@@ -90,7 +90,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 - If the original result was soft-deleted, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_TOMBSTONED`) and MUST NOT restore or report the entry as an active successful save.
 - If the receipt exists but the referenced persisted entry is unavailable, replay returns HTTP 409 (`IDEMPOTENCY_RESULT_UNAVAILABLE`).
 - If the stored receipt is malformed, inconsistent with the persisted entry, or fails request-hash verification, replay returns HTTP 409 (`IDEMPOTENCY_RECEIPT_CORRUPT`). It MUST NOT trust the receipt as proof of persistence.
-- When `operationId` is omitted, the Hub retains its legacy canonical-content-derived idempotency key for backward compatibility, including its content-deduplication behavior. This legacy mode does not provide caller-stable identity across semantically distinct saves with identical content.
+- When `operationId` is omitted, the Hub MUST retain its legacy behavior for backward compatibility: derive `Idempotency-Key` as SHA-256 over the domain-separated canonical JSON representation of the exact serialized `BrainEntry` request body. This receiver-side request identity is distinct from the Auto-Memory interaction content hash. Identical serialized request bodies therefore share the same legacy key; callers that intend two distinct saves with identical payloads MUST supply distinct operation IDs. This fallback preserves old callers but does not provide caller-stable identity across semantically distinct saves with identical content.
 
 **Request:**
 ```json
@@ -114,7 +114,7 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
 
 **Hub confirmation and ambiguity rule:** The Hub treats a save as confirmed only when the HTTP status is 200 or 201 **and** the returned body satisfies the complete `BrainEntry` domain contract. A missing, unreadable, malformed, or out-of-contract response after a dispatched write is an ambiguous outcome and remains in local `UNKNOWN` quarantine; it is not automatically retried with a new operation ID. The Hub MUST retain and reuse the exact operation ID when retrying or reconciling the same logical write. This is a client safety rule, not evidence that a deployed Backend conforms.
 
-The receiver-side idempotency key is distinct from the Auto-Memory interaction content hash. No end-to-end exactly-once guarantee is made: the contract defines retry identity and receipt replay/reconciliation, not global exactly-once execution.
+The receiver-side idempotency key is distinct from the Auto-Memory interaction content hash. The Backend's idempotency header remains optional for API compatibility; the Hub client MUST send a key for writes. The existing pinned Backend integration workflow is not evidence for the newly specified identity and operation-resolution endpoints unless its immutable Backend ref is the implementation being evaluated. Deployed Backend conformance remains UNKNOWN until the deployed revision and configuration are independently identified and tested. No end-to-end exactly-once guarantee is made: the contract defines retry identity and receipt replay/reconciliation, not global exactly-once execution.
 
 ### POST /api/brain/operations/resolve
 **Auth:** Required Bearer token  
