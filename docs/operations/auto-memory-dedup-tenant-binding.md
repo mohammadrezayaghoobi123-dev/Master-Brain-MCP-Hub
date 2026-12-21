@@ -42,3 +42,12 @@ For deployments serving different org/project scopes, use separate absolute DEDU
 - identity authentication/validation failure: no local claim is created and no Brain write is dispatched.
 
 This boundary protects local dedup and UNKNOWN quarantine state from silently crossing Backend tenant scopes. It does not replace Backend-side tenant authorization or prove live Production configuration.
+
+
+## Backend operation receipt correlation
+
+Each Auto-Memory reservation now derives a distinct Backend `operationId` from its already-persisted random owner token using a domain-separated SHA-256. The derived key is stable for the lifetime of that claim and remains reproducible after process restart while the row is quarantined as `UNKNOWN`. It is deliberately **not** derived from `contentHash`: a later intentional save of identical content must receive a new operation ID.
+
+The operator-only `dedup-admin list` output may expose this derived `operationId`, but never the raw owner token or full content hash. The read-only `brain_operation_resolve` MCP tool can use that ID to inspect the Backend receipt. A receipt lookup is evidence only; it does not release local quarantine. The state transition remains operator-only and must still satisfy the persisted in-flight deadline and minimum-age guard.
+
+Current limitation: the CLI does not yet invoke the Backend resolver automatically. Operators can use the displayed operation ID with the read-only resolver, compare the returned entry's `metadata.contentHash` to the quarantined content, then perform the explicit local resolution. If the resolver is unavailable, corrupt, or returns an ambiguous/tombstoned outcome, keep the row quarantined.
