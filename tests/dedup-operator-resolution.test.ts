@@ -15,6 +15,7 @@ import { runCli, EXIT_CONFIRM, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from '../src/
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import { _resetBrainClientForTests } from '../src/brain/client.js';
 import { autoMemoryOperationId } from '../src/lib/hash.js';
+import { runReconcileCli } from '../src/cli/dedup-reconcile.js';
 
 const hex = (n: number, lead = 'ab12cd34'): string => lead + n.toString(16).padStart(64 - lead.length, '0');
 const MIN = 60_000;
@@ -759,6 +760,48 @@ describe('dedup-admin CLI', () => {
     quarantine(store, hex(104));
     expect(runCli(argv as string[], { store, io })).toBe(EXIT_USAGE);
     expect(store.status(hex(104))).toBe('unknown');
+  });
+});
+
+describe('targeted Backend reconciliation selection', () => {
+  it('finds a requested operation ID even when it is beyond the default UNKNOWN listing page', async () => {
+    const store = createMemoryDedupStore();
+    const hashes: string[] = [];
+    let targetOperationId = '';
+    let targetHash = '';
+    try {
+      for (let i = 0; i < 101; i += 1) {
+        const hash = hex(200 + i, 'cd34ef56');
+        const owner = quarantine(store, hash);
+        hashes.push(hash);
+        if (i === 100) {
+          targetOperationId = autoMemoryOperationId(owner);
+          targetHash = hash;
+        }
+      }
+      const entry = {
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision' as const,
+        content: 'target content',
+        tags: ['verified'],
+        source: { tool: 'auto-memory' as const },
+        timestamp: '2026-12-21T12:00:00.000Z',
+        metadata: { contentHash: targetHash },
+      };
+      const code = await runReconcileCli(['--yes', '--operation-id', targetOperationId], {
+        store,
+        brain: { resolveOperation: async () => ({ found: true, entry, status: 201 }) },
+        operator: 'ops',
+        minAgeMs: 0,
+        io: { out: () => undefined, err: () => undefined },
+      });
+
+      expect(code).toBe(0);
+      expect(store.status(targetHash)).toBe('committed');
+      expect(hashes.slice(0, 100).every((hash) => store.status(hash) === 'unknown')).toBe(true);
+    } finally {
+      store.close();
+    }
   });
 });
 
