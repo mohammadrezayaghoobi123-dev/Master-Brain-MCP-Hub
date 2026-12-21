@@ -16,6 +16,7 @@ import {
   type UnknownOutcome,
 } from '../lib/dedup-store.js';
 import { DEFAULT_BRAIN_TIMEOUT_MS, parsePositiveSafeIntegerEnv } from '../lib/time-budget.js';
+import { runReconcileCli } from './dedup-reconcile.js';
 
 export interface CliIo {
   out: (line: string) => void;
@@ -52,6 +53,7 @@ const USAGE = [
   '  dedup-admin resolve <hash-prefix> --outcome not_stored|stored [--note TEXT]',
   `                      [--ttl-minutes N (stored only, default ${DEFAULT_RESOLVE_TTL_MINUTES})] [--yes]`,
   '  dedup-admin audit [--limit N]',
+  '  dedup-admin reconcile --yes [--limit N] [--operation-id ID]',
 ].join('\n');
 
 function parseFlags(args: string[]): { positional: string[]; flags: Map<string, string | boolean> } {
@@ -224,10 +226,19 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
 
 const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {
-  try {
-    process.exitCode = runCli(process.argv.slice(2));
-  } catch (error) {
-    console.error(`dedup-admin failed: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = EXIT_REFUSED;
+  if (process.argv[2] === 'reconcile') {
+    void runReconcileCli(process.argv.slice(3)).then((code) => {
+      process.exitCode = code;
+    }).catch((error: unknown) => {
+      console.error(`dedup-admin reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    });
+  } else {
+    try {
+      process.exitCode = runCli(process.argv.slice(2));
+    } catch (error) {
+      console.error(`dedup-admin failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    }
   }
 }
