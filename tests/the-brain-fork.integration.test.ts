@@ -81,6 +81,7 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
 
     const client = new BrainClient({ baseUrl: baseUrl!, apiKey: apiKey!, timeoutMs: 10_000 });
     const store = createDedupStore(dbPath);
+    let storeOpen = true;
     expect(store.backend).toBe('sqlite');
     const marker = 'auto-memory-real-tenant-dedup-' + randomUUID();
     const request = marker + '-request';
@@ -125,6 +126,7 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
       expect((await client.recent(50)).filter(entry => entry.content === marker)).toHaveLength(1);
 
       middleware.close();
+      storeOpen = false;
       middleware = undefined;
 
       reopenedStore = createDedupStore(dbPath);
@@ -144,7 +146,11 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
       expect((await client.recent(50)).filter(entry => entry.content === marker)).toHaveLength(1);
     } finally {
       restarted?.close();
-      middleware?.close();
+      if (middleware) {
+        middleware.close();
+        storeOpen = false;
+      }
+      if (storeOpen) store.close();
       reopenedStore?.close();
       if (savedId) await client.delete(savedId).catch(() => undefined);
       _resetBrainClientForTests();
