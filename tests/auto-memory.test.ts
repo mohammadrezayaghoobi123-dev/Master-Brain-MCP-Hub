@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import type { DedupStore } from '../src/lib/dedup-store.js';
