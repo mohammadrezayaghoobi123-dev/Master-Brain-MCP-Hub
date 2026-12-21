@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import { createDedupStore } from '../src/lib/dedup-store.js';
+import { contentHash } from '../src/lib/hash.js';
 
 const baseUrl = process.env.BRAIN_FORK_INTEGRATION_URL;
 const apiKey = process.env.BRAIN_FORK_INTEGRATION_TOKEN;
@@ -80,6 +81,16 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
     _resetBrainClientForTests();
 
     const client = new BrainClient({ baseUrl: baseUrl!, apiKey: apiKey!, timeoutMs: 10_000 });
+    const originalFetch = global.fetch;
+    const observedOperationIds: string[] = [];
+    global.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/brain/entries' && init?.method === 'POST') {
+        const operationId = new Headers(init.headers).get('Idempotency-Key');
+        if (operationId) observedOperationIds.push(operationId);
+      }
+      return originalFetch(input, init);
+    };
     const store = createDedupStore(dbPath);
     let storeOpen = true;
     expect(store.backend).toBe('sqlite');
@@ -136,12 +147,22 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
       expect(firstRead).toHaveLength(1);
       savedId = firstRead[0].id;
 
+      expect(observedOperationIds).toHaveLength(1);
+      expect(observedOperationIds[0]).toMatch(/^auto-memory-[a-f0-9]{64}$/);
+      const operationReceipt = await client.resolveOperation(observedOperationIds[0]);
+      expect(operationReceipt.found).toBe(true);
+      if (operationReceipt.found) {
+        expect(operationReceipt.entry.metadata?.contentHash)
+          .toBe(contentHash(request + '\\n---\\n' + responseText));
+      }
+
       await expect(middleware.processInteraction(request, responseText, {
         tool: 'manual',
         project: 'hub-fork-integration',
         session_id: marker,
       })).resolves.toMatchObject({ saved: false, reason: 'duplicate' });
       expect((await client.recent(50)).filter(entry => entry.content === marker)).toHaveLength(1);
+      expect(observedOperationIds).toHaveLength(1);
 
       middleware.close();
       storeOpen = false;
@@ -162,7 +183,9 @@ describe.skipIf(!enabled)('Hub ↔ The-Brain fork exact-pair contract', () => {
         session_id: marker,
       })).resolves.toMatchObject({ saved: false, reason: 'duplicate' });
       expect((await client.recent(50)).filter(entry => entry.content === marker)).toHaveLength(1);
+      expect(observedOperationIds).toHaveLength(1);
     } finally {
+      global.fetch = originalFetch;
       restarted?.close();
       if (middleware) {
         middleware.close();
