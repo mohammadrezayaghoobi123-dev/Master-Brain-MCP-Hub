@@ -11,6 +11,7 @@
 // Uses better-sqlite3 when available; falls back to in-process Map.
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
+import { autoMemoryOperationId } from './hash.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { leaseMinutesToMs, MAX_EFFECTIVE_LEASE_MS } from './time-budget.js';
@@ -26,6 +27,8 @@ export interface UnknownEntrySummary {
   /** First 12 hex characters of the content hash; the full hash is never exposed. */
   hashPrefix: string;
   unknownSince: number | null;
+  /** Derived receipt key for the claim; never exposes the persisted owner token. */
+  operationId: string | null;
 }
 
 export interface ResolveUnknownOptions {
@@ -216,7 +219,11 @@ class MemoryDedupStore implements DedupStore {
   listUnknown(limit = 100): UnknownEntrySummary[] {
     return [...this.entries.entries()]
       .filter(([, entry]) => entry.state === 'unknown')
-      .map(([hash, entry]) => ({ hashPrefix: hash.slice(0, 12), unknownSince: entry.unknownSince }))
+      .map(([hash, entry]) => ({
+        hashPrefix: hash.slice(0, 12),
+        unknownSince: entry.unknownSince,
+        operationId: entry.owner ? autoMemoryOperationId(entry.owner) : null,
+      }))
       .sort((a, b) => (a.unknownSince ?? 0) - (b.unknownSince ?? 0))
       .slice(0, normalizeLimit(limit));
   }
@@ -583,10 +590,14 @@ class SqliteDedupStore implements DedupStore {
   listUnknown(limit = 100): UnknownEntrySummary[] {
     const rows = this.db
       .prepare(
-        "SELECT substr(hash, 1, 12) AS hashPrefix, unknown_since AS unknownSince FROM content_hashes WHERE state = 'unknown' ORDER BY unknown_since ASC LIMIT ?"
+        "SELECT substr(hash, 1, 12) AS hashPrefix, unknown_since AS unknownSince, owner FROM content_hashes WHERE state = 'unknown' ORDER BY unknown_since ASC LIMIT ?"
       )
-      .all(normalizeLimit(limit)) as Array<{ hashPrefix: string; unknownSince: number | null }>;
-    return rows.map((row) => ({ hashPrefix: row.hashPrefix, unknownSince: row.unknownSince ?? null }));
+      .all(normalizeLimit(limit)) as Array<{ hashPrefix: string; unknownSince: number | null; owner: string | null }>;
+    return rows.map((row) => ({
+      hashPrefix: row.hashPrefix,
+      unknownSince: row.unknownSince ?? null,
+      operationId: row.owner ? autoMemoryOperationId(row.owner) : null,
+    }));
   }
 
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult {
