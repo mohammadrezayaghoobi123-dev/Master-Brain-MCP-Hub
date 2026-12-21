@@ -721,7 +721,7 @@ describe('Auto-Memory Backend operation identity', () => {
 
       const secondOwner = reopened.claim(hash, 2);
       expect(secondOwner).toBeTruthy();
-      expect(reopened.markUnknown(hash, secondOwner!, 0)).toBe(true);
+      expect(reopened.markUnknown(hash, secondOwner!, 1_000)).toBe(true);
       const secondRows = reopened.listUnknown(10);
       expect(secondRows).toHaveLength(1);
       expect(secondRows[0]).toHaveProperty('operationId');
