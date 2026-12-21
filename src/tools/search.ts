@@ -10,7 +10,7 @@ export const searchSchema = z.object({
   mode: z
     .enum(['semantic', 'keyword', 'hybrid'])
     .optional()
-    .default('hybrid')
+    .default('keyword')
     .describe(
       'Backend-enforced search mode; semantic may return an explicit unavailable error and never silently falls back'
     ),
@@ -55,7 +55,7 @@ export async function brainSearch(input: SearchInput): Promise<MCPToolResult> {
 export const searchToolDefinition = {
   name: 'brain_search',
   description:
-    'Searches saved Brain knowledge using keyword, semantic, or hybrid mode. Semantic availability is enforced by the Backend; unavailable semantic search returns a structured error without fallback.',
+    'Searches saved Brain knowledge. Keyword is the default; semantic and hybrid are explicit opt-in modes and may return a structured error without fallback.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -63,7 +63,7 @@ export const searchToolDefinition = {
       mode: {
         type: 'string',
         enum: ['semantic', 'keyword', 'hybrid'],
-        default: 'hybrid',
+        default: 'keyword',
         description:
           'Backend-enforced mode; semantic may be unavailable and never silently falls back',
       },

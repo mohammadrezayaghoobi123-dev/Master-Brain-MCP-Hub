@@ -110,6 +110,26 @@ function getNetworkCauseCode(error: unknown): string | undefined {
   return undefined;
 }
 
+export interface BrainIdentity {
+  identityVersion: 1;
+  orgId: string;
+  projectId: string;
+  role: 'service';
+}
+
+export type OperationResolution =
+  | { found: false }
+  | { found: true; entry: BrainEntry; status: 200 | 201 };
+
+function validateOperationId(operationId: string): void {
+  if (!/^[\x21-\x7E]{1,255}$/.test(operationId)) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'operationId must contain 1-255 printable non-space ASCII characters',
+    );
+  }
+}
+
 export interface BrainClientConfig {
   baseUrl: string;
   apiKey?: string;
@@ -196,6 +216,7 @@ export class BrainClient {
         throw new AppError('BRAIN_HTTP_ERROR', message, {
           status: response.status,
           endpoint,
+          ...(backendCode ? { backendCode } : {}),
         });
       }
 
@@ -250,12 +271,13 @@ export class BrainClient {
     }
   }
 
-  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
+  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>, operationId?: string): Promise<BrainEntry> {
     const body = JSON.stringify(entry);
     if (body === undefined) {
       throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
     }
-    const idempotencyKey = brainEntryIdempotencyKey(body);
+    if (operationId !== undefined) validateOperationId(operationId);
+    const idempotencyKey = operationId ?? brainEntryIdempotencyKey(body);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
@@ -280,13 +302,49 @@ export class BrainClient {
   ): Promise<SearchResult> {
     const params = new URLSearchParams({
       q: query,
-      mode: options?.mode ?? 'hybrid',
+      mode: options?.mode ?? 'keyword',
       limit: String(options?.limit ?? 10),
     });
     if (options?.type) params.set('type', options.type);
     if (options?.tags?.length) params.set('tags', options.tags.join(','));
 
     return this.request<SearchResult>(`/api/brain/search?${params}`);
+  }
+
+  async identity(): Promise<BrainIdentity> {
+    const result = await this.request<unknown>('/api/brain/identity');
+    if (
+      !isRecord(result) ||
+      result.identityVersion !== 1 ||
+      typeof result.orgId !== 'string' || result.orgId.length === 0 ||
+      typeof result.projectId !== 'string' || result.projectId.length === 0 ||
+      result.role !== 'service'
+    ) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid service identity', {
+        endpoint: '/api/brain/identity',
+      });
+    }
+    return result as unknown as BrainIdentity;
+  }
+
+  async resolveOperation(operationId: string): Promise<OperationResolution> {
+    validateOperationId(operationId);
+    const result = await this.request<unknown>('/api/brain/operations/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ operationId }),
+    });
+    if (!isRecord(result) || typeof result.found !== 'boolean') {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid operation resolution response', {
+        endpoint: '/api/brain/operations/resolve',
+      });
+    }
+    if (result.found === false) return { found: false };
+    if ((result.status !== 200 && result.status !== 201) || !isBrainEntry(result.entry)) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid verified operation receipt', {
+        endpoint: '/api/brain/operations/resolve',
+      });
+    }
+    return { found: true, entry: result.entry, status: result.status };
   }
 
   async stats(): Promise<BrainStats> {
