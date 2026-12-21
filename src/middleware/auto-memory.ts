@@ -15,7 +15,7 @@ import type {
 } from '../types/index.js';
 import { MEMORY_TYPES } from '../types/index.js';
 import { getBrainClient } from '../brain/client.js';
-import { contentHash } from '../lib/hash.js';
+import { autoMemoryOperationId, contentHash } from '../lib/hash.js';
 import { createDedupStore, type DedupStore } from '../lib/dedup-store.js';
 import { AppError } from '../lib/errors.js';
 import {
@@ -183,6 +183,7 @@ export class AutoMemoryMiddleware {
         }
         return { saved: false, reason: 'duplicate_in_flight', retryable: true };
       }
+      const operationId = autoMemoryOperationId(reservationToken);
 
       let analysis: AnalysisResult;
       try {
@@ -223,7 +224,7 @@ export class AutoMemoryMiddleware {
             context: analysis.context,
             contentHash: hash,
           },
-        });
+        }, operationId);
       } catch (error) {
         // Re-open the retry path only when the HTTP client can prove no connection
         // was established. Timeouts, resets, HTTP errors and malformed 2xx bodies
