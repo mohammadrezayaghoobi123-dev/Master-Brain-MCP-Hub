@@ -216,6 +216,7 @@ export class BrainClient {
         throw new AppError('BRAIN_HTTP_ERROR', message, {
           status: response.status,
           endpoint,
+          ...(backendCode ? { backendCode } : {}),
         });
       }
 
