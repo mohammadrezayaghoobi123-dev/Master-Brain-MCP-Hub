@@ -651,24 +651,26 @@ describe('Auto-Memory producer contract', () => {
 });
 
 
+
 describe('Auto-Memory Backend operation identity', () => {
-  it('uses a stable domain-separated Idempotency-Key across independent middleware instances', async () => {
-    const request = 'stable operation identity request';
-    const response = 'stable operation identity response';
-    const hash = contentHash(request + '\\n---\\n' + response);
-    const expectedOperationId = 'auto-memory-' + createHash('sha256')
-      .update('master-brain-auto-memory-operation-v1\\n')
-      .update(hash, 'utf8')
-      .digest('hex');
-    const sentKeys: string[] = [];
+  it('persists a per-claim Backend operation ID with UNKNOWN across restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'auto-memory-operation-id-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const hash = contentHash('operation id request\\n---\\noperation id response');
+    const store = createDedupStore(dbPath);
+    expect(store.backend).toBe('sqlite');
+
     const analysis = {
       isImportant: true,
       type: 'decision' as const,
-      summary: 'Stable operation identity summary',
+      summary: 'Operation identity summary',
       tags: ['idempotency'],
       confidence: 1,
-      context: 'Stable operation identity test',
+      context: 'Persistent operation identity test',
     };
+    let sentOperationId: string | undefined;
+    let middleware: AutoMemoryMiddleware | undefined;
+    let reopened: DedupStore | undefined;
 
     global.fetch = vi.fn(async (input, init) => {
       const url = new URL(String(input));
@@ -684,35 +686,50 @@ describe('Auto-Memory Backend operation identity', () => {
           }),
         } as Response;
       }
-      sentKeys.push((init?.headers as Record<string, string>)['Idempotency-Key']);
-      return {
-        ok: true,
-        status: 201,
-        json: async () => ({
-          id: '123e4567-e89b-42d3-a456-426614174000',
-          type: 'decision',
-          content: analysis.summary,
-          tags: analysis.tags,
-          timestamp: new Date().toISOString(),
-          source: { tool: 'manual' },
-          metadata: { contentHash: hash },
-        }),
-      } as Response;
+      sentOperationId = (init?.headers as Record<string, string>)['Idempotency-Key'];
+      throw new TypeError('fetch failed after dispatch may have begun');
     }) as unknown as typeof fetch;
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const middleware = new AutoMemoryMiddleware(
-        { enabled: true, minConfidence: 0.5 },
-        memoryDedup(),
-      );
+    try {
+      middleware = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.5 }, store);
       vi.spyOn(middleware as any, 'analyzeImportance').mockResolvedValue(analysis);
-      await expect(middleware.processInteraction(request, response, {
-        tool: 'manual',
-        session_id: 'stable-operation-session',
-      })).resolves.toMatchObject({ saved: true });
+      await expect(middleware.processInteraction(
+        'operation id request',
+        'operation id response',
+        { tool: 'manual', session_id: 'operation-id-session' },
+      )).rejects.toMatchObject({ code: 'BRAIN_UNREACHABLE' });
+      expect(sentOperationId).toMatch(/^auto-memory-[a-f0-9]{64}$/);
+      expect(store.status(hash)).toBe('unknown');
       middleware.close();
-    }
+      middleware = undefined;
 
-    expect(sentKeys).toEqual([expectedOperationId, expectedOperationId]);
+      reopened = createDedupStore(dbPath);
+      const rows = reopened.listUnknown(10);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveProperty('operationId', sentOperationId);
+
+      const firstResolution = reopened.resolveUnknown(hash.slice(0, 12), {
+        outcome: 'not_stored',
+        operator: 'test-operator',
+        minAgeMs: 0,
+        now: Date.now() + 120_000,
+      });
+      expect(firstResolution).toMatchObject({ ok: true, outcome: 'not_stored' });
+
+      const secondOwner = reopened.claim(hash, 2);
+      expect(secondOwner).toBeTruthy();
+      expect(reopened.markUnknown(hash, secondOwner!, 0)).toBe(true);
+      const secondRows = reopened.listUnknown(10);
+      expect(secondRows).toHaveLength(1);
+      expect(secondRows[0]).toHaveProperty('operationId');
+      expect((secondRows[0] as any).operationId).not.toBe(sentOperationId);
+    } finally {
+      middleware?.close();
+      reopened?.close();
+      if (!middleware) {
+        try { store.close(); } catch { /* already closed by middleware */ }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
