@@ -150,7 +150,11 @@ export class BrainClient {
     );
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {},
+    acceptedStatuses?: readonly number[],
+  ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -180,8 +184,9 @@ export class BrainClient {
       // The published API contract documents 200 for reads/deletes and
       // 200/201 for creates. Fetch's response.ok is intentionally broader
       // (202/204/206), which must not be interpreted as a committed Brain write.
-      const acceptedStatus =
-        method === 'POST'
+      const acceptedStatus = acceptedStatuses
+        ? acceptedStatuses.includes(response.status)
+        : method === 'POST'
           ? response.status === 200 || response.status === 201
           : method === 'GET' || method === 'DELETE'
             ? response.status === 200
@@ -332,7 +337,7 @@ export class BrainClient {
     const result = await this.request<unknown>('/api/brain/operations/resolve', {
       method: 'POST',
       body: JSON.stringify({ operationId }),
-    });
+    }, [200]);
     if (!isRecord(result) || typeof result.found !== 'boolean') {
       throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid operation resolution response', {
         endpoint: '/api/brain/operations/resolve',

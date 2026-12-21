@@ -387,3 +387,57 @@ describe('BrainClient search capability errors', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('mode=semantic');
   });
 });
+
+describe('BrainClient — operation resolver HTTP status contract', () => {
+  let client: BrainClient;
+  let mockFetch: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockFetch = vi.fn();
+    global.fetch = mockFetch;
+    client = new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: 'test-key' });
+  });
+
+  it('rejects HTTP 201 with found:false because only HTTP 200 proves no receipt', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({ found: false }),
+    });
+
+    await expect(client.resolveOperation('caller-operation-001')).rejects.toMatchObject({
+      code: 'BRAIN_HTTP_ERROR',
+    });
+  });
+});
+
+
+describe('BrainClient — verified resolver receipt status', () => {
+  it('accepts HTTP 200 resolver response when the original create status was 201', async () => {
+    const mockFetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        found: true,
+        status: 201,
+        entry: {
+          id: '123e4567-e89b-42d3-a456-426614174000',
+          type: 'decision',
+          content: 'verified receipt',
+          tags: ['verified'],
+          timestamp: '2026-12-21T12:00:00.000Z',
+          source: { tool: 'auto-memory' },
+          metadata: { contentHash: 'a'.repeat(64) },
+        },
+      }),
+    });
+    global.fetch = mockFetch;
+    const client = new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: 'test-key' });
+
+    await expect(client.resolveOperation('caller-operation-001')).resolves.toMatchObject({
+      found: true,
+      status: 201,
+      entry: { content: 'verified receipt' },
+    });
+  });
+});
