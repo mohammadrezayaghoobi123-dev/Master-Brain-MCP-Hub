@@ -88,6 +88,33 @@ describe('BrainClient — API calls', () => {
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
   });
 
+  it('matches the v1 legacy fallback SHA-256 golden vector', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: 'café',
+        tags: ['z', 'a'],
+        timestamp: '2026-12-21T00:00:00.000Z',
+        source: { tool: 'manual', project: 'alpha' },
+        metadata: { b: 2, a: 1 },
+      }),
+    });
+
+    await client.save({
+      type: 'decision',
+      content: 'café',
+      tags: ['z', 'a'],
+      source: { tool: 'manual', project: 'alpha' },
+      metadata: { b: 2, a: 1 },
+    });
+
+    expect((mockFetch.mock.calls[0][1].headers as Record<string, string>)['Idempotency-Key'])
+      .toBe('8d1233ffdbb480b7b8e719921a6b3349546dfe0c174b756349c5266ca3233462');
+  });
+
   it('forwards a caller-stable operationId unchanged and keeps legacy fallback when omitted', async () => {
     mockFetch.mockResolvedValue({
       ok: true,
