@@ -44,6 +44,10 @@ For deployments serving different org/project scopes, use separate absolute DEDU
 This boundary protects local dedup and UNKNOWN quarantine state from silently crossing Backend tenant scopes. It does not replace Backend-side tenant authorization or prove live Production configuration.
 
 
+## Operator CLI tenant boundary
+
+The standalone operator CLI is a separate process from Auto-Memory middleware and MUST independently authenticate the configured Backend identity before any persistent UNKNOWN mutation. Both `dedup-admin resolve` and `dedup-admin reconcile` call `GET /api/brain/identity` and invoke the SQLite tenant-binding check before reading the targeted quarantine state or calling the operation resolver. An unavailable, malformed, or mismatched identity aborts the command before mutation; the UNKNOWN row and audit history remain unchanged. Read-only `list` and `audit` remain available for offline diagnosis and do not alter the database.
+
 ## Backend operation receipt correlation
 
 Each Auto-Memory reservation now derives a distinct Backend `operationId` from its already-persisted random owner token using a domain-separated SHA-256. The derived key is stable for the lifetime of that claim and remains reproducible after process restart while the row is quarantined as `UNKNOWN`. It is deliberately **not** derived from `contentHash`: a later intentional save of identical content must receive a new operation ID.
