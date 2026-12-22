@@ -13,7 +13,7 @@ export interface ReconcileCliIo {
 export interface ReconcileCliOptions {
   io?: ReconcileCliIo;
   store?: DedupStore;
-  brain?: Pick<BrainClient, 'resolveOperation'>;
+  brain?: Pick<BrainClient, 'identity' | 'resolveOperation'>;
   operator?: string;
   now?: number;
   minAgeMs?: number;
@@ -78,6 +78,25 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
         return EXIT_REFUSED;
       }
     }
+    const brain = options.brain ?? getBrainClient();
+
+    // Persistent dedup state is tenant-scoped. The operator CLI is a separate
+    // process from Auto-Memory middleware, so it must independently authenticate
+    // the configured Backend and bind/verify the exact same scope before reading
+    // or reconciling any UNKNOWN row. A wrong or unavailable identity must never
+    // be interpreted as an absent operation receipt.
+    if (store.backend === 'sqlite') {
+      try {
+        const identity = await brain.identity();
+        store.bindTenant(identity.orgId, identity.projectId);
+      } catch (error) {
+        io.err(
+          `Refused: Backend tenant identity could not be verified or did not match the persistent dedup scope; UNKNOWN state was preserved (${error instanceof Error ? error.message : String(error)}).`
+        );
+        return EXIT_REFUSED;
+      }
+    }
+
     // A targeted operation ID is already a unique selector; do not make it
     // depend on its position in the bounded UNKNOWN listing page.
     const rows = parsed.operationId
@@ -87,8 +106,6 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
       io.out('No matching quarantined UNKNOWN entries with a resolvable operation ID.');
       return EXIT_OK;
     }
-
-    const brain = options.brain ?? getBrainClient();
     const operator = options.operator ?? userInfo().username;
     const minAgeMs = options.minAgeMs ?? minResolveAgeMs();
     const now = options.now ?? Date.now();
