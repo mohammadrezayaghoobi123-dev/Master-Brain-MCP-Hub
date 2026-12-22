@@ -998,6 +998,37 @@ describe('dedup-admin Backend reconciliation command', () => {
       verify.close();
     }
   });
+
+  it('refuses reconciliation when the authenticated Backend tenant differs from the persisted SQLite scope', async () => {
+    const path = join(dir, 'tenant-mismatch.sqlite');
+    const hash = 'b'.repeat(64);
+    const store = createDedupStore(path, { requireSqlite: true });
+    store.bindTenant('org-original', 'project-original');
+    const owner = store.claim(hash, 5);
+    if (owner === null) throw new Error('claim unexpectedly blocked');
+    expect(store.markUnknown(hash, owner, 120_000)).toBe(true);
+
+    let resolverCalls = 0;
+    const code = await runReconcileCli(['--yes', '--operation-id', autoMemoryOperationId(owner)], {
+      store,
+      brain: {
+        identity: async () => ({ identityVersion: 1, orgId: 'org-other', projectId: 'project-other', role: 'service' }),
+        resolveOperation: async () => {
+          resolverCalls += 1;
+          return { found: false };
+        },
+      },
+      operator: 'ops',
+      minAgeMs: 0,
+      io: { out: () => undefined, err: () => undefined },
+    });
+
+    expect(code).toBe(2);
+    expect(resolverCalls).toBe(0);
+    expect(store.status(hash)).toBe('unknown');
+    expect(store.listResolutions()).toHaveLength(0);
+    store.close();
+  });
 });
 
 describe('quarantine log line', () => {
