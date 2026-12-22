@@ -16,6 +16,7 @@ import {
   type UnknownOutcome,
 } from '../lib/dedup-store.js';
 import { DEFAULT_BRAIN_TIMEOUT_MS, parsePositiveSafeIntegerEnv } from '../lib/time-budget.js';
+import { getBrainClient, type BrainClient } from '../brain/client.js';
 import { runReconcileCli } from './dedup-reconcile.js';
 
 export interface CliIo {
@@ -29,6 +30,8 @@ export interface CliOptions {
   store?: DedupStore;
   now?: number;
   operator?: string;
+  /** Authenticated Backend identity provider for tenant-bound manual resolution. */
+  brain?: Pick<BrainClient, 'identity'>;
 }
 
 export const EXIT_OK = 0;
@@ -224,6 +227,40 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
   }
 }
 
+/**
+ * Manual resolution is also a persistent state mutation. Verify the configured
+ * Backend service identity and bind it to the SQLite scope before runCli can
+ * transition or delete any UNKNOWN row.
+ */
+export async function runResolveCli(argv: string[], options: CliOptions = {}): Promise<number> {
+  const io: CliIo = options.io ?? { out: (line) => console.log(line), err: (line) => console.error(line) };
+  let store = options.store;
+  const ownsStore = store === undefined;
+  try {
+    if (!store) {
+      store = createDedupStore();
+      if (store.backend !== 'sqlite') {
+        io.err('No persistent SQLite dedup store is configured; refusing manual UNKNOWN resolution.');
+        return EXIT_REFUSED;
+      }
+    }
+    if (store.backend === 'sqlite') {
+      try {
+        const identity = await (options.brain ?? getBrainClient()).identity();
+        store.bindTenant(identity.orgId, identity.projectId);
+      } catch (error) {
+        io.err(
+          `Refused: Backend tenant identity could not be verified or did not match the persistent dedup scope; UNKNOWN state was preserved (${error instanceof Error ? error.message : String(error)}).`
+        );
+        return EXIT_REFUSED;
+      }
+    }
+    return runCli(argv, { ...options, store });
+  } finally {
+    if (ownsStore && store) store.close();
+  }
+}
+
 const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {
   if (process.argv[2] === 'reconcile') {
@@ -231,6 +268,13 @@ if (invokedDirectly) {
       process.exitCode = code;
     }).catch((error: unknown) => {
       console.error(`dedup-admin reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    });
+  } else if (process.argv[2] === 'resolve') {
+    void runResolveCli(process.argv.slice(2)).then((code) => {
+      process.exitCode = code;
+    }).catch((error: unknown) => {
+      console.error(`dedup-admin resolve failed: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = EXIT_REFUSED;
     });
   } else {
