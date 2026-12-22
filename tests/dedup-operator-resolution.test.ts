@@ -704,6 +704,23 @@ for (const backend of backends) {
       expect(store.listResolutions()).toHaveLength(0);
     });
 
+    it.each([
+      ['missing contentHash', { found: true, contentHash: undefined }],
+      ['malformed contentHash', { found: true, contentHash: 'not-a-sha256-digest' }],
+      ['empty contentHash', { found: true, contentHash: '' }],
+    ])('fails closed for a %s Backend receipt without changing UNKNOWN or audit', (_label, receipt) => {
+      const hash = hex(124);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+
+      expect(() => store.reconcileUnknown(operationId, receipt as never, {
+        operator: 'ops',
+        minAgeMs: 0,
+      })).toThrow(/valid contentHash/);
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    });
+
     it('commits UNKNOWN only when the Backend receipt content hash exactly matches the quarantined claim', () => {
       const hash = hex(122);
       const owner = quarantine(store, hash);
