@@ -929,20 +929,27 @@ describe('dedup-admin Backend reconciliation command', () => {
     const path = join(dir, 'dedup.sqlite');
     const hash = 'a'.repeat(64);
     const seed = createDedupStore(path, { requireSqlite: true });
+    seed.bindTenant('org-reconcile-test', 'project-reconcile-test');
     const owner = seed.claim(hash, 5);
     if (owner === null) throw new Error('claim unexpectedly blocked');
     expect(seed.markUnknown(hash, owner, 120_000)).toBe(true);
     seed.close();
 
+    let identityCalls = 0;
     server = createServer((req, res) => {
       let body = '';
       req.setEncoding('utf8');
       req.on('data', (chunk) => { body += chunk; });
       req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        if (req.method === 'GET' && req.url === '/api/brain/identity') {
+          identityCalls += 1;
+          res.end(JSON.stringify({ identityVersion: 1, orgId: 'org-reconcile-test', projectId: 'project-reconcile-test', role: 'service' }));
+          return;
+        }
         expect(req.method).toBe('POST');
         expect(req.url).toBe('/api/brain/operations/resolve');
         expect(JSON.parse(body)).toEqual({ operationId: autoMemoryOperationId(owner) });
-        res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({
           found: true,
           status: 201,
@@ -982,6 +989,7 @@ describe('dedup-admin Backend reconciliation command', () => {
     });
 
     expect(exitCode, stderr + stdout).toBe(0);
+    expect(identityCalls).toBe(1);
     const verify = createDedupStore(path, { requireSqlite: true });
     try {
       expect(verify.status(hash)).toBe('committed');
