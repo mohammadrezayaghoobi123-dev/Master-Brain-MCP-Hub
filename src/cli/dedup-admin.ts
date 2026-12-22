@@ -16,6 +16,8 @@ import {
   type UnknownOutcome,
 } from '../lib/dedup-store.js';
 import { DEFAULT_BRAIN_TIMEOUT_MS, parsePositiveSafeIntegerEnv } from '../lib/time-budget.js';
+import { getBrainClient, type BrainClient } from '../brain/client.js';
+import { runReconcileCli } from './dedup-reconcile.js';
 
 export interface CliIo {
   out: (line: string) => void;
@@ -28,6 +30,8 @@ export interface CliOptions {
   store?: DedupStore;
   now?: number;
   operator?: string;
+  /** Authenticated Backend identity provider for tenant-bound manual resolution. */
+  brain?: Pick<BrainClient, 'identity'>;
 }
 
 export const EXIT_OK = 0;
@@ -52,6 +56,7 @@ const USAGE = [
   '  dedup-admin resolve <hash-prefix> --outcome not_stored|stored [--note TEXT]',
   `                      [--ttl-minutes N (stored only, default ${DEFAULT_RESOLVE_TTL_MINUTES})] [--yes]`,
   '  dedup-admin audit [--limit N]',
+  '  dedup-admin reconcile --yes [--limit N] [--operation-id ID]',
 ].join('\n');
 
 function parseFlags(args: string[]): { positional: string[]; flags: Map<string, string | boolean> } {
@@ -145,7 +150,7 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
       io.out(`${rows.length} quarantined (UNKNOWN) entr${rows.length === 1 ? 'y' : 'ies'} (oldest first):`);
       for (const row of rows) {
         const since = row.unknownSince === null ? 'unknown' : new Date(row.unknownSince).toISOString();
-        io.out(`  ${row.hashPrefix}  since ${since}  (${age(row.unknownSince, now)})`);
+        io.out(`  ${row.hashPrefix}  since ${since}  (${age(row.unknownSince, now)})  operationId ${row.operationId ?? 'unavailable'}`);
       }
       return EXIT_OK;
     }
@@ -222,12 +227,62 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
   }
 }
 
+/**
+ * Manual resolution is also a persistent state mutation. Verify the configured
+ * Backend service identity and bind it to the SQLite scope before runCli can
+ * transition or delete any UNKNOWN row.
+ */
+export async function runResolveCli(argv: string[], options: CliOptions = {}): Promise<number> {
+  const io: CliIo = options.io ?? { out: (line) => console.log(line), err: (line) => console.error(line) };
+  let store = options.store;
+  const ownsStore = store === undefined;
+  try {
+    if (!store) {
+      store = createDedupStore();
+      if (store.backend !== 'sqlite') {
+        io.err('No persistent SQLite dedup store is configured; refusing manual UNKNOWN resolution.');
+        return EXIT_REFUSED;
+      }
+    }
+    if (store.backend === 'sqlite') {
+      try {
+        const identity = await (options.brain ?? getBrainClient()).identity();
+        store.bindTenant(identity.orgId, identity.projectId);
+      } catch (error) {
+        io.err(
+          `Refused: Backend tenant identity could not be verified or did not match the persistent dedup scope; UNKNOWN state was preserved (${error instanceof Error ? error.message : String(error)}).`
+        );
+        return EXIT_REFUSED;
+      }
+    }
+    return runCli(argv, { ...options, store });
+  } finally {
+    if (ownsStore && store) store.close();
+  }
+}
+
 const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {
-  try {
-    process.exitCode = runCli(process.argv.slice(2));
-  } catch (error) {
-    console.error(`dedup-admin failed: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = EXIT_REFUSED;
+  if (process.argv[2] === 'reconcile') {
+    void runReconcileCli(process.argv.slice(3)).then((code) => {
+      process.exitCode = code;
+    }).catch((error: unknown) => {
+      console.error(`dedup-admin reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    });
+  } else if (process.argv[2] === 'resolve') {
+    void runResolveCli(process.argv.slice(2)).then((code) => {
+      process.exitCode = code;
+    }).catch((error: unknown) => {
+      console.error(`dedup-admin resolve failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    });
+  } else {
+    try {
+      process.exitCode = runCli(process.argv.slice(2));
+    } catch (error) {
+      console.error(`dedup-admin failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    }
   }
 }

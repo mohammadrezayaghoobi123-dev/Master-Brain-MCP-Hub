@@ -648,3 +648,91 @@ describe('Auto-Memory producer contract', () => {
     }
   );
 });
+
+
+
+describe('Auto-Memory Backend operation identity', () => {
+  it('persists a per-claim Backend operation ID with UNKNOWN across restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'auto-memory-operation-id-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const hash = contentHash('operation id request\n---\noperation id response');
+    const store = createDedupStore(dbPath, { requireSqlite: true });
+    expect(store.backend).toBe('sqlite');
+
+    const analysis = {
+      isImportant: true,
+      type: 'decision' as const,
+      summary: 'Operation identity summary',
+      tags: ['idempotency'],
+      confidence: 1,
+      context: 'Persistent operation identity test',
+    };
+    let sentOperationId: string | undefined;
+    let middleware: AutoMemoryMiddleware | undefined;
+    let reopened: DedupStore | undefined;
+
+    global.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/brain/identity') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            identityVersion: 1,
+            orgId: 'org-auto-memory-idempotency',
+            projectId: 'project-auto-memory-idempotency',
+            role: 'service',
+          }),
+        } as Response;
+      }
+      sentOperationId = (init?.headers as Record<string, string>)['Idempotency-Key'];
+      return {
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'simulated post-dispatch failure' }),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    try {
+      middleware = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.5 }, store);
+      vi.spyOn(middleware as any, 'analyzeImportance').mockResolvedValue(analysis);
+      await expect(middleware.processInteraction(
+        'operation id request',
+        'operation id response',
+        { tool: 'manual', session_id: 'operation-id-session' },
+      )).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+      expect(sentOperationId).toMatch(/^auto-memory-[a-f0-9]{64}$/);
+      expect(store.status(hash)).toBe('unknown');
+      middleware.close();
+      middleware = undefined;
+
+      reopened = createDedupStore(dbPath, { requireSqlite: true });
+      const rows = reopened.listUnknown(10);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveProperty('operationId', sentOperationId);
+
+      const firstResolution = reopened.resolveUnknown(hash.slice(0, 12), {
+        outcome: 'not_stored',
+        operator: 'test-operator',
+        minAgeMs: 0,
+        now: Date.now() + 120_000,
+      });
+      expect(firstResolution).toMatchObject({ ok: true, outcome: 'not_stored' });
+
+      const secondOwner = reopened.claim(hash, 2);
+      expect(secondOwner).toBeTruthy();
+      expect(reopened.markUnknown(hash, secondOwner!, 1_000)).toBe(true);
+      const secondRows = reopened.listUnknown(10);
+      expect(secondRows).toHaveLength(1);
+      expect(secondRows[0]).toHaveProperty('operationId');
+      expect((secondRows[0] as any).operationId).not.toBe(sentOperationId);
+    } finally {
+      middleware?.close();
+      reopened?.close();
+      if (!middleware) {
+        try { store.close(); } catch { /* already closed by middleware */ }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -11,6 +11,7 @@
 // Uses better-sqlite3 when available; falls back to in-process Map.
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
+import { autoMemoryOperationId } from './hash.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { leaseMinutesToMs, MAX_EFFECTIVE_LEASE_MS } from './time-budget.js';
@@ -26,6 +27,8 @@ export interface UnknownEntrySummary {
   /** First 12 hex characters of the content hash; the full hash is never exposed. */
   hashPrefix: string;
   unknownSince: number | null;
+  /** Derived receipt key for the claim; never exposes the persisted owner token. */
+  operationId: string | null;
 }
 
 export interface ResolveUnknownOptions {
@@ -42,7 +45,13 @@ export interface ResolveUnknownOptions {
 
 export type ResolveUnknownResult =
   | { ok: true; hashPrefix: string; outcome: UnknownOutcome }
-  | { ok: false; reason: 'invalid_prefix' | 'not_found' | 'ambiguous' | 'too_recent' | 'in_flight' | 'missing_timestamp' };
+  | { ok: false; reason: 'invalid_prefix' | 'not_found' | 'ambiguous' | 'too_recent' | 'in_flight' | 'missing_timestamp' | 'receipt_mismatch' };
+
+export type ReconcileUnknownReceipt =
+  | { found: false }
+  | { found: true; contentHash: string };
+
+export type ReconcileUnknownOptions = Omit<ResolveUnknownOptions, 'outcome'>;
 
 export interface ResolutionRecord {
   at: number;
@@ -86,6 +95,8 @@ export interface DedupStore {
    * pending or committed rows.
    */
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult;
+  /** Reconcile exactly one UNKNOWN claim against an authoritative Backend operation receipt. */
+  reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult;
   /** Operator-only: most recent resolutions first. */
   listResolutions(limit?: number): ResolutionRecord[];
   purgeExpired(): number;
@@ -216,7 +227,11 @@ class MemoryDedupStore implements DedupStore {
   listUnknown(limit = 100): UnknownEntrySummary[] {
     return [...this.entries.entries()]
       .filter(([, entry]) => entry.state === 'unknown')
-      .map(([hash, entry]) => ({ hashPrefix: hash.slice(0, 12), unknownSince: entry.unknownSince }))
+      .map(([hash, entry]) => ({
+        hashPrefix: hash.slice(0, 12),
+        unknownSince: entry.unknownSince,
+        operationId: entry.owner ? autoMemoryOperationId(entry.owner) : null,
+      }))
       .sort((a, b) => (a.unknownSince ?? 0) - (b.unknownSince ?? 0))
       .slice(0, normalizeLimit(limit));
   }
@@ -251,6 +266,40 @@ class MemoryDedupStore implements DedupStore {
       note: normalizeNote(options.note),
     });
     return { ok: true, hashPrefix: hash.slice(0, 12), outcome: options.outcome };
+  }
+
+  reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult {
+    assertReconcileOptions(operationId, receipt, options);
+    const matches = [...this.entries.entries()].filter(
+      ([, entry]) => entry.state === 'unknown' && entry.owner !== null && safeOperationId(entry.owner) === operationId
+    );
+    if (matches.length === 0) return { ok: false, reason: 'not_found' };
+    if (matches.length > 1) return { ok: false, reason: 'ambiguous' };
+    const [hash, entry] = matches[0];
+    const now = options.now ?? Date.now();
+    if (entry.unknownSince === null) return { ok: false, reason: 'missing_timestamp' };
+    const outcome: UnknownOutcome = receipt.found ? 'stored' : 'not_stored';
+    if (receipt.found && receipt.contentHash !== hash) return { ok: false, reason: 'receipt_mismatch' };
+    if (!receipt.found) {
+      const blocked = resolveBlock(entry.unknownSince, entry.resolveNotBefore ?? null, now, options.minAgeMs);
+      if (blocked) return { ok: false, reason: blocked };
+    }
+    const expiresAt = receipt.found
+      ? expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now)
+      : 0;
+    if (receipt.found) {
+      this.entries.set(hash, { exp: expiresAt, state: 'committed', owner: null, unknownSince: null, resolveNotBefore: null });
+    } else {
+      this.entries.delete(hash);
+    }
+    this.resolutions.unshift({
+      at: now,
+      hashPrefix: hash.slice(0, 12),
+      outcome,
+      operator: normalizeOperator(options.operator),
+      note: normalizeNote(options.note),
+    });
+    return { ok: true, hashPrefix: hash.slice(0, 12), outcome };
   }
 
   listResolutions(limit = 100): ResolutionRecord[] {
@@ -583,10 +632,14 @@ class SqliteDedupStore implements DedupStore {
   listUnknown(limit = 100): UnknownEntrySummary[] {
     const rows = this.db
       .prepare(
-        "SELECT substr(hash, 1, 12) AS hashPrefix, unknown_since AS unknownSince FROM content_hashes WHERE state = 'unknown' ORDER BY unknown_since ASC LIMIT ?"
+        "SELECT substr(hash, 1, 12) AS hashPrefix, unknown_since AS unknownSince, owner FROM content_hashes WHERE state = 'unknown' ORDER BY unknown_since ASC LIMIT ?"
       )
-      .all(normalizeLimit(limit)) as Array<{ hashPrefix: string; unknownSince: number | null }>;
-    return rows.map((row) => ({ hashPrefix: row.hashPrefix, unknownSince: row.unknownSince ?? null }));
+      .all(normalizeLimit(limit)) as Array<{ hashPrefix: string; unknownSince: number | null; owner: string | null }>;
+    return rows.map((row) => ({
+      hashPrefix: row.hashPrefix,
+      unknownSince: row.unknownSince ?? null,
+      operationId: row.owner ? autoMemoryOperationId(row.owner) : null,
+    }));
   }
 
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult {
@@ -681,6 +734,68 @@ class SqliteDedupStore implements DedupStore {
     }
   }
 
+  reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult {
+    assertReconcileOptions(operationId, receipt, options);
+    const now = options.now ?? Date.now();
+    const outcome: UnknownOutcome = receipt.found ? 'stored' : 'not_stored';
+    const ttlExpiry = receipt.found
+      ? expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now)
+      : null;
+    const previousBusyTimeout = this.db.pragma('busy_timeout', { simple: true }) as number;
+    this.db.pragma('busy_timeout = 1000');
+    try {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        const rows = this.db
+          .prepare("SELECT hash, owner, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND owner IS NOT NULL")
+          .all() as Array<{ hash: string; owner: string; unknownSince: number | null; resolveNotBefore: number | null }>;
+        const matches = rows.filter((row) => safeOperationId(row.owner) === operationId);
+        let result: ResolveUnknownResult;
+        if (matches.length === 0) {
+          result = { ok: false, reason: 'not_found' };
+        } else if (matches.length > 1) {
+          result = { ok: false, reason: 'ambiguous' };
+        } else {
+          const row = matches[0];
+          if (row.unknownSince === null) {
+            result = { ok: false, reason: 'missing_timestamp' };
+          } else if (receipt.found && receipt.contentHash !== row.hash) {
+            result = { ok: false, reason: 'receipt_mismatch' };
+          } else {
+            const blocked = receipt.found
+              ? null
+              : resolveBlock(row.unknownSince, row.resolveNotBefore ?? null, now, options.minAgeMs);
+            if (blocked) {
+              result = { ok: false, reason: blocked };
+            } else {
+              const changed = ttlExpiry === null
+                ? this.db.prepare("UPDATE content_hashes SET state = 'operator_resolved' WHERE hash = ? AND state = 'unknown' AND owner = ?").run(row.hash, row.owner)
+                : this.db.prepare("UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL WHERE hash = ? AND state = 'unknown' AND owner = ?").run(ttlExpiry, row.hash, row.owner);
+              if (changed.changes !== 1) {
+                result = { ok: false, reason: 'not_found' };
+              } else {
+                if (ttlExpiry === null) {
+                  const removed = this.db.prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'operator_resolved' AND owner = ?").run(row.hash, row.owner);
+                  if (removed.changes !== 1) throw new Error('[DedupStore] reconciliation could not remove its transitioned UNKNOWN row');
+                }
+                this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)')
+                  .run(now, row.hash.slice(0, 12), outcome, normalizeOperator(options.operator), normalizeNote(options.note));
+                result = { ok: true, hashPrefix: row.hash.slice(0, 12), outcome };
+              }
+            }
+          }
+        }
+        this.db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        try { this.db.exec('ROLLBACK'); } catch { /* preserve original error */ }
+        throw error;
+      }
+    } finally {
+      this.db.pragma('busy_timeout = ' + previousBusyTimeout);
+    }
+  }
+
   listResolutions(limit = 100): ResolutionRecord[] {
     const rows = this.db
       .prepare(
@@ -722,6 +837,27 @@ function assertTenantIdentity(orgId: string, projectId: string): void {
   if (typeof projectId !== 'string' || projectId.trim().length === 0) {
     throw new TypeError('[DedupStore] projectId must be a non-empty string');
   }
+}
+
+function safeOperationId(owner: string): string | null {
+  try { return autoMemoryOperationId(owner); } catch { return null; }
+}
+
+function assertReconcileOptions(
+  operationId: string,
+  receipt: ReconcileUnknownReceipt,
+  options: ReconcileUnknownOptions
+): void {
+  if (typeof operationId !== 'string' || !/^auto-memory-[0-9a-f]{64}$/.test(operationId)) {
+    throw new TypeError('[DedupStore] invalid Auto-Memory operation ID');
+  }
+  if (!receipt || typeof receipt !== 'object' || typeof receipt.found !== 'boolean') {
+    throw new TypeError('[DedupStore] invalid Backend operation receipt');
+  }
+  if (receipt.found && (typeof receipt.contentHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.contentHash))) {
+    throw new TypeError('[DedupStore] Backend receipt must contain a valid contentHash');
+  }
+  assertResolveOptions({ ...options, outcome: receipt.found ? 'stored' : 'not_stored' });
 }
 
 function assertResolveOptions(options: ResolveUnknownOptions): void {
