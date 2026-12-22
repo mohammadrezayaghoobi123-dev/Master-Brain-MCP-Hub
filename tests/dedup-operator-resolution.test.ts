@@ -1152,7 +1152,7 @@ describe('SQLite post-commit crash recovery', () => {
       "if (!result.ok) { process.stderr.write('unexpected reconciliation result: ' + JSON.stringify(result)); process.exit(2); }",
       "// Simulate process death after SQLite COMMIT but before the CLI can print its success acknowledgement.",
       "process.kill(process.pid, 'SIGKILL');",
-    ].join('\\n');
+    ].join('\n');
 
     const child = spawn(
       process.execPath,
