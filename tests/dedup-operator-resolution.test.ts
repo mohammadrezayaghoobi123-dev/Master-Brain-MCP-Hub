@@ -1123,3 +1123,71 @@ describe('quarantine log line', () => {
     }
   });
 });
+
+
+describe('SQLite post-commit crash recovery', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'dedup-post-commit-crash-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('preserves the committed state and single audit record if the operator process dies before acknowledging success', async () => {
+    const path = join(dir, 'post-commit-crash.sqlite');
+    const hash = hex(140);
+    const seed = createDedupStore(path, { requireSqlite: true });
+    const owner = quarantine(seed, hash);
+    const operationId = autoMemoryOperationId(owner);
+    seed.close();
+
+    const childScript = [
+      "import { createDedupStore } from './src/lib/dedup-store.ts';",
+      "const [path, hash, operationId] = process.argv.slice(1);",
+      "const store = createDedupStore(path, { requireSqlite: true });",
+      "const result = store.reconcileUnknown(operationId, { found: true, contentHash: hash }, { operator: 'crash-worker', minAgeMs: 0 });",
+      "if (!result.ok) { process.stderr.write('unexpected reconciliation result: ' + JSON.stringify(result)); process.exit(2); }",
+      "// Simulate process death after SQLite COMMIT but before the CLI can print its success acknowledgement.",
+      "process.kill(process.pid, 'SIGKILL');",
+    ].join('\\n');
+
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', '--input-type=module', '-e', childScript, path, hash, operationId],
+      { cwd: process.cwd(), env: process.env, stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+    const termination = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code, signal) => resolve({ code, signal }));
+    });
+
+    expect(termination.signal, stderr + stdout).toBe('SIGKILL');
+
+    const recovered = createDedupStore(path, { requireSqlite: true });
+    try {
+      expect(recovered.status(hash)).toBe('committed');
+      expect(recovered.listResolutions()).toHaveLength(1);
+      expect(recovered.listResolutions()[0]).toMatchObject({
+        hashPrefix: hash.slice(0, 12),
+        outcome: 'stored',
+        operator: 'crash-worker',
+      });
+
+      // A retry after lost acknowledgement must be idempotently refused; it must not append a second audit row.
+      expect(recovered.reconcileUnknown(operationId, { found: true, contentHash: hash }, {
+        operator: 'retry-worker',
+        minAgeMs: 0,
+      })).toEqual({ ok: false, reason: 'not_found' });
+      expect(recovered.listResolutions()).toHaveLength(1);
+    } finally {
+      recovered.close();
+    }
+  }, 20_000);
+});
