@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 import { createDedupStore, createMemoryDedupStore, type DedupStore } from '../src/lib/dedup-store.js';
-import { runCli, EXIT_CONFIRM, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from '../src/cli/dedup-admin.js';
+import { runCli, runResolveCli, EXIT_CONFIRM, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from '../src/cli/dedup-admin.js';
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import { _resetBrainClientForTests } from '../src/brain/client.js';
 import { autoMemoryOperationId } from '../src/lib/hash.js';
@@ -1025,6 +1025,51 @@ describe('dedup-admin Backend reconciliation command', () => {
 
     expect(code).toBe(2);
     expect(resolverCalls).toBe(0);
+    expect(store.status(hash)).toBe('unknown');
+    expect(store.listResolutions()).toHaveLength(0);
+    store.close();
+  });
+});
+
+
+describe('tenant-bound manual operator resolution', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'dedup-manual-tenant-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('refuses manual UNKNOWN resolution when Backend identity differs from persisted SQLite scope', async () => {
+    const path = join(dir, 'dedup.sqlite');
+    const hash = 'c'.repeat(64);
+    const store = createDedupStore(path, { requireSqlite: true });
+    store.bindTenant('org-original', 'project-original');
+    const owner = store.claim(hash, 5);
+    if (owner === null) throw new Error('claim unexpectedly blocked');
+    expect(store.markUnknown(hash, owner, 120_000)).toBe(true);
+
+    const code = await runResolveCli(
+      ['resolve', hash.slice(0, 12), '--outcome', 'not_stored', '--yes'],
+      {
+        store,
+        brain: {
+          identity: async () => ({
+            identityVersion: 1,
+            orgId: 'org-other',
+            projectId: 'project-other',
+            role: 'service',
+          }),
+        },
+        operator: 'ops',
+        io: { out: () => undefined, err: () => undefined },
+      }
+    );
+
+    expect(code).toBe(EXIT_REFUSED);
     expect(store.status(hash)).toBe('unknown');
     expect(store.listResolutions()).toHaveLength(0);
     store.close();
