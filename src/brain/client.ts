@@ -123,8 +123,8 @@ export type OperationResolution =
 
 /** Result of the Backend's atomic operation terminalization endpoint. */
 export type OperationTerminalization =
-  | { found: true; entry: BrainEntry; status: 200 | 201 }
-  | { found: false; terminalized: true; fenceId: string; terminalizedAt: string };
+  | { operationId: string; found: true; entry: BrainEntry; status: 200 | 201 }
+  | { operationId: string; found: false; terminalized: true; fenceId: string; terminalizedAt: string };
 
 function validateOperationId(operationId: string): void {
   if (!/^[\x21-\x7E]{1,255}$/.test(operationId)) {
@@ -354,7 +354,7 @@ export class BrainClient {
         endpoint: '/api/brain/operations/resolve',
       });
     }
-    return { found: true, entry: result.entry, status: result.status };
+    return { operationId, found: true, entry: result.entry, status: result.status };
   }
 
   /**
@@ -369,8 +369,13 @@ export class BrainClient {
       body: JSON.stringify({ operationId }),
     }, [200]);
 
-    if (!isRecord(result) || typeof result.found !== 'boolean') {
-      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid operation terminalization response', {
+    if (
+      !isRecord(result) ||
+      typeof result.operationId !== 'string' ||
+      result.operationId !== operationId ||
+      typeof result.found !== 'boolean'
+    ) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned terminalization evidence for a different or invalid operation ID', {
         endpoint,
       });
     }
@@ -397,6 +402,7 @@ export class BrainClient {
     }
 
     return {
+      operationId,
       found: false,
       terminalized: true,
       fenceId: result.fenceId,
