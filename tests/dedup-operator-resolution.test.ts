@@ -252,7 +252,7 @@ for (const backend of backends) {
       quarantine(store, hex(70));
       store.resolveUnknown(hex(70), {
         outcome: 'stored',
-        operator: `ev\nil\u0007${'o'.repeat(100)}`
+        operator: `ev\nil\u0007${'o'.repeat(100)}`,
         minAgeMs: 0,
         note: `line1\nline2\r\n\u001b[31m${'n'.repeat(500)}`,
       });
@@ -438,7 +438,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('races two independent SQLite processes and records exactly one resolution', async () => {
+  it('concurrent NOT_STORED attempts both refuse and preserve UNKNOWN', async () => {
     const path = join(dir, 'race.sqlite');
     const hash = hex(110);
     const seed = createDedupStore(path, { requireSqlite: true });
@@ -526,13 +526,13 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
       for (const worker of workers) worker.child.stdin.write('GO\n');
 
       const results = await Promise.all(workers.map((worker) => worker.resultPromise));
-      expect(results.filter((result) => result.ok)).toHaveLength(1);
-      expect(results.filter((result) => !result.ok && result.reason === 'not_found')).toHaveLength(1);
+      expect(results.filter((result) => result.ok)).toHaveLength(0);
+      expect(results.filter((result) => !result.ok && result.reason === 'terminalization_required')).toHaveLength(2);
 
       const verification = createDedupStore(path, { requireSqlite: true });
       try {
-        expect(verification.status(hash)).toBeNull();
-        expect(verification.listResolutions()).toHaveLength(1);
+        expect(verification.status(hash)).toBe('unknown');
+        expect(verification.listResolutions()).toHaveLength(0);
       } finally {
         verification.close();
       }

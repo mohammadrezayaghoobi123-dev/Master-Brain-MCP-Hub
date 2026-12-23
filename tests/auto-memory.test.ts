@@ -717,15 +717,14 @@ describe('Auto-Memory Backend operation identity', () => {
         minAgeMs: 0,
         now: Date.now() + 120_000,
       });
-      expect(firstResolution).toMatchObject({ ok: true, outcome: 'not_stored' });
+      expect(firstResolution).toEqual({ ok: false, reason: 'terminalization_required' });
+      expect(reopened.status(hash)).toBe('unknown');
+      expect(reopened.listUnknown(10)).toMatchObject([
+        { hashPrefix: hash.slice(0, 12), operationId: sentOperationId },
+      ]);
 
-      const secondOwner = reopened.claim(hash, 2);
-      expect(secondOwner).toBeTruthy();
-      expect(reopened.markUnknown(hash, secondOwner!, 1_000)).toBe(true);
-      const secondRows = reopened.listUnknown(10);
-      expect(secondRows).toHaveLength(1);
-      expect(secondRows[0]).toHaveProperty('operationId');
-      expect((secondRows[0] as any).operationId).not.toBe(sentOperationId);
+      // A retry remains blocked: only an atomic Backend terminalization fence may release UNKNOWN.
+      expect(reopened.claim(hash, 2)).toBeNull();
     } finally {
       middleware?.close();
       reopened?.close();
