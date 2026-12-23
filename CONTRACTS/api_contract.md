@@ -171,7 +171,7 @@ The receiver-side idempotency key is distinct from the Auto-Memory interaction c
 
 **Atomicity invariant:** The Backend MUST NOT return `terminalized: true` unless the fence and audit event have committed. If either persistence step fails, the transaction MUST roll back and no terminalization may be claimed. Repeated terminalization MUST return the same fence ID and timestamp. Fences are permanent and MUST NOT expire or be automatically deleted.
 
-**Hub consumption invariant:** A bare `{ "found": false }` from `/resolve` remains observational and never authorizes release. The Hub may release UNKNOWN only after validating `terminalized: true`, a UUID `fenceId`, and a valid `terminalizedAt`, then atomically removing the exact local owner row and appending local audit provenance. A verified positive receipt is accepted only when its `entry.metadata.contentHash` exactly matches the local quarantined content hash.
+**Hub consumption invariant:** A bare `{ "found": false }` from `/resolve` remains observational and never authorizes release. The Hub may release UNKNOWN only after validating `terminalized: true`, a UUID `fenceId`, and a valid `terminalizedAt`, then atomically removing the exact local owner row and appending local audit provenance containing the exact operation ID, fence ID, and timestamp. A verified positive receipt is accepted only when its `entry.metadata.contentHash` exactly matches the local quarantined content hash.
 
 ### GET /api/brain/search
 **Auth:** Required Bearer token  

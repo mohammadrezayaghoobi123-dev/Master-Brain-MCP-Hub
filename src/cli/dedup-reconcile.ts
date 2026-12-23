@@ -128,7 +128,7 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
             operator,
             minAgeMs,
             ttlMinutes: DEFAULT_RESOLVE_TTL_MINUTES,
-            note: 'Backend operation receipt reconciliation',
+            note: 'Backend operation terminalization/receipt reconciliation',
             now,
           }
         );
@@ -150,7 +150,7 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
           io.out(`Reconciled ${result.hashPrefix} as ${result.outcome} from verified Backend receipt.`);
         }
       } catch (error) {
-        io.err(`Preserved ${row.hashPrefix}: Backend resolution unavailable or invalid (${error instanceof Error ? error.message : String(error)}).`);
+        io.err(`Preserved ${row.hashPrefix}: Backend terminalization unavailable or invalid (${error instanceof Error ? error.message : String(error)}).`);
         refused += 1;
       }
     }

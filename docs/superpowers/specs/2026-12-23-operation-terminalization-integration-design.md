@@ -11,7 +11,7 @@ Connect the Hub's persistent Auto-Memory quarantine to the Backend's atomic oper
 
 - Consume `POST /api/brain/operations/terminalize` through the authenticated BrainClient.
 - Accept either a verified positive receipt or a verified terminalization fence.
-- On a verified fence, remove only the matching local UNKNOWN owner and append an immutable local audit record containing the Backend fence ID and timestamp in the same SQLite transaction.
+- On a verified fence, remove only the matching local UNKNOWN owner and append an immutable local audit record containing the exact operation ID, Backend fence ID, and timestamp in the same SQLite transaction.
 - Preserve UNKNOWN on transport errors, malformed responses, missing evidence, tenant mismatch, receipt/content-hash mismatch, and local audit persistence failure.
 - Keep Memory and SQLite store semantics aligned.
 - Keep manual hash-prefix `NOT_STORED` resolution disabled; only operation-ID-bound Backend reconciliation can authorize it.
