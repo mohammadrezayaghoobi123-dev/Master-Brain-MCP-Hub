@@ -354,7 +354,7 @@ export class BrainClient {
         endpoint: '/api/brain/operations/resolve',
       });
     }
-    return { operationId, found: true, entry: result.entry, status: result.status };
+    return { found: true, entry: result.entry, status: result.status };
   }
 
   /**
@@ -386,7 +386,7 @@ export class BrainClient {
           endpoint,
         });
       }
-      return { found: true, entry: result.entry, status: result.status };
+      return { operationId, found: true, entry: result.entry, status: result.status };
     }
 
     if (
