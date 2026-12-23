@@ -675,7 +675,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
       const resultPromise = new Promise<{ ok: boolean; reason?: string; outcome?: string }>((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         stdout += chunk;
-        const lines = stdout.split('\\n');
+        const lines = stdout.split('\n');
         if (lines.includes('READY')) resolveReady();
         const resultLine = lines.find((line) => line.startsWith('RESULT:'));
         if (resultLine) resolveResult(JSON.parse(resultLine.slice('RESULT:'.length)) as { ok: boolean; reason?: string; outcome?: string });
@@ -687,7 +687,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
           const error = new Error('terminalization worker failed (' + code + '): ' + stderr);
           rejectReady(error);
           rejectResult(error);
-        } else if (!stdout.split('\\n').some((line) => line.startsWith('RESULT:'))) {
+        } else if (!stdout.split('\n').some((line) => line.startsWith('RESULT:'))) {
           rejectResult(new Error('terminalization worker exited without a result: ' + stdout));
         }
       });
