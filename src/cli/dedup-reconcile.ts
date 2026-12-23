@@ -176,8 +176,8 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
                   : result.reason;
           io.err(`Preserved ${row.hashPrefix}: ${reason}.`);
           refused += 1;
-        } else if (result.outcome === 'not_stored' && !receipt.found) {
-          io.out(`Reconciled ${result.hashPrefix} as not_stored using Backend fence ${receipt.fenceId} at ${receipt.terminalizedAt}.`);
+        } else if (result.outcome === 'not_stored' && 'fenceId' in reconciliationReceipt) {
+          io.out(`Reconciled ${result.hashPrefix} as not_stored using Backend fence ${reconciliationReceipt.fenceId} at ${reconciliationReceipt.terminalizedAt}.`);
         } else {
           io.out(`Reconciled ${result.hashPrefix} as ${result.outcome} from verified Backend receipt.`);
         }
