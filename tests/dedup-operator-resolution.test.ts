@@ -847,6 +847,40 @@ for (const backend of backends) {
       }
     });
 
+    it.each([
+      ['in_flight', 119_999, 0, 120_000],
+      ['too_recent', 120_000, 180_000, 1_000],
+    ] as const)(
+      'preserves UNKNOWN and audit when a terminalization fence arrives before the %s guard expires',
+      (reason, elapsedMs, minAgeMs, inFlightBudgetMs) => {
+        const hash = hex(reason === 'in_flight' ? 129 : 130);
+        const owner = store.claim(hash, 5);
+        if (owner === null) throw new Error('claim unexpectedly blocked');
+        const startedAt = 1_700_000_000_000;
+        vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+        try {
+          expect(store.markUnknown(hash, owner, inFlightBudgetMs)).toBe(true);
+          const operationId = autoMemoryOperationId(owner);
+          expect(store.reconcileUnknown(operationId, {
+            operationId,
+            found: false,
+            terminalized: true,
+            fenceId: '123e4567-e89b-42d3-a456-426614174000',
+            terminalizedAt: '2026-12-23T12:00:00.000Z',
+          }, {
+            operator: 'ops',
+            minAgeMs,
+            now: startedAt + elapsedMs,
+          })).toEqual({ ok: false, reason });
+          expect(store.status(hash)).toBe('unknown');
+          expect(store.unknownStats().count).toBe(1);
+          expect(store.listResolutions()).toHaveLength(0);
+        } finally {
+          vi.restoreAllMocks();
+        }
+      }
+    );
+
     it('releases UNKNOWN only with a valid Backend terminalization fence and audits its provenance', () => {
       const hash = hex(125);
       const owner = quarantine(store, hash);
