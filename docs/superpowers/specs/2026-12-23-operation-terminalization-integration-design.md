@@ -46,3 +46,6 @@ A manual-only escape hatch was rejected because it cannot independently prove th
 
 ## Defense-in-depth: response-to-operation correlation (2026-12-23)
 Both terminalization response variants echo the exact request `operationId`. Hub validates exact equality before parsing/consuming either positive receipt or negative fence. This guards against stale, misrouted, replayed, or incorrectly associated responses at the client protocol boundary. It does not replace Backend authenticated tenant/project scoping or the local exact-owner check.
+
+## Local-store correlation boundary (2026-12-23)
+The `DedupStore.reconcileUnknown(operationId, receipt, options)` boundary independently requires the receipt's `operationId` to equal the exact UNKNOWN owner's operation ID for both positive receipts and terminalization fences. Observational `found:false` values remain non-authorizing and need not carry an operation ID. This prevents future internal callers from bypassing the BrainClient's response-correlation check.
