@@ -1005,6 +1005,9 @@ describe('dedup-admin Backend reconciliation command', () => {
     seed.close();
 
     let identityCalls = 0;
+    let observedMethod = '';
+    let observedUrl = '';
+    let observedBody: unknown;
     server = createServer((req, res) => {
       let body = '';
       req.setEncoding('utf8');
@@ -1016,9 +1019,9 @@ describe('dedup-admin Backend reconciliation command', () => {
           res.end(JSON.stringify({ identityVersion: 1, orgId: 'org-reconcile-test', projectId: 'project-reconcile-test', role: 'service' }));
           return;
         }
-        expect(req.method).toBe('POST');
-        expect(req.url).toBe('/api/brain/operations/terminalize');
-        expect(JSON.parse(body)).toEqual({ operationId: autoMemoryOperationId(owner) });
+        observedMethod = req.method ?? '';
+        observedUrl = req.url ?? '';
+        try { observedBody = JSON.parse(body); } catch { observedBody = body; }
         res.end(JSON.stringify({
           found: true,
           status: 201,
@@ -1059,6 +1062,9 @@ describe('dedup-admin Backend reconciliation command', () => {
 
     expect(exitCode, stderr + stdout).toBe(0);
     expect(identityCalls).toBe(1);
+    expect(observedMethod).toBe('POST');
+    expect(observedUrl).toBe('/api/brain/operations/terminalize');
+    expect(observedBody).toEqual({ operationId: autoMemoryOperationId(owner) });
     const verify = createDedupStore(path, { requireSqlite: true });
     try {
       expect(verify.status(hash)).toBe('committed');
