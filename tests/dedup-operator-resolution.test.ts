@@ -817,7 +817,11 @@ for (const backend of backends) {
         minAgeMs: 60_000,
       })).toEqual({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' });
       expect(store.status(hash)).toBe('committed');
-      expect(store.listResolutions()).toMatchObject([{ outcome: 'stored', operator: 'ops' }]);
+      expect(store.listResolutions()).toMatchObject([{
+        outcome: 'stored',
+        operator: 'ops',
+        backendOperationId: operationId,
+      }]);
     });
 
     it.each([

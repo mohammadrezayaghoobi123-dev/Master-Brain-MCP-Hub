@@ -323,6 +323,7 @@ class MemoryDedupStore implements DedupStore {
       outcome: 'stored',
       operator: normalizeOperator(options.operator),
       note: normalizeNote(options.note),
+      backendOperationId: operationId,
     });
     return { ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' };
   }
@@ -802,8 +803,8 @@ class SqliteDedupStore implements DedupStore {
             if (changed.changes !== 1) {
               result = { ok: false, reason: 'not_found' };
             } else {
-              this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)')
-                .run(now, row.hash.slice(0, 12), 'stored', normalizeOperator(options.operator), normalizeNote(options.note));
+              this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note, backend_operation_id) VALUES(?, ?, ?, ?, ?, ?)')
+                .run(now, row.hash.slice(0, 12), 'stored', normalizeOperator(options.operator), normalizeNote(options.note), operationId);
               result = { ok: true, hashPrefix: row.hash.slice(0, 12), outcome: 'stored' };
             }
           } else if (resolveBlock(row.unknownSince, row.resolveNotBefore, now, options.minAgeMs)) {
