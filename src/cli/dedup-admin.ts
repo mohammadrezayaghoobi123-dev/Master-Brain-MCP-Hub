@@ -1,8 +1,8 @@
 // Operator CLI for quarantined (UNKNOWN) auto-memory writes.
 //
 // Deliberately NOT an MCP tool: it needs file-level access to the dedup database, so an
-// AI client can never lift the quarantine on its own. Resolving an entry is an assertion by
-// the operator, made after checking the backend, about whether the write was persisted.
+// AI client can never lift the quarantine on its own. Positive STORED resolution requires
+// backend verification; NOT_STORED is refused until Backend can atomically fence late writes.
 //
 //   npm run dedup:admin -- list
 //   npm run dedup:admin -- resolve <hash-prefix> --outcome stored [--yes]
@@ -53,7 +53,7 @@ export function minResolveAgeMs(): number {
 const USAGE = [
   'Usage:',
   '  dedup-admin list',
-  '  dedup-admin resolve <hash-prefix> --outcome not_stored|stored [--note TEXT]',
+  '  dedup-admin resolve <hash-prefix> --outcome stored [--note TEXT]',
   `                      [--ttl-minutes N (stored only, default ${DEFAULT_RESOLVE_TTL_MINUTES})] [--yes]`,
   '  dedup-admin audit [--limit N]',
   '  dedup-admin reconcile --yes [--limit N] [--operation-id ID]',
@@ -193,11 +193,7 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
 
     if (flags.get('yes') !== true) {
       io.out(`Dry run only: no state changed. The store will validate that ${prefix} identifies exactly one UNKNOWN entry when applied.`);
-      io.out(
-        outcome === 'not_stored'
-          ? 'NOT_STORED makes this content claimable again: a retry will write it. Confirm in the backend that no entry with this contentHash exists first.'
-          : 'STORED records the write as committed for the dedup window. Confirm in the backend that the entry exists first.'
-      );
+      io.out('STORED records the write as committed for the dedup window. Confirm in the backend that the entry exists first.');
       io.out('Re-run with --yes to apply.');
       return EXIT_CONFIRM;
     }
@@ -233,9 +229,9 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
 }
 
 /**
- * Manual resolution is also a persistent state mutation. Verify the configured
- * Backend service identity and bind it to the SQLite scope before runCli can
- * transition or delete any UNKNOWN row.
+ * Manual positive STORED resolution is a persistent state mutation. Verify the configured
+ * Backend service identity and bind it to the SQLite scope before runCli can transition an
+ * UNKNOWN row. Negative NOT_STORED resolution remains refused pending atomic Backend fencing.
  */
 export async function runResolveCli(argv: string[], options: CliOptions = {}): Promise<number> {
   const io: CliIo = options.io ?? { out: (line) => console.log(line), err: (line) => console.error(line) };

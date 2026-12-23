@@ -20,7 +20,7 @@ const require = createRequire(import.meta.url);
 
 export type DedupState = 'pending' | 'unknown' | 'committed';
 
-/** What an operator established, out of band, about a quarantined (UNKNOWN) write. */
+/** Historical outcome label; new NOT_STORED transitions require Backend terminalization and are currently refused. */
 export type UnknownOutcome = 'not_stored' | 'stored';
 
 export interface UnknownEntrySummary {
@@ -91,8 +91,8 @@ export interface DedupStore {
   listUnknown(limit?: number): UnknownEntrySummary[];
   /**
    * Operator-only, atomic and audited resolution of exactly one UNKNOWN row identified by a unique
-   * hash prefix. `not_stored` makes the content claimable again; `stored` commits it. Never touches
-   * pending or committed rows.
+   * hash prefix. `stored` commits it after positive verification. `not_stored` is refused until an
+   * atomic Backend terminalization proof is integrated. Never touches pending or committed rows.
    */
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult;
   /** Reconcile exactly one UNKNOWN claim against an authoritative Backend operation receipt. */
