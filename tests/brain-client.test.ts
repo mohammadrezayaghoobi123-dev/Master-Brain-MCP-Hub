@@ -187,6 +187,54 @@ describe('BrainClient — API calls', () => {
       .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
   });
 
+  it('accepts a Backend terminalization fence only with a UUID and valid timestamp', async () => {
+    const fence = {
+      found: false,
+      terminalized: true,
+      fenceId: '123e4567-e89b-42d3-a456-426614174000',
+      terminalizedAt: '2026-12-23T12:00:00.000Z',
+    };
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => fence });
+    await expect(client.terminalizeOperation('auto-memory-' + 'a'.repeat(64))).resolves.toEqual(fence);
+    expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:3001/api/brain/operations/terminalize');
+    expect(mockFetch.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ operationId: 'auto-memory-' + 'a'.repeat(64) }),
+      headers: { Authorization: 'Bearer test-key' },
+    });
+  });
+
+  it('accepts a verified positive receipt from terminalization without a fence', async () => {
+    const entry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: 'verified',
+      tags: ['verified'],
+      timestamp: '2026-12-23T12:00:00.000Z',
+      source: { tool: 'auto-memory' },
+      metadata: { contentHash: 'a'.repeat(64) },
+    };
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ found: true, entry, status: 201 }) });
+    await expect(client.terminalizeOperation('auto-memory-' + 'a'.repeat(64)))
+      .resolves.toMatchObject({ found: true, entry, status: 201 });
+  });
+
+  it.each([
+    { found: false },
+    { found: false, terminalized: true, fenceId: 'not-a-uuid', terminalizedAt: '2026-12-23T12:00:00.000Z' },
+    { found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: 'not-a-date' },
+  ])('rejects incomplete or malformed terminalization evidence %#', async (body) => {
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => body });
+    await expect(client.terminalizeOperation('auto-memory-' + 'a'.repeat(64)))
+      .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  });
+
+  it('rejects an invalid operation ID before terminalization dispatch', async () => {
+    await expect(client.terminalizeOperation('contains space'))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

@@ -890,7 +890,7 @@ describe('targeted Backend reconciliation selection', () => {
       };
       const code = await runReconcileCli(['--yes', '--operation-id', targetOperationId], {
         store,
-        brain: { resolveOperation: async () => ({ found: true, entry, status: 201 }) },
+        brain: { terminalizeOperation: async () => ({ found: true, entry, status: 201 }) },
         operator: 'ops',
         minAgeMs: 0,
         io: { out: () => undefined, err: () => undefined },
@@ -902,6 +902,36 @@ describe('targeted Backend reconciliation selection', () => {
     } finally {
       store.close();
     }
+  });
+
+  it('releases only the exact UNKNOWN operation after Backend returns an atomic terminalization fence', async () => {
+    const store = createMemoryDedupStore();
+    const hash = 'd'.repeat(64);
+    const owner = quarantine(store, hash);
+    const operationId = autoMemoryOperationId(owner);
+    const fenceId = '123e4567-e89b-42d3-a456-426614174000';
+    const terminalizedAt = '2026-12-23T12:00:00.000Z';
+    const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
+      store,
+      brain: {
+        terminalizeOperation: async (requestedId) => {
+          expect(requestedId).toBe(operationId);
+          return { found: false, terminalized: true, fenceId, terminalizedAt };
+        },
+      },
+      operator: 'ops',
+      minAgeMs: 0,
+      io: { out: () => undefined, err: () => undefined },
+    });
+    expect(code).toBe(0);
+    expect(store.status(hash)).toBeNull();
+    expect(store.listUnknown()).toHaveLength(0);
+    expect(store.listResolutions()).toMatchObject([{
+      hashPrefix: hash.slice(0, 12),
+      outcome: 'not_stored',
+      backendFenceId: fenceId,
+      backendTerminalizedAt: terminalizedAt,
+    }]);
   });
 });
 
@@ -941,7 +971,7 @@ describe('dedup-admin Backend reconciliation command', () => {
           return;
         }
         expect(req.method).toBe('POST');
-        expect(req.url).toBe('/api/brain/operations/resolve');
+        expect(req.url).toBe('/api/brain/operations/terminalize');
         expect(JSON.parse(body)).toEqual({ operationId: autoMemoryOperationId(owner) });
         res.end(JSON.stringify({
           found: true,
@@ -1006,9 +1036,9 @@ describe('dedup-admin Backend reconciliation command', () => {
       store,
       brain: {
         identity: async () => ({ identityVersion: 1, orgId: 'org-other', projectId: 'project-other', role: 'service' }),
-        resolveOperation: async () => {
+        terminalizeOperation: async () => {
           resolverCalls += 1;
-          return { found: false };
+          return { found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: '2026-12-23T12:00:00.000Z' };
         },
       },
       operator: 'ops',
