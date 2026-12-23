@@ -710,6 +710,8 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
         expect(verification.listResolutions()).toMatchObject([{
           hashPrefix: hash.slice(0, 12),
           outcome: 'not_stored',
+          backendOperationId: operationId,
+        backendOperationId: operationId,
           backendFenceId: fenceId,
           backendTerminalizedAt: terminalizedAt,
         }]);

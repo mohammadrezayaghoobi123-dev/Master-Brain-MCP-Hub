@@ -8,7 +8,10 @@ import { autoMemoryOperationId } from '../src/lib/hash.js';
 
 const require = createRequire(import.meta.url);
 const RealDatabase = require('better-sqlite3') as new (path: string) => {
-  prepare(sql: string): { run(...params: unknown[]): { changes: number } };
+  prepare(sql: string): {
+    run(...params: unknown[]): { changes: number };
+    all(...params: unknown[]): unknown[];
+  };
   exec(sql: string): void;
   close(): void;
 };
@@ -49,6 +52,41 @@ describe('SQLite operator audit immutability', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('additively migrates an existing audit table to store Backend terminalization provenance', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dedup-terminalize-migration-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const legacy = new RealDatabase(dbPath);
+    try {
+      legacy.exec(`
+        CREATE TABLE unknown_resolutions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at INTEGER NOT NULL,
+          hash_prefix TEXT NOT NULL,
+          outcome TEXT NOT NULL,
+          operator TEXT NOT NULL,
+          note TEXT
+        );
+      `);
+    } finally {
+      legacy.close();
+    }
+
+    const store = createDedupStore(dbPath, { requireSqlite: true });
+    const check = new RealDatabase(dbPath);
+    try {
+      const columns = check.prepare('PRAGMA table_info(unknown_resolutions)').all() as Array<{ name: string }>;
+      expect(columns.map((column) => column.name)).toContain('backend_operation_id');
+      expect(columns.map((column) => column.name)).toContain('backend_fence_id');
+      expect(columns.map((column) => column.name)).toContain('backend_terminalized_at');
+      expect(store.listResolutions()).toEqual([]);
+    } finally {
+      check.close();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('rolls back terminalized UNKNOWN deletion when the local audit insert fails', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dedup-terminalize-rollback-'));
     const dbPath = join(dir, 'dedup.sqlite');
