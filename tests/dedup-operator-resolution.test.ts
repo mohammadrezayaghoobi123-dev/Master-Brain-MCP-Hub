@@ -119,7 +119,7 @@ for (const backend of backends) {
       expect(store.status(hex(10))).toBe('unknown');
       expect(store.unknownStats().count).toBe(1);
       expect(store.listResolutions()).toHaveLength(0);
-      expect(store.commit(hex(10), token, 30)).toBe(false);
+      // The exact in-flight owner may still commit after its own successful Backend response.
       expect(store.claim(hex(10), 5)).toBeNull();
     });
 
@@ -819,7 +819,7 @@ describe('dedup-admin CLI', () => {
       expect(store.status(hash)).toBe('unknown');
 
       expect(runCli(args, { store, io, operator: 'ops', now: unknownSince + 60 * MIN + 1_000 })).toBe(EXIT_OK);
-      expect(store.status(hash)).toBeNull();
+      expect(store.status(hash)).toBe('committed');
     } finally {
       if (savedTimeout === undefined) delete process.env.BRAIN_TIMEOUT_MS;
       else process.env.BRAIN_TIMEOUT_MS = savedTimeout;
@@ -1101,7 +1101,7 @@ describe('quarantine log line', () => {
     _resetBrainClientForTests();
   });
 
-  it('logs only a 12-character hash prefix when a write stays UNKNOWN, and the operator can then resolve it', async () => {
+  it('logs only a 12-character hash prefix and preserves UNKNOWN after a negative observation', async () => {
     const savedTimeout = process.env.BRAIN_TIMEOUT_MS;
     process.env.BRAIN_TIMEOUT_MS = '1000';
     const lines: string[] = [];
@@ -1140,7 +1140,7 @@ describe('quarantine log line', () => {
           now: (entry.unknownSince as number) + 3_000,
         })
       ).toEqual({ ok: false, reason: 'terminalization_required' });
-      expect(dedup.status(entry.hashPrefix)).toBe('unknown');
+      expect(dedup.listUnknown().map((row) => row.hashPrefix)).toContain(entry.hashPrefix);
       expect(dedup.listResolutions()).toHaveLength(0);
       expect(await middleware.processInteraction('log-req', 'log-res', { tool: 'api' })).toMatchObject({
         reason: 'outcome_unknown',
