@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createDedupStore } from '../src/lib/dedup-store.js';
+import { autoMemoryOperationId } from '../src/lib/hash.js';
 
 const require = createRequire(import.meta.url);
 const RealDatabase = require('better-sqlite3') as new (path: string) => {
@@ -55,7 +56,7 @@ describe('SQLite operator audit immutability', () => {
     const store = createDedupStore(dbPath, { requireSqlite: true });
     const owner = store.claim(hash, 5);
     if (!owner) throw new Error('claim unexpectedly blocked');
-    const operationId = 'auto-memory-' + require('node:crypto').createHash('sha256').update(owner).digest('hex');
+    const operationId = autoMemoryOperationId(owner);
     expect(store.markUnknown(hash, owner)).toBe(true);
     let raw: InstanceType<typeof RealDatabase> | undefined;
     try {
