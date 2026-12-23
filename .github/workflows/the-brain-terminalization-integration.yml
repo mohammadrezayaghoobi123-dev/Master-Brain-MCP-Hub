@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/hub-terminalization-integration-20261223
+      - fix/reconcile-unknown-age-guard-20261224
   workflow_dispatch:
 
 permissions:
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   terminalization-contract:
-    name: Real Hub client against immutable The-Brain schema v7 candidate
+    name: Real Hub reconciliation client against immutable The-Brain schema v7 candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

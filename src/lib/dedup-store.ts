@@ -54,6 +54,10 @@ export type ReconcileUnknownReceipt =
 
 export type ReconcileUnknownOptions = Omit<ResolveUnknownOptions, 'outcome'>;
 
+export type ReconcileEligibilityResult =
+  | { ok: true; hashPrefix: string }
+  | { ok: false; reason: 'not_found' | 'ambiguous' | 'missing_timestamp' | 'in_flight' | 'too_recent' };
+
 export interface ResolutionRecord {
   at: number;
   hashPrefix: string;
@@ -99,6 +103,8 @@ export interface DedupStore {
    * only after a validated atomic Backend terminalization proof. Never touches pending or committed rows.
    */
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult;
+  /** Read-only age and ownership check before an irreversible Backend terminalization request. */
+  checkReconcileEligibility(operationId: string, options: ReconcileUnknownOptions): ReconcileEligibilityResult;
   /** Reconcile exactly one UNKNOWN claim against an authoritative Backend operation receipt. */
   reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult;
   /** Operator-only: most recent resolutions first. */
@@ -266,6 +272,21 @@ class MemoryDedupStore implements DedupStore {
     });
     return { ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' };
   }
+  checkReconcileEligibility(operationId: string, options: ReconcileUnknownOptions): ReconcileEligibilityResult {
+    assertResolveOptions({ ...options, outcome: 'not_stored' });
+    if (typeof operationId !== 'string' || !/^auto-memory-[0-9a-f]{64}$/.test(operationId)) {
+      throw new TypeError('[DedupStore] invalid Auto-Memory operation ID');
+    }
+    const matches = [...this.entries.entries()].filter(
+      ([, entry]) => entry.state === 'unknown' && entry.owner !== null && safeOperationId(entry.owner) === operationId
+    );
+    if (matches.length === 0) return { ok: false, reason: 'not_found' };
+    if (matches.length > 1) return { ok: false, reason: 'ambiguous' };
+    const [hash, entry] = matches[0];
+    const blocked = resolveBlock(entry.unknownSince, entry.resolveNotBefore ?? null, options.now ?? Date.now(), options.minAgeMs);
+    return blocked ? { ok: false, reason: blocked } : { ok: true, hashPrefix: hash.slice(0, 12) };
+  }
+
   reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult {
     assertReconcileOptions(operationId, receipt, options);
     const matches = [...this.entries.entries()].filter(
@@ -278,6 +299,8 @@ class MemoryDedupStore implements DedupStore {
     if (entry.unknownSince === null) return { ok: false, reason: 'missing_timestamp' };
     if (!receipt.found) {
       if (receipt.terminalized !== true) return { ok: false, reason: 'terminalization_required' };
+      const blocked = resolveBlock(entry.unknownSince, entry.resolveNotBefore ?? null, now, options.minAgeMs);
+      if (blocked) return { ok: false, reason: blocked };
       this.entries.delete(hash);
       this.resolutions.unshift({
         at: now,
@@ -300,6 +323,7 @@ class MemoryDedupStore implements DedupStore {
       outcome: 'stored',
       operator: normalizeOperator(options.operator),
       note: normalizeNote(options.note),
+      backendOperationId: operationId,
     });
     return { ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' };
   }
@@ -730,6 +754,22 @@ class SqliteDedupStore implements DedupStore {
       this.db.pragma('busy_timeout = ' + previousBusyTimeout);
     }
   }
+  checkReconcileEligibility(operationId: string, options: ReconcileUnknownOptions): ReconcileEligibilityResult {
+    assertResolveOptions({ ...options, outcome: 'not_stored' });
+    if (typeof operationId !== 'string' || !/^auto-memory-[0-9a-f]{64}$/.test(operationId)) {
+      throw new TypeError('[DedupStore] invalid Auto-Memory operation ID');
+    }
+    const rows = this.db
+      .prepare("SELECT hash, owner, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND owner IS NOT NULL")
+      .all() as Array<{ hash: string; owner: string; unknownSince: number | null; resolveNotBefore: number | null }>;
+    const matches = rows.filter((row) => safeOperationId(row.owner) === operationId);
+    if (matches.length === 0) return { ok: false, reason: 'not_found' };
+    if (matches.length > 1) return { ok: false, reason: 'ambiguous' };
+    const row = matches[0];
+    const blocked = resolveBlock(row.unknownSince, row.resolveNotBefore, options.now ?? Date.now(), options.minAgeMs);
+    return blocked ? { ok: false, reason: blocked } : { ok: true, hashPrefix: row.hash.slice(0, 12) };
+  }
+
   reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult {
     assertReconcileOptions(operationId, receipt, options);
     const now = options.now ?? Date.now();
@@ -739,8 +779,8 @@ class SqliteDedupStore implements DedupStore {
       this.db.exec('BEGIN IMMEDIATE');
       try {
         const rows = this.db
-          .prepare("SELECT hash, owner, unknown_since AS unknownSince FROM content_hashes WHERE state = 'unknown' AND owner IS NOT NULL")
-          .all() as Array<{ hash: string; owner: string; unknownSince: number | null }>;
+          .prepare("SELECT hash, owner, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND owner IS NOT NULL")
+          .all() as Array<{ hash: string; owner: string; unknownSince: number | null; resolveNotBefore: number | null }>;
         const matches = rows.filter((row) => safeOperationId(row.owner) === operationId);
         let result: ResolveUnknownResult;
         if (matches.length === 0) {
@@ -763,13 +803,15 @@ class SqliteDedupStore implements DedupStore {
             if (changed.changes !== 1) {
               result = { ok: false, reason: 'not_found' };
             } else {
-              this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)')
-                .run(now, row.hash.slice(0, 12), 'stored', normalizeOperator(options.operator), normalizeNote(options.note));
+              this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note, backend_operation_id) VALUES(?, ?, ?, ?, ?, ?)')
+                .run(now, row.hash.slice(0, 12), 'stored', normalizeOperator(options.operator), normalizeNote(options.note), operationId);
               result = { ok: true, hashPrefix: row.hash.slice(0, 12), outcome: 'stored' };
             }
+          } else if (resolveBlock(row.unknownSince, row.resolveNotBefore, now, options.minAgeMs)) {
+            result = { ok: false, reason: resolveBlock(row.unknownSince, row.resolveNotBefore, now, options.minAgeMs)! };
           } else {
             // The fence proves this exact operation can no longer commit.
-            // Transition first so the database-level UNKNOWN delete guard remains active
+            // Transition first so the database-level UNKNOWN delete guard remains
             // for every other writer; deletion and audit append share this transaction.
             const changed = this.db
               .prepare("UPDATE content_hashes SET state = 'terminalized' WHERE hash = ? AND state = 'unknown' AND owner = ?")

@@ -13,7 +13,7 @@ export interface ReconcileCliIo {
 export interface ReconcileCliOptions {
   io?: ReconcileCliIo;
   store?: DedupStore;
-  brain?: Pick<BrainClient, 'identity' | 'terminalizeOperation'>;
+  brain?: Pick<BrainClient, 'identity' | 'resolveOperation' | 'terminalizeOperation'>;
   operator?: string;
   now?: number;
   minAgeMs?: number;
@@ -118,12 +118,44 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
         continue;
       }
       try {
-        const receipt = await brain.terminalizeOperation(row.operationId);
+        // A positive receipt is safe to consume immediately. Only an absent
+        // read-only result may lead to the irreversible negative terminalization path.
+        const observed = await brain.resolveOperation(row.operationId);
+        let reconciliationReceipt: Parameters<DedupStore['reconcileUnknown']>[1];
+        if (observed.found) {
+          reconciliationReceipt = {
+            operationId: row.operationId,
+            found: true,
+            contentHash: typeof observed.entry.metadata?.contentHash === 'string' ? observed.entry.metadata.contentHash : '',
+          };
+        } else {
+          const eligibility = store.checkReconcileEligibility(row.operationId, {
+            operator,
+            minAgeMs,
+            now,
+          });
+          if (!eligibility.ok) {
+            const reason = eligibility.reason === 'in_flight'
+              ? 'original request deadline has not elapsed'
+              : eligibility.reason === 'too_recent'
+                ? 'minimum safety age has not elapsed'
+                : eligibility.reason;
+            io.err(`Preserved ${row.hashPrefix}: ${reason}; Backend terminalization was not requested.`);
+            refused += 1;
+            continue;
+          }
+          const terminalization = await brain.terminalizeOperation(row.operationId);
+          reconciliationReceipt = terminalization.found
+            ? {
+                operationId: row.operationId,
+                found: true,
+                contentHash: typeof terminalization.entry.metadata?.contentHash === 'string' ? terminalization.entry.metadata.contentHash : '',
+              }
+            : terminalization;
+        }
         const result = store.reconcileUnknown(
           row.operationId,
-          receipt.found
-            ? { operationId: row.operationId, found: true, contentHash: typeof receipt.entry.metadata?.contentHash === 'string' ? receipt.entry.metadata.contentHash : '' }
-            : receipt,
+          reconciliationReceipt,
           {
             operator,
             minAgeMs,
@@ -144,8 +176,8 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
                   : result.reason;
           io.err(`Preserved ${row.hashPrefix}: ${reason}.`);
           refused += 1;
-        } else if (result.outcome === 'not_stored' && !receipt.found) {
-          io.out(`Reconciled ${result.hashPrefix} as not_stored using Backend fence ${receipt.fenceId} at ${receipt.terminalizedAt}.`);
+        } else if (result.outcome === 'not_stored' && 'fenceId' in reconciliationReceipt) {
+          io.out(`Reconciled ${result.hashPrefix} as not_stored using Backend fence ${reconciliationReceipt.fenceId} at ${reconciliationReceipt.terminalizedAt}.`);
         } else {
           io.out(`Reconciled ${result.hashPrefix} as ${result.outcome} from verified Backend receipt.`);
         }
