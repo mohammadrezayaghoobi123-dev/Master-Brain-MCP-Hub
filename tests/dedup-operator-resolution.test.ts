@@ -634,7 +634,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
     }
   }, 20_000);
 
-  it.each(['stored'] as const) (
+  it.each(['stored'] as const)(
     'rolls back the UNKNOWN state mutation when the audit INSERT fails (%s)',
     (outcome) => {
       const path = join(dir, 'rollback-' + outcome + '.sqlite');
@@ -840,7 +840,7 @@ describe('dedup-admin CLI', () => {
 
   it('refuses attempts to lower the operator age guard', () => {
     quarantine(store, hex(103));
-    const args = ['resolve', hex(103).slice(0, 12), '--outcome', 'not_stored', '--yes'];
+    const args = ['resolve', hex(103).slice(0, 12), '--outcome', 'stored', '--yes'];
     expect(runCli(args, { store, io })).toBe(EXIT_REFUSED);
     expect(err.join('\n')).toContain('minimum 10-minute safety age');
     expect(store.status(hex(103))).toBe('unknown');
