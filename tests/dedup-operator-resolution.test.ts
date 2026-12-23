@@ -1067,6 +1067,7 @@ describe('targeted Backend reconciliation selection', () => {
     expect(store.listResolutions()).toMatchObject([{
       hashPrefix: hash.slice(0, 12),
       outcome: 'not_stored',
+      backendOperationId: operationId,
       backendFenceId: fenceId,
       backendTerminalizedAt: terminalizedAt,
     }]);
