@@ -98,7 +98,7 @@ try {
   results.push(measure('resolveUnknown', rows - split, (index) => {
     const row = split + index;
     const resolution = store.resolveUnknown(hashes[row], {
-      outcome: 'not_stored',
+      outcome: 'stored',
       operator: 'benchmark',
       minAgeMs: 0,
     });
@@ -106,21 +106,21 @@ try {
   }));
 
   results.push(measure('status', rows, (index) => {
-    const expected = index < split ? 'committed' : null;
+    const expected = 'committed';
     if (store.status(hashes[index]) !== expected) {
       throw new Error(`unexpected final state at row ${index}`);
     }
   }));
 
   const finalStats = store.unknownStats();
-  if (finalStats.count !== 0 || store.size() !== split) {
-    throw new Error(`final invariant failed: unknown=${finalStats.count}, size=${store.size()}, expectedSize=${split}`);
+  if (finalStats.count !== 0 || store.size() !== rows) {
+    throw new Error(`final invariant failed: unknown=${finalStats.count}, size=${store.size()}, expectedSize=${rows}`);
   }
 
   process.stdout.write(`${JSON.stringify({
     benchmark: 'master-brain-sqlite-dedup-v1',
     environment: { node: process.version, platform: process.platform, arch: process.arch, sqlite: sqliteVersion },
-    dataset: { rows, committed: split, resolvedNotStored: rows - split },
+    dataset: { rows, committed: split, resolvedStored: rows - split },
     note: 'Observational benchmark only; no absolute performance threshold is asserted.',
     results,
   }, null, 2)}\n`);
