@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   terminalization-contract:
-    name: Real Hub client against pinned The-Brain PR 12
+    name: Real Hub client against immutable The-Brain schema v7 candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -38,11 +38,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout immutable The-Brain PR 12 revision
+      - name: Checkout immutable The-Brain schema v7 code candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
-          ref: 8710e723f46204cffce197eecf4c5f61b836d41d
+          # Code-bearing two-parent integration merge; exact code CI passed in run 51445605521.
+          # The later branch tip only adds documentation and is intentionally not used as a code pin.
+          ref: 80d29754c0e44e5f0a1703d7f280de2b15603015
           path: backend
           persist-credentials: false
 
