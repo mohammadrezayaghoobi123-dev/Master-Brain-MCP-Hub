@@ -887,6 +887,20 @@ for (const backend of backends) {
       expect(store.listResolutions()).toHaveLength(0);
     });
 
+
+    it('rejects a positive receipt bound to a different operation ID before comparing content hashes', () => {
+      const hash = hex(128);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+      expect(() => store.reconcileUnknown(operationId, {
+        operationId: 'auto-memory-' + 'e'.repeat(64),
+        found: true,
+        contentHash: hash,
+      }, { operator: 'ops', minAgeMs: 0 })).toThrow(/operationId does not match/);
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    });
+
     it.each([
       { operationId, found: false, terminalized: true, fenceId: 'not-a-uuid', terminalizedAt: '2026-12-23T12:00:00.000Z' },
       { operationId, found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: 'not-a-date' },
