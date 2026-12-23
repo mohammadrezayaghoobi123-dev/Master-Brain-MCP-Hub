@@ -49,8 +49,8 @@ export type ResolveUnknownResult =
 
 export type ReconcileUnknownReceipt =
   | { found: false; terminalized?: false }
-  | { found: false; terminalized: true; fenceId: string; terminalizedAt: string }
-  | { found: true; contentHash: string };
+  | { operationId: string; found: false; terminalized: true; fenceId: string; terminalizedAt: string }
+  | { operationId: string; found: true; contentHash: string };
 
 export type ReconcileUnknownOptions = Omit<ResolveUnknownOptions, 'outcome'>;
 
@@ -886,6 +886,11 @@ function assertReconcileOptions(
   }
   if (!receipt || typeof receipt !== 'object' || typeof receipt.found !== 'boolean') {
     throw new TypeError('[DedupStore] invalid Backend operation receipt');
+  }
+  if (receipt.found || receipt.terminalized === true) {
+    if (typeof receipt.operationId !== 'string' || receipt.operationId !== operationId) {
+      throw new TypeError('[DedupStore] Backend evidence operationId does not match the UNKNOWN owner');
+    }
   }
   if (receipt.found) {
     if (typeof receipt.contentHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.contentHash)) {
