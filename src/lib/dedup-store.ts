@@ -60,6 +60,7 @@ export interface ResolutionRecord {
   outcome: UnknownOutcome;
   operator: string;
   note: string | null;
+  backendOperationId?: string | null;
   backendFenceId?: string | null;
   backendTerminalizedAt?: string | null;
 }
@@ -94,8 +95,8 @@ export interface DedupStore {
   listUnknown(limit?: number): UnknownEntrySummary[];
   /**
    * Operator-only, atomic and audited resolution of exactly one UNKNOWN row identified by a unique
-   * hash prefix. `stored` commits it after positive verification. `not_stored` is refused until an
-   * atomic Backend terminalization proof is integrated. Never touches pending or committed rows.
+   * hash prefix. Manual `not_stored` is refused; operation-ID-bound reconciliation may release
+   * only after a validated atomic Backend terminalization proof. Never touches pending or committed rows.
    */
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult;
   /** Reconcile exactly one UNKNOWN claim against an authoritative Backend operation receipt. */
@@ -284,6 +285,7 @@ class MemoryDedupStore implements DedupStore {
         outcome: 'not_stored',
         operator: normalizeOperator(options.operator),
         note: normalizeNote(options.note),
+        backendOperationId: operationId,
         backendFenceId: receipt.fenceId,
         backendTerminalizedAt: receipt.terminalizedAt,
       });
@@ -407,12 +409,14 @@ class SqliteDedupStore implements DedupStore {
           outcome TEXT NOT NULL,
           operator TEXT NOT NULL,
           note TEXT,
+          backend_operation_id TEXT,
           backend_fence_id TEXT,
           backend_terminalized_at TEXT
         );
       `);
       // Additive migration for stores created before terminalization provenance was recorded.
       for (const ddl of [
+        'ALTER TABLE unknown_resolutions ADD COLUMN backend_operation_id TEXT',
         'ALTER TABLE unknown_resolutions ADD COLUMN backend_fence_id TEXT',
         'ALTER TABLE unknown_resolutions ADD COLUMN backend_terminalized_at TEXT',
       ]) {
@@ -773,13 +777,14 @@ class SqliteDedupStore implements DedupStore {
             if (changed.changes !== 1) {
               result = { ok: false, reason: 'not_found' };
             } else {
-              this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note, backend_fence_id, backend_terminalized_at) VALUES(?, ?, ?, ?, ?, ?, ?)')
+              this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note, backend_operation_id, backend_fence_id, backend_terminalized_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
                 .run(
                   now,
                   row.hash.slice(0, 12),
                   'not_stored',
                   normalizeOperator(options.operator),
                   normalizeNote(options.note),
+                  operationId,
                   receipt.fenceId,
                   receipt.terminalizedAt,
                 );
@@ -806,7 +811,7 @@ class SqliteDedupStore implements DedupStore {
   listResolutions(limit = 100): ResolutionRecord[] {
     const rows = this.db
       .prepare(
-        'SELECT at, hash_prefix AS hashPrefix, outcome, operator, note, backend_fence_id AS backendFenceId, backend_terminalized_at AS backendTerminalizedAt FROM unknown_resolutions ORDER BY id DESC LIMIT ?'
+        'SELECT at, hash_prefix AS hashPrefix, outcome, operator, note, backend_operation_id AS backendOperationId, backend_fence_id AS backendFenceId, backend_terminalized_at AS backendTerminalizedAt FROM unknown_resolutions ORDER BY id DESC LIMIT ?'
       )
       .all(normalizeLimit(limit)) as Array<{
       at: number;
@@ -814,12 +819,14 @@ class SqliteDedupStore implements DedupStore {
       outcome: UnknownOutcome;
       operator: string;
       note: string | null;
+      backendOperationId: string | null;
       backendFenceId: string | null;
       backendTerminalizedAt: string | null;
     }>;
     return rows.map((row) => ({
       ...row,
       note: row.note ?? null,
+      ...(row.backendOperationId === null ? {} : { backendOperationId: row.backendOperationId }),
       ...(row.backendFenceId === null ? {} : { backendFenceId: row.backendFenceId }),
       ...(row.backendTerminalizedAt === null ? {} : { backendTerminalizedAt: row.backendTerminalizedAt }),
     }));
