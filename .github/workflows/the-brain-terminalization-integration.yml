@@ -1,0 +1,95 @@
+name: Hub to The-Brain terminalization contract
+
+on:
+  push:
+    branches:
+      - feat/hub-terminalization-integration-20261223
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-the-brain-terminalization-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terminalization-contract:
+    name: Real Hub client against pinned The-Brain PR 12
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      API_TOKEN: ci-only-terminalization-integration-token-32chars-minimum
+      BRAIN_API_ORG_ID: ci-org-terminalization
+      BRAIN_API_ORG_NAME: CI Terminalization Org
+      BRAIN_API_USER_ID: ci-service-user
+      BRAIN_API_USER_EMAIL: ci-service@example.invalid
+      BRAIN_API_PROJECT_ID: ci-project-terminalization
+      BRAIN_API_PROJECT_NAME: CI Terminalization Project
+      BRAIN_PORT: "7071"
+      BRAIN_HOST: 127.0.0.1
+      SQLITE_PATH: ${{ github.workspace }}/backend/data/brain.sqlite
+      BRAIN_TERMINALIZATION_URL: http://127.0.0.1:7071
+      BRAIN_TERMINALIZATION_TOKEN: ci-only-terminalization-integration-token-32chars-minimum
+      BRAIN_TERMINALIZATION_REQUIRED: "true"
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout immutable The-Brain PR 12 revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/The-Brain
+          ref: 8710e723f46204cffce197eecf4c5f61b836d41d
+          path: backend
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install locked Hub and Backend dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend --no-audit --no-fund
+
+      - name: Build and provision isolated SQLite Backend
+        run: |
+          mkdir -p backend/data
+          npm run build --prefix backend
+          npm run provision:service --prefix backend
+
+      - name: Start pinned Backend and verify authenticated identity
+        shell: bash
+        run: |
+          cd backend
+          nohup npm start > "$RUNNER_TEMP/the-brain-terminalization.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/the-brain-terminalization.pid"
+          for attempt in $(seq 1 40); do
+            if curl --silent --show-error --fail \
+              -H "Authorization: Bearer $API_TOKEN" \
+              http://127.0.0.1:7071/api/brain/identity; then
+              echo
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/the-brain-terminalization.log"
+          exit 1
+
+      - name: Run real Hub-to-Backend terminalization contract tests
+        run: npm exec -- vitest run tests/the-brain-terminalization.integration.test.ts
+
+      - name: Stop Backend
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/the-brain-terminalization.pid" ]; then
+            kill -TERM "$(cat "$RUNNER_TEMP/the-brain-terminalization.pid")" 2>/dev/null || true
+          fi
+          sleep 1
+          cat "$RUNNER_TEMP/the-brain-terminalization.log" || true
