@@ -13,7 +13,7 @@ export interface ReconcileCliIo {
 export interface ReconcileCliOptions {
   io?: ReconcileCliIo;
   store?: DedupStore;
-  brain?: Pick<BrainClient, 'identity' | 'resolveOperation'>;
+  brain?: Pick<BrainClient, 'identity' | 'terminalizeOperation'>;
   operator?: string;
   now?: number;
   minAgeMs?: number;
@@ -52,9 +52,9 @@ function parseArgs(args: string[]): { limit: number; operationId?: string; confi
 }
 
 /**
- * Query the Backend's read-only operation resolver, then atomically reconcile the
- * exact local UNKNOWN claim. A missing receipt is not enough by itself: the
- * store enforces resolve_not_before and the minimum age before releasing it.
+ * Ask the Backend to atomically terminalize the exact operation ID, then reconcile
+ * only the matching local UNKNOWN claim. A positive receipt commits the hash;
+ * a validated terminalization fence permits a NOT_STORED release.
  */
 export async function runReconcileCli(args: string[], options: ReconcileCliOptions = {}): Promise<number> {
   const io = options.io ?? { out: (line: string) => console.log(line), err: (line: string) => console.error(line) };
@@ -118,12 +118,12 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
         continue;
       }
       try {
-        const receipt = await brain.resolveOperation(row.operationId);
+        const receipt = await brain.terminalizeOperation(row.operationId);
         const result = store.reconcileUnknown(
           row.operationId,
           receipt.found
             ? { found: true, contentHash: typeof receipt.entry.metadata?.contentHash === 'string' ? receipt.entry.metadata.contentHash : '' }
-            : { found: false },
+            : receipt,
           {
             operator,
             minAgeMs,
@@ -144,8 +144,10 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
                   : result.reason;
           io.err(`Preserved ${row.hashPrefix}: ${reason}.`);
           refused += 1;
+        } else if (result.outcome === 'not_stored' && !receipt.found) {
+          io.out(`Reconciled ${result.hashPrefix} as not_stored using Backend fence ${receipt.fenceId} at ${receipt.terminalizedAt}.`);
         } else {
-          io.out(`Reconciled ${result.hashPrefix} as ${result.outcome} from Backend receipt.`);
+          io.out(`Reconciled ${result.hashPrefix} as ${result.outcome} from verified Backend receipt.`);
         }
       } catch (error) {
         io.err(`Preserved ${row.hashPrefix}: Backend resolution unavailable or invalid (${error instanceof Error ? error.message : String(error)}).`);
