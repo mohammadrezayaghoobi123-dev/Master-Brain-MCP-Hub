@@ -5,7 +5,7 @@
 // the operator, made after checking the backend, about whether the write was persisted.
 //
 //   npm run dedup:admin -- list
-//   npm run dedup:admin -- resolve <hash-prefix> --outcome not_stored|stored [--yes]
+//   npm run dedup:admin -- resolve <hash-prefix> --outcome stored [--yes]
 //   npm run dedup:admin -- audit [--limit N]
 import { userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -176,6 +176,10 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
       io.err(USAGE);
       return EXIT_USAGE;
     }
+    if (outcome === 'not_stored') {
+      io.err('Refused: NOT_STORED requires an atomic Backend terminalization fence; a read-only found:false response and elapsed time are not proof.');
+      return EXIT_REFUSED;
+    }
     const ttlMinutes = positiveNumber(flags.get('ttl-minutes'), DEFAULT_RESOLVE_TTL_MINUTES);
     if (ttlMinutes === null) {
       io.err('--ttl-minutes must be a positive number');
@@ -216,6 +220,7 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
         too_recent: `The entry has not passed the minimum ${Math.ceil(minAgeMs / 60_000)}-minute safety age.`,
         in_flight: "The original Brain request's persisted timeout budget has not elapsed; it may still complete.",
         missing_timestamp: 'The UNKNOWN entry has no quarantine timestamp; refusing to resolve corrupted or legacy state.',
+        terminalization_required: 'A negative Backend observation cannot release UNKNOWN; an atomic terminalization fence is required.',
       };
       io.err(`Refused: ${why[result.reason]}`);
       return EXIT_REFUSED;

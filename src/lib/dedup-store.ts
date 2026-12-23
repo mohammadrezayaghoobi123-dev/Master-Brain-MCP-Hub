@@ -45,7 +45,7 @@ export interface ResolveUnknownOptions {
 
 export type ResolveUnknownResult =
   | { ok: true; hashPrefix: string; outcome: UnknownOutcome }
-  | { ok: false; reason: 'invalid_prefix' | 'not_found' | 'ambiguous' | 'too_recent' | 'in_flight' | 'missing_timestamp' | 'receipt_mismatch' };
+  | { ok: false; reason: 'invalid_prefix' | 'not_found' | 'ambiguous' | 'too_recent' | 'in_flight' | 'missing_timestamp' | 'receipt_mismatch' | 'terminalization_required' };
 
 export type ReconcileUnknownReceipt =
   | { found: false }
@@ -247,27 +247,21 @@ class MemoryDedupStore implements DedupStore {
     if (matches.length > 1) return { ok: false, reason: 'ambiguous' };
     const [hash, entry] = matches[0];
     const now = options.now ?? Date.now();
+    if (entry.unknownSince === null) return { ok: false, reason: 'missing_timestamp' };
+    if (options.outcome === 'not_stored') return { ok: false, reason: 'terminalization_required' };
     const blocked = resolveBlock(entry.unknownSince, entry.resolveNotBefore ?? null, now, options.minAgeMs);
     if (blocked) return { ok: false, reason: blocked };
-    const expiresAt =
-      options.outcome === 'stored'
-        ? expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now)
-        : 0;
-    if (options.outcome === 'stored') {
-      this.entries.set(hash, { exp: expiresAt, state: 'committed', owner: null, unknownSince: null, resolveNotBefore: null });
-    } else {
-      this.entries.delete(hash);
-    }
+    const expiresAt = expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now);
+    this.entries.set(hash, { exp: expiresAt, state: 'committed', owner: null, unknownSince: null, resolveNotBefore: null });
     this.resolutions.unshift({
       at: now,
       hashPrefix: hash.slice(0, 12),
-      outcome: options.outcome,
+      outcome: 'stored',
       operator: normalizeOperator(options.operator),
       note: normalizeNote(options.note),
     });
-    return { ok: true, hashPrefix: hash.slice(0, 12), outcome: options.outcome };
+    return { ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' };
   }
-
   reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult {
     assertReconcileOptions(operationId, receipt, options);
     const matches = [...this.entries.entries()].filter(
@@ -278,30 +272,19 @@ class MemoryDedupStore implements DedupStore {
     const [hash, entry] = matches[0];
     const now = options.now ?? Date.now();
     if (entry.unknownSince === null) return { ok: false, reason: 'missing_timestamp' };
-    const outcome: UnknownOutcome = receipt.found ? 'stored' : 'not_stored';
-    if (receipt.found && receipt.contentHash !== hash) return { ok: false, reason: 'receipt_mismatch' };
-    if (!receipt.found) {
-      const blocked = resolveBlock(entry.unknownSince, entry.resolveNotBefore ?? null, now, options.minAgeMs);
-      if (blocked) return { ok: false, reason: blocked };
-    }
-    const expiresAt = receipt.found
-      ? expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now)
-      : 0;
-    if (receipt.found) {
-      this.entries.set(hash, { exp: expiresAt, state: 'committed', owner: null, unknownSince: null, resolveNotBefore: null });
-    } else {
-      this.entries.delete(hash);
-    }
+    if (!receipt.found) return { ok: false, reason: 'terminalization_required' };
+    if (receipt.contentHash !== hash) return { ok: false, reason: 'receipt_mismatch' };
+    const expiresAt = expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now);
+    this.entries.set(hash, { exp: expiresAt, state: 'committed', owner: null, unknownSince: null, resolveNotBefore: null });
     this.resolutions.unshift({
       at: now,
       hashPrefix: hash.slice(0, 12),
-      outcome,
+      outcome: 'stored',
       operator: normalizeOperator(options.operator),
       note: normalizeNote(options.note),
     });
-    return { ok: true, hashPrefix: hash.slice(0, 12), outcome };
+    return { ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' };
   }
-
   listResolutions(limit = 100): ResolutionRecord[] {
     return this.resolutions.slice(0, normalizeLimit(limit));
   }
@@ -647,20 +630,9 @@ class SqliteDedupStore implements DedupStore {
     const prefix = normalizePrefix(hashPrefix);
     if (!prefix) return { ok: false, reason: 'invalid_prefix' };
     const now = options.now ?? Date.now();
-    const ttlExpiry =
-      options.outcome === 'stored'
-        ? expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now)
-        : null;
-
-    // Operator resolution is a bounded, multi-statement write transaction.
-    // Keep normal DB operations on the 100 ms timeout, but let this isolated
-    // path wait up to 1000 ms for a competing SQLite writer. Restore the exact
-    // prior connection timeout even when BEGIN, COMMIT or a statement fails.
     const previousBusyTimeout = this.db.pragma('busy_timeout', { simple: true }) as number;
     this.db.pragma('busy_timeout = 1000');
     try {
-      // One immediate (write-locked) transaction: lookup, deadline check,
-      // state transition and audit insertion commit together.
       this.db.exec('BEGIN IMMEDIATE');
       try {
         const rows = this.db
@@ -677,6 +649,10 @@ class SqliteDedupStore implements DedupStore {
           result = { ok: false, reason: 'not_found' };
         } else if (rows.length > 1) {
           result = { ok: false, reason: 'ambiguous' };
+        } else if (rows[0].unknownSince === null) {
+          result = { ok: false, reason: 'missing_timestamp' };
+        } else if (options.outcome === 'not_stored') {
+          result = { ok: false, reason: 'terminalization_required' };
         } else {
           const blocked = resolveBlock(
             rows[0].unknownSince,
@@ -688,34 +664,22 @@ class SqliteDedupStore implements DedupStore {
             result = { ok: false, reason: blocked };
           } else {
             const { hash } = rows[0];
-            const changed =
-              ttlExpiry === null
-                ? this.db
-                    .prepare("UPDATE content_hashes SET state = 'operator_resolved' WHERE hash = ? AND state = 'unknown'")
-                    .run(hash)
-                : this.db
-                    .prepare(
-                      `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL
-                       WHERE hash = ? AND state = 'unknown'`
-                    )
-                    .run(ttlExpiry, hash);
+            const ttlExpiry = expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now);
+            const changed = this.db
+              .prepare(
+                `UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL
+                 WHERE hash = ? AND state = 'unknown'`
+              )
+              .run(ttlExpiry, hash);
             if (changed.changes !== 1) {
               result = { ok: false, reason: 'not_found' };
             } else {
-              if (ttlExpiry === null) {
-                const removed = this.db
-                  .prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'operator_resolved'")
-                  .run(hash);
-                if (removed.changes !== 1) {
-                  throw new Error('[DedupStore] operator resolution could not remove its transitioned UNKNOWN row');
-                }
-              }
               this.db
                 .prepare(
                   'INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)'
                 )
-                .run(now, hash.slice(0, 12), options.outcome, normalizeOperator(options.operator), normalizeNote(options.note));
-              result = { ok: true, hashPrefix: hash.slice(0, 12), outcome: options.outcome };
+                .run(now, hash.slice(0, 12), 'stored', normalizeOperator(options.operator), normalizeNote(options.note));
+              result = { ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' };
             }
           }
         }
@@ -725,7 +689,7 @@ class SqliteDedupStore implements DedupStore {
         try {
           this.db.exec('ROLLBACK');
         } catch {
-          // Preserve the original failure.
+          /* preserve original error */
         }
         throw error;
       }
@@ -733,22 +697,17 @@ class SqliteDedupStore implements DedupStore {
       this.db.pragma('busy_timeout = ' + previousBusyTimeout);
     }
   }
-
   reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult {
     assertReconcileOptions(operationId, receipt, options);
     const now = options.now ?? Date.now();
-    const outcome: UnknownOutcome = receipt.found ? 'stored' : 'not_stored';
-    const ttlExpiry = receipt.found
-      ? expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now)
-      : null;
     const previousBusyTimeout = this.db.pragma('busy_timeout', { simple: true }) as number;
     this.db.pragma('busy_timeout = 1000');
     try {
       this.db.exec('BEGIN IMMEDIATE');
       try {
         const rows = this.db
-          .prepare("SELECT hash, owner, unknown_since AS unknownSince, resolve_not_before AS resolveNotBefore FROM content_hashes WHERE state = 'unknown' AND owner IS NOT NULL")
-          .all() as Array<{ hash: string; owner: string; unknownSince: number | null; resolveNotBefore: number | null }>;
+          .prepare("SELECT hash, owner, unknown_since AS unknownSince FROM content_hashes WHERE state = 'unknown' AND owner IS NOT NULL")
+          .all() as Array<{ hash: string; owner: string; unknownSince: number | null }>;
         const matches = rows.filter((row) => safeOperationId(row.owner) === operationId);
         let result: ResolveUnknownResult;
         if (matches.length === 0) {
@@ -759,29 +718,21 @@ class SqliteDedupStore implements DedupStore {
           const row = matches[0];
           if (row.unknownSince === null) {
             result = { ok: false, reason: 'missing_timestamp' };
-          } else if (receipt.found && receipt.contentHash !== row.hash) {
+          } else if (!receipt.found) {
+            result = { ok: false, reason: 'terminalization_required' };
+          } else if (receipt.contentHash !== row.hash) {
             result = { ok: false, reason: 'receipt_mismatch' };
           } else {
-            const blocked = receipt.found
-              ? null
-              : resolveBlock(row.unknownSince, row.resolveNotBefore ?? null, now, options.minAgeMs);
-            if (blocked) {
-              result = { ok: false, reason: blocked };
+            const ttlExpiry = expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now);
+            const changed = this.db
+              .prepare("UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL WHERE hash = ? AND state = 'unknown' AND owner = ?")
+              .run(ttlExpiry, row.hash, row.owner);
+            if (changed.changes !== 1) {
+              result = { ok: false, reason: 'not_found' };
             } else {
-              const changed = ttlExpiry === null
-                ? this.db.prepare("UPDATE content_hashes SET state = 'operator_resolved' WHERE hash = ? AND state = 'unknown' AND owner = ?").run(row.hash, row.owner)
-                : this.db.prepare("UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL WHERE hash = ? AND state = 'unknown' AND owner = ?").run(ttlExpiry, row.hash, row.owner);
-              if (changed.changes !== 1) {
-                result = { ok: false, reason: 'not_found' };
-              } else {
-                if (ttlExpiry === null) {
-                  const removed = this.db.prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'operator_resolved' AND owner = ?").run(row.hash, row.owner);
-                  if (removed.changes !== 1) throw new Error('[DedupStore] reconciliation could not remove its transitioned UNKNOWN row');
-                }
-                this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)')
-                  .run(now, row.hash.slice(0, 12), outcome, normalizeOperator(options.operator), normalizeNote(options.note));
-                result = { ok: true, hashPrefix: row.hash.slice(0, 12), outcome };
-              }
+              this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)')
+                .run(now, row.hash.slice(0, 12), 'stored', normalizeOperator(options.operator), normalizeNote(options.note));
+              result = { ok: true, hashPrefix: row.hash.slice(0, 12), outcome: 'stored' };
             }
           }
         }
@@ -795,7 +746,6 @@ class SqliteDedupStore implements DedupStore {
       this.db.pragma('busy_timeout = ' + previousBusyTimeout);
     }
   }
-
   listResolutions(limit = 100): ResolutionRecord[] {
     const rows = this.db
       .prepare(

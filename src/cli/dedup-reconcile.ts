@@ -139,7 +139,9 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
               ? 'original request deadline has not elapsed'
               : result.reason === 'too_recent'
                 ? 'minimum safety age has not elapsed'
-                : result.reason;
+                : result.reason === 'terminalization_required'
+                  ? 'Backend found:false is observational only; atomic terminalization is required'
+                  : result.reason;
           io.err(`Preserved ${row.hashPrefix}: ${reason}.`);
           refused += 1;
         } else {
