@@ -163,11 +163,13 @@ The receiver-side idempotency key is distinct from the Auto-Memory interaction c
 - A create using an operation tuple with an existing fence MUST be rejected, including a delayed request that began before the terminalization response was observed.
 
 **Responses:**
-- **200 — verified positive receipt:** `{ "found": true, "entry": <BrainEntry>, "status": 200 | 201 }`. The existing active receipt wins; no fence is created.
-- **200 — terminalized negative:** `{ "found": false, "terminalized": true, "fenceId": "<UUID>", "terminalizedAt": "<ISO-8601 timestamp>" }`. This is the only negative response that authorizes the Hub to release the matching local UNKNOWN claim.
+- **200 — verified positive receipt:** `{ "operationId": "<exact requested ID>", "found": true, "entry": <BrainEntry>, "status": 200 | 201 }`. The existing active receipt wins; no fence is created.
+- **200 — terminalized negative:** `{ "operationId": "<exact requested ID>", "found": false, "terminalized": true, "fenceId": "<UUID>", "terminalizedAt": "<ISO-8601 timestamp>" }`. This is the only negative response that authorizes the Hub to release the matching local UNKNOWN claim.
 - **409 — conflicting terminal state:** `IDEMPOTENCY_FENCE_CONFLICT` if a receipt and fence are both present for the same operation tuple.
 - **409 — delayed create:** `IDEMPOTENCY_OPERATION_TERMINALIZED` when a create attempts to commit after the exact operation tuple has been fenced.
 - Invalid request bodies return HTTP 400; missing or invalid credentials return HTTP 401.
+
+**Response-correlation invariant:** Both terminalization response variants MUST echo the exact request `operationId`. The Hub MUST compare it byte-for-byte with the requested value before accepting either a positive receipt or a negative fence. A missing, malformed, or mismatched ID is a protocol error and MUST preserve local UNKNOWN state.
 
 **Atomicity invariant:** The Backend MUST NOT return `terminalized: true` unless the fence and audit event have committed. If either persistence step fails, the transaction MUST roll back and no terminalization may be claimed. Repeated terminalization MUST return the same fence ID and timestamp. Fences are permanent and MUST NOT expire or be automatically deleted.
 
