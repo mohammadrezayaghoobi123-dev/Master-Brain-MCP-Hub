@@ -1072,6 +1072,32 @@ describe('targeted Backend reconciliation selection', () => {
       backendTerminalizedAt: terminalizedAt,
     }]);
   });
+
+  it('preserves UNKNOWN and audit state when Backend terminalization is unavailable', async () => {
+    const store = createMemoryDedupStore();
+    const hash = 'e'.repeat(64);
+    const owner = quarantine(store, hash);
+    const operationId = autoMemoryOperationId(owner);
+    let calls = 0;
+    const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
+      store,
+      brain: {
+        terminalizeOperation: async (requestedId) => {
+          expect(requestedId).toBe(operationId);
+          calls += 1;
+          throw new Error('simulated Backend unavailable');
+        },
+      },
+      operator: 'ops',
+      minAgeMs: 0,
+      io: { out: () => undefined, err: (line) => err.push(line) },
+    });
+    expect(code).toBe(2);
+    expect(calls).toBe(1);
+    expect(store.status(hash)).toBe('unknown');
+    expect(store.listResolutions()).toHaveLength(0);
+    expect(err.join('\\n')).toContain('simulated Backend unavailable');
+  });
 });
 
 describe('dedup-admin Backend reconciliation command', () => {
