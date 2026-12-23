@@ -122,7 +122,7 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
         const result = store.reconcileUnknown(
           row.operationId,
           receipt.found
-            ? { operationId, found: true, contentHash: typeof receipt.entry.metadata?.contentHash === 'string' ? receipt.entry.metadata.contentHash : '' }
+            ? { operationId: row.operationId, found: true, contentHash: typeof receipt.entry.metadata?.contentHash === 'string' ? receipt.entry.metadata.contentHash : '' }
             : receipt,
           {
             operator,
