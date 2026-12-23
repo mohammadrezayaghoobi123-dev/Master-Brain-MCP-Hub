@@ -915,7 +915,7 @@ for (const backend of backends) {
         expect(() => store.reconcileUnknown(operationId, boundReceipt as never, { operator: 'ops', minAgeMs: 0 }))
           .toThrow(/fenceId/);
       } else if (receipt.terminalized === true) {
-        expect(() => store.reconcileUnknown(operationId, receipt as never, { operator: 'ops', minAgeMs: 0 }))
+        expect(() => store.reconcileUnknown(operationId, boundReceipt as never, { operator: 'ops', minAgeMs: 0 }))
           .toThrow(/terminalizedAt/);
       } else {
         expect(store.reconcileUnknown(operationId, receipt as never, { operator: 'ops', minAgeMs: 0 }))
