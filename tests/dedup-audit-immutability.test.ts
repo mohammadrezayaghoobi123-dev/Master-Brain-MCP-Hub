@@ -101,6 +101,7 @@ describe('SQLite operator audit immutability', () => {
       raw = new RealDatabase(dbPath);
       raw.exec("CREATE TRIGGER fail_terminalized_audit BEFORE INSERT ON unknown_resolutions WHEN NEW.outcome = 'not_stored' BEGIN SELECT RAISE(ABORT, 'injected terminalization audit failure'); END;");
       expect(() => store.reconcileUnknown(operationId, {
+        operationId,
         found: false,
         terminalized: true,
         fenceId: '123e4567-e89b-42d3-a456-426614174000',
