@@ -1094,7 +1094,10 @@ describe('targeted Backend reconciliation selection', () => {
       };
       const code = await runReconcileCli(['--yes', '--operation-id', targetOperationId], {
         store,
-        brain: { terminalizeOperation: async () => ({ operationId: targetOperationId, found: true, entry, status: 201 }) },
+        brain: {
+          resolveOperation: async () => ({ found: true, entry, status: 201 }),
+          terminalizeOperation: async () => { throw new Error('terminalization must not run when a positive receipt exists'); },
+        },
         operator: 'ops',
         minAgeMs: 0,
         io: { out: () => undefined, err: () => undefined },
@@ -1104,6 +1107,77 @@ describe('targeted Backend reconciliation selection', () => {
       expect(store.status(targetHash)).toBe('committed');
       expect(hashes.slice(0, 100).every((hash) => store.status(hash) === 'unknown')).toBe(true);
     } finally {
+      store.close();
+    }
+  });
+
+  it('does not request a Backend fence while the original write is still in flight', async () => {
+    const store = createMemoryDedupStore();
+    const hash = 'f'.repeat(64);
+    const startedAt = 1_700_000_000_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+    const owner = store.claim(hash, 5);
+    if (owner === null) throw new Error('claim unexpectedly blocked');
+    expect(store.markUnknown(hash, owner, 120_000)).toBe(true);
+    const operationId = autoMemoryOperationId(owner);
+    let terminalizeCalls = 0;
+    try {
+      const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
+        store,
+        brain: {
+          resolveOperation: async () => ({ found: false }),
+          terminalizeOperation: async (requestedId) => {
+            expect(requestedId).toBe(operationId);
+            terminalizeCalls += 1;
+            return { operationId: requestedId, found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: '2026-12-23T12:00:00.000Z' };
+          },
+        },
+        operator: 'ops',
+        minAgeMs: 0,
+        now: startedAt + 119_999,
+        io: { out: () => undefined, err: () => undefined },
+      });
+      expect(code).toBe(2);
+      expect(terminalizeCalls).toBe(0);
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    } finally {
+      vi.restoreAllMocks();
+      store.close();
+    }
+  });
+
+  it('does not request a Backend fence before the minimum safety age elapses', async () => {
+    const store = createMemoryDedupStore();
+    const hash = '9'.repeat(64);
+    const startedAt = 1_700_000_000_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+    const owner = store.claim(hash, 5);
+    if (owner === null) throw new Error('claim unexpectedly blocked');
+    expect(store.markUnknown(hash, owner)).toBe(true);
+    const operationId = autoMemoryOperationId(owner);
+    let terminalizeCalls = 0;
+    try {
+      const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
+        store,
+        brain: {
+          resolveOperation: async () => ({ found: false }),
+          terminalizeOperation: async (requestedId) => {
+            terminalizeCalls += 1;
+            return { operationId: requestedId, found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: '2026-12-23T12:00:00.000Z' };
+          },
+        },
+        operator: 'ops',
+        minAgeMs: 60_000,
+        now: startedAt + 59_999,
+        io: { out: () => undefined, err: () => undefined },
+      });
+      expect(code).toBe(2);
+      expect(terminalizeCalls).toBe(0);
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    } finally {
+      vi.restoreAllMocks();
       store.close();
     }
   });
@@ -1118,6 +1192,7 @@ describe('targeted Backend reconciliation selection', () => {
     const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
       store,
       brain: {
+        resolveOperation: async () => ({ found: false }),
         terminalizeOperation: async (requestedId) => {
           expect(requestedId).toBe(operationId);
           return { operationId: requestedId, found: false, terminalized: true, fenceId, terminalizedAt };
@@ -1149,6 +1224,7 @@ describe('targeted Backend reconciliation selection', () => {
     const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
       store,
       brain: {
+        resolveOperation: async () => ({ found: false }),
         terminalizeOperation: async (requestedId) => {
           expect(requestedId).toBe(operationId);
           calls += 1;
@@ -1208,6 +1284,15 @@ describe('dedup-admin Backend reconciliation command', () => {
         observedMethod = req.method ?? '';
         observedUrl = req.url ?? '';
         try { observedBody = JSON.parse(body); } catch { observedBody = body; }
+        if (observedUrl === '/api/brain/operations/resolve') {
+          res.end(JSON.stringify({ found: true, status: 201, entry: {
+            id: '123e4567-e89b-42d3-a456-426614174000',
+            type: 'decision', content: 'verified content', tags: ['verified'],
+            timestamp: '2026-12-21T12:00:00.000Z', source: { tool: 'auto-memory' },
+            metadata: { contentHash: hash },
+          }}));
+          return;
+        }
         res.end(JSON.stringify({
           operationId: (observedBody as { operationId: string }).operationId,
           found: true,
@@ -1250,7 +1335,7 @@ describe('dedup-admin Backend reconciliation command', () => {
     expect(exitCode, stderr + stdout).toBe(0);
     expect(identityCalls).toBe(1);
     expect(observedMethod).toBe('POST');
-    expect(observedUrl).toBe('/api/brain/operations/terminalize');
+    expect(observedUrl).toBe('/api/brain/operations/resolve');
     expect(observedBody).toEqual({ operationId: autoMemoryOperationId(owner) });
     const verify = createDedupStore(path, { requireSqlite: true });
     try {
@@ -1275,6 +1360,7 @@ describe('dedup-admin Backend reconciliation command', () => {
       store,
       brain: {
         identity: async () => ({ identityVersion: 1, orgId: 'org-other', projectId: 'project-other', role: 'service' }),
+        resolveOperation: async () => { throw new Error('must not resolve before tenant binding'); },
         terminalizeOperation: async () => {
           resolverCalls += 1;
           return { operationId, found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: '2026-12-23T12:00:00.000Z' };
