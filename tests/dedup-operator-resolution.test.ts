@@ -820,6 +820,33 @@ for (const backend of backends) {
       expect(store.listResolutions()).toMatchObject([{ outcome: 'stored', operator: 'ops' }]);
     });
 
+    it.each([
+      ['in_flight', 120_000, 119_999, 0],
+      ['too_recent', 120_000, 120_000, 180_000],
+    ] as const)(
+      'reports %s from the read-only eligibility check without mutating UNKNOWN',
+      (reason, inFlightBudgetMs, elapsedMs, minAgeMs) => {
+        const hash = hex(reason === 'in_flight' ? 132 : 133);
+        const owner = store.claim(hash, 5);
+        if (owner === null) throw new Error('claim unexpectedly blocked');
+        const startedAt = 1_700_000_000_000;
+        vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+        try {
+          expect(store.markUnknown(hash, owner, inFlightBudgetMs)).toBe(true);
+          const operationId = autoMemoryOperationId(owner);
+          expect(store.checkReconcileEligibility(operationId, {
+            operator: 'ops',
+            minAgeMs,
+            now: startedAt + elapsedMs,
+          })).toEqual({ ok: false, reason });
+          expect(store.status(hash)).toBe('unknown');
+          expect(store.listResolutions()).toHaveLength(0);
+        } finally {
+          vi.restoreAllMocks();
+        }
+      }
+    );
+
     it('preserves UNKNOWN on a negative Backend lookup even after all time guards have elapsed', () => {
       const hash = hex(123);
       const owner = store.claim(hash, 5);
