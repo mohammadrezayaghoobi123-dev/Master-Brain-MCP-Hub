@@ -754,6 +754,52 @@ for (const backend of backends) {
         vi.restoreAllMocks();
       }
     });
+
+    it('releases UNKNOWN only with a valid Backend terminalization fence and audits its provenance', () => {
+      const hash = hex(125);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+      const fenceId = '123e4567-e89b-42d3-a456-426614174000';
+      const terminalizedAt = '2026-12-23T12:00:00.000Z';
+      expect(store.reconcileUnknown(operationId, {
+        found: false,
+        terminalized: true,
+        fenceId,
+        terminalizedAt,
+      }, { operator: 'ops', minAgeMs: 60_000 })).toEqual({
+        ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored',
+      });
+      expect(store.status(hash)).toBeNull();
+      expect(store.listUnknown()).toHaveLength(0);
+      expect(store.listResolutions()).toMatchObject([{
+        hashPrefix: hash.slice(0, 12),
+        outcome: 'not_stored',
+        backendFenceId: fenceId,
+        backendTerminalizedAt: terminalizedAt,
+      }]);
+    });
+
+    it.each([
+      { found: false, terminalized: true, fenceId: 'not-a-uuid', terminalizedAt: '2026-12-23T12:00:00.000Z' },
+      { found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: 'not-a-date' },
+      { found: false, terminalized: false, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: '2026-12-23T12:00:00.000Z' },
+    ])('refuses malformed terminalization evidence without changing UNKNOWN or audit %#', (receipt) => {
+      const hash = hex(126);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+      if (receipt.terminalized === true && receipt.fenceId === 'not-a-uuid') {
+        expect(() => store.reconcileUnknown(operationId, receipt as never, { operator: 'ops', minAgeMs: 0 }))
+          .toThrow(/fenceId/);
+      } else if (receipt.terminalized === true) {
+        expect(() => store.reconcileUnknown(operationId, receipt as never, { operator: 'ops', minAgeMs: 0 }))
+          .toThrow(/terminalizedAt/);
+      } else {
+        expect(store.reconcileUnknown(operationId, receipt as never, { operator: 'ops', minAgeMs: 0 }))
+          .toEqual({ ok: false, reason: 'terminalization_required' });
+      }
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    });
   });
 }
 

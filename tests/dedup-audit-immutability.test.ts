@@ -8,6 +8,7 @@ import { createDedupStore } from '../src/lib/dedup-store.js';
 const require = createRequire(import.meta.url);
 const RealDatabase = require('better-sqlite3') as new (path: string) => {
   prepare(sql: string): { run(...params: unknown[]): { changes: number } };
+  exec(sql: string): void;
   close(): void;
 };
 
@@ -58,7 +59,7 @@ describe('SQLite operator audit immutability', () => {
     expect(store.markUnknown(hash, owner)).toBe(true);
     let raw: InstanceType<typeof RealDatabase> | undefined;
     try {
-      raw = new RealDatabase(dbPath) as InstanceType<typeof RealDatabase> & { exec(sql: string): void };
+      raw = new RealDatabase(dbPath);
       raw.exec("CREATE TRIGGER fail_terminalized_audit BEFORE INSERT ON unknown_resolutions WHEN NEW.outcome = 'not_stored' BEGIN SELECT RAISE(ABORT, 'injected terminalization audit failure'); END;");
       expect(() => store.reconcileUnknown(operationId, {
         found: false,
