@@ -5,6 +5,7 @@ on:
     branches:
       - feat/hub-terminalization-integration-20261223
       - fix/reconcile-unknown-age-guard-20261224
+      - test/hub97-backend-v7-integration-20261224
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   terminalization-contract:
-    name: Real Hub client against pinned The-Brain PR 12
+    name: Real Hub client against immutable Backend schema-v7 candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -39,11 +40,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout immutable The-Brain PR 12 revision
+      - name: Checkout immutable Backend schema-v7 candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
-          ref: 59a560cee65f95ff2ab93205a358f4ca3c2e6e21
+          ref: 236c8c1f63f7518b62d36bbaaf378c1b1c46cdef
           path: backend
           persist-credentials: false
 
