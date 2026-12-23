@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
-          ref: ab0426e5e1d573f7e502cbfe36aef5bcae881d43
+          ref: 236c8c1f63f7518b62d36bbaaf378c1b1c46cdef
           path: backend
           persist-credentials: false
 
