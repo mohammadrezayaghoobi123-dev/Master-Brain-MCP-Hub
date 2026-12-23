@@ -143,6 +143,38 @@ The receiver-side idempotency key is distinct from the Auto-Memory interaction c
 
 **Read-only invariant:** This endpoint MUST NOT create, update, delete, extend, release, or otherwise mutate memories, idempotency receipts, or audit rows. A resolver response is observational evidence only. A `found:false` response does not cancel an in-flight write or prove non-commit.
 
+### POST /api/brain/operations/terminalize
+**Auth:** Required Bearer token  
+**Purpose:** Atomically establish that a specific create operation cannot commit in the future, or return its already-committed verified receipt. This endpoint is state-changing and is distinct from the read-only `/resolve` endpoint.
+
+**Request:** Strict JSON object; unknown properties MUST be rejected.
+```json
+{
+  "operationId": "1–255 printable non-space ASCII characters"
+}
+```
+
+**Scope and serialization:**
+- The operation MUST be scoped to the authenticated server-derived `orgId`, `projectId`, operation name `brain.entries.create`, and exact `operationId`.
+- The endpoint MUST NOT accept caller-supplied tenant/project scope as authority.
+- Terminalization and create MUST serialize under an immediate write transaction (SQLite `BEGIN IMMEDIATE` or an equivalent linearizable primitive).
+- The transaction MUST check for a verified positive receipt before inserting a fence.
+- A fence MUST be immutable, tenant-scoped, unique for the operation tuple, and persisted atomically with its audit event.
+- A create using an operation tuple with an existing fence MUST be rejected, including a delayed request that began before the terminalization response was observed.
+
+**Responses:**
+- **200 — verified positive receipt:** `{ "operationId": "<exact requested ID>", "found": true, "entry": <BrainEntry>, "status": 200 | 201 }`. The existing active receipt wins; no fence is created.
+- **200 — terminalized negative:** `{ "operationId": "<exact requested ID>", "found": false, "terminalized": true, "fenceId": "<UUID>", "terminalizedAt": "<ISO-8601 timestamp>" }`. This is the only negative response that authorizes the Hub to release the matching local UNKNOWN claim.
+- **409 — conflicting terminal state:** `IDEMPOTENCY_FENCE_CONFLICT` if a receipt and fence are both present for the same operation tuple.
+- **409 — delayed create:** `IDEMPOTENCY_OPERATION_TERMINALIZED` when a create attempts to commit after the exact operation tuple has been fenced.
+- Invalid request bodies return HTTP 400; missing or invalid credentials return HTTP 401.
+
+**Response-correlation invariant:** Both terminalization response variants MUST echo the exact request `operationId`. The Hub MUST compare it byte-for-byte with the requested value before accepting either a positive receipt or a negative fence. A missing, malformed, or mismatched ID is a protocol error and MUST preserve local UNKNOWN state.
+
+**Atomicity invariant:** The Backend MUST NOT return `terminalized: true` unless the fence and audit event have committed. If either persistence step fails, the transaction MUST roll back and no terminalization may be claimed. Repeated terminalization MUST return the same fence ID and timestamp. Fences are permanent and MUST NOT expire or be automatically deleted.
+
+**Hub consumption invariant:** A bare `{ "found": false }` from `/resolve` remains observational and never authorizes release. The Hub may release UNKNOWN only after validating `terminalized: true`, a UUID `fenceId`, and a valid `terminalizedAt`, then atomically removing the exact local owner row and appending local audit provenance containing the exact operation ID, fence ID, and timestamp. A verified positive receipt is accepted only when its `entry.metadata.contentHash` exactly matches the local quarantined content hash.
+
 ### GET /api/brain/search
 **Auth:** Required Bearer token  
 **Capability boundary:** Keyword search is the only supported/default search mode for the currently specified Backend capability. The Hub MUST default to `keyword`. Explicit `semantic` or `hybrid` requests MUST be forwarded unchanged and return HTTP 501 (`UNSUPPORTED_SEARCH_MODE`) while those capabilities are unavailable. The Hub MUST NOT silently relabel, downgrade, or substitute another mode.

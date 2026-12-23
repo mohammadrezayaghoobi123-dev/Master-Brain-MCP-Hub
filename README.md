@@ -134,19 +134,21 @@ Dedup: SHA-256 of normalized request+response, TTL `deduplicationWindowMinutes`.
 
 ## Resolving quarantined (UNKNOWN) writes
 
-Quarantine is lifted only by an operator, through a CLI that needs file access to the dedup database. It is deliberately **not** an MCP tool, so an AI client cannot lift it. Build first (`npm run build`), with the same `DEDUP_DB_PATH`/`DATA_DIR` the Hub uses:
+Quarantine is reconciled only by an operator through a CLI that needs file access to the dedup database. It is deliberately **not** an MCP tool, so an AI client cannot lift it. Build first (`npm run build`), using the same `DEDUP_DB_PATH`/`DATA_DIR` as the Hub:
 
-```
-npm run dedup:admin -- list                                  # quarantined hash prefixes, oldest first
-npm run dedup:admin -- resolve <prefix> --outcome not_stored # dry run; add --yes to apply
-npm run dedup:admin -- resolve <prefix> --outcome stored --yes --note "found in backend"
-npm run dedup:admin -- audit                                 # application-level audit records
+```sh
+npm run dedup:admin -- list
+npm run dedup:admin -- reconcile --yes
+npm run dedup:admin -- reconcile --yes --operation-id auto-memory-<64-hex-digest>
+npm run dedup:admin -- resolve <prefix> --outcome stored --yes --note "verified in backend"
+npm run dedup:admin -- audit
 ```
 
-- Check the backend first. Entries carry `metadata.contentHash`; look for one starting with the prefix. `not_stored` makes the content claimable again (a retry will write it); `stored` records it as committed for the dedup window. Resolving the wrong way causes a lost memory or a duplicate, and the Hub cannot verify your claim. `not_stored` must not be selected merely because the 10-minute guard elapsed.
-- Resolution is one atomic transaction with an application-level audit record on exactly one row identified by a unique 8-64 hex prefix. It never touches pending or committed rows. The CLI enforces a fixed 10-minute minimum age; this is only a delay, **not proof** that an in-flight request has completed. The operator must independently verify the backend and account for delayed/in-flight processing before choosing an outcome. The age guard cannot be lowered through the CLI.
-- The audit table is append-only through the application interface, but it is not tamper-proof against a process or operator with direct write access to the SQLite file. Do not treat it as an independently anchored or immutable audit log.
-- Whether the backend can actually answer "was this stored?" (and honors `Idempotency-Key`) is UNVERIFIED; this tool only makes the operator's decision possible and auditable.
+- `reconcile` authenticates the Backend tenant identity before mutation and calls `POST /api/brain/operations/terminalize` for the exact persisted operation ID. A verified positive receipt is accepted only when `entry.metadata.contentHash` matches the complete local hash. A negative result is accepted only when the Backend returns `terminalized: true` with a valid UUID fence ID and ISO timestamp.
+- A bare negative receipt from the read-only `/resolve` endpoint, elapsed time, missing network response, or human assertion never releases UNKNOWN. If the Backend is unreachable, returns malformed evidence, reports a receipt/hash mismatch, or local persistence fails, the row remains quarantined.
+- For a verified terminalization fence, SQLite transitions only the matching UNKNOWN owner, appends the local audit record with operation ID, Backend fence ID, and timestamp, and removes that row in one `BEGIN IMMEDIATE` transaction. If audit persistence fails, the transaction rolls back and UNKNOWN remains. Repeating reconciliation after a lost acknowledgement is safe: the Backend returns the same permanent fence and the local store reports no matching UNKNOWN row after a completed local commit.
+- Manual hash-prefix `resolve --outcome not_stored` remains refused. Only operation-ID-bound Backend reconciliation can authorize a negative release. Manual `stored` resolution is a separate positive operator attestation and remains subject to tenant binding and the age guard.
+- The local audit table is append-only through the application interface, but is not tamper-proof against a privileged process with direct write access to the SQLite file. The Backend fence/audit is the authoritative negative proof; the local audit stores its provenance for traceability.
 
 ## Environment
 

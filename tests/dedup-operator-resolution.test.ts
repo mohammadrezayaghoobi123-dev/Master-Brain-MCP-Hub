@@ -564,7 +564,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
       "for await (const chunk of process.stdin) { input += chunk.toString(); if (input.includes('\\n')) break; }",
       "if (input.trim() !== 'GO') { store.close(); process.exitCode = 2; }",
       "else {",
-      "  const result = store.reconcileUnknown(operationId, { found: true, contentHash: hash }, { operator, minAgeMs: 0 });",
+      "  const result = store.reconcileUnknown(operationId, { operationId, found: true, contentHash: hash }, { operator, minAgeMs: 0 });",
       "  process.stdout.write('RESULT:' + JSON.stringify(result) + '\\n');",
       "  store.close();",
       "}",
@@ -634,6 +634,97 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
     }
   }, 20_000);
 
+  it('races two independent processes consuming one terminalization fence and appends exactly one audit', async () => {
+    const path = join(dir, 'terminalize-race.sqlite');
+    const hash = hex(131);
+    const seed = createDedupStore(path, { requireSqlite: true });
+    const owner = quarantine(seed, hash);
+    const operationId = autoMemoryOperationId(owner);
+    seed.close();
+
+    const fenceId = '123e4567-e89b-42d3-a456-426614174000';
+    const terminalizedAt = '2026-12-23T12:00:00.000Z';
+    const childScript = [
+      "import { createDedupStore } from './src/lib/dedup-store.ts';",
+      "const [path, operationId, fenceId, terminalizedAt, operator] = process.argv.slice(1);",
+      "const store = createDedupStore(path, { requireSqlite: true });",
+      "process.stdout.write('READY\\n');",
+      "let input = '';",
+      "for await (const chunk of process.stdin) { input += chunk.toString(); if (input.includes('\\n')) break; }",
+      "if (input.trim() !== 'GO') { store.close(); process.exitCode = 2; }",
+      "else {",
+      "  const result = store.reconcileUnknown(operationId, { operationId, found: false, terminalized: true, fenceId, terminalizedAt }, { operator, minAgeMs: 0 });",
+      "  process.stdout.write('RESULT:' + JSON.stringify(result) + '\\n');",
+      "  store.close();",
+      "}",
+    ].join('\n');
+
+    const startWorker = (operator: string) => {
+      const child = spawn(
+        process.execPath,
+        ['--import', 'tsx', '--input-type=module', '-e', childScript, path, operationId, fenceId, terminalizedAt, operator],
+        { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+      let stdout = '';
+      let stderr = '';
+      let resolveReady!: () => void;
+      let rejectReady!: (error: Error) => void;
+      let resolveResult!: (value: { ok: boolean; reason?: string; outcome?: string }) => void;
+      let rejectResult!: (error: Error) => void;
+      const readyPromise = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+      const resultPromise = new Promise<{ ok: boolean; reason?: string; outcome?: string }>((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        stdout += chunk;
+        const lines = stdout.split('\n');
+        if (lines.includes('READY')) resolveReady();
+        const resultLine = lines.find((line) => line.startsWith('RESULT:'));
+        if (resultLine) resolveResult(JSON.parse(resultLine.slice('RESULT:'.length)) as { ok: boolean; reason?: string; outcome?: string });
+      });
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+      child.once('error', (error) => { rejectReady(error); rejectResult(error); });
+      child.once('close', (code) => {
+        if (code !== 0) {
+          const error = new Error('terminalization worker failed (' + code + '): ' + stderr);
+          rejectReady(error);
+          rejectResult(error);
+        } else if (!stdout.split('\n').some((line) => line.startsWith('RESULT:'))) {
+          rejectResult(new Error('terminalization worker exited without a result: ' + stdout));
+        }
+      });
+      return { child, readyPromise, resultPromise };
+    };
+
+    const workers = [startWorker('operator-a'), startWorker('operator-b')];
+    const timeout = setTimeout(() => { for (const worker of workers) worker.child.kill('SIGKILL'); }, 10_000);
+    try {
+      await Promise.all(workers.map((worker) => worker.readyPromise));
+      for (const worker of workers) worker.child.stdin.write('GO\n');
+      const results = await Promise.all(workers.map((worker) => worker.resultPromise));
+      expect(results.filter((result) => result.ok && result.outcome === 'not_stored')).toHaveLength(1);
+      expect(results.filter((result) => !result.ok && result.reason === 'not_found')).toHaveLength(1);
+
+      const verification = createDedupStore(path, { requireSqlite: true });
+      try {
+        expect(verification.status(hash)).toBeNull();
+        expect(verification.listUnknown()).toHaveLength(0);
+        expect(verification.listResolutions()).toMatchObject([{
+          hashPrefix: hash.slice(0, 12),
+          outcome: 'not_stored',
+          backendOperationId: operationId,
+          backendFenceId: fenceId,
+          backendTerminalizedAt: terminalizedAt,
+        }]);
+      } finally {
+        verification.close();
+      }
+    } finally {
+      clearTimeout(timeout);
+      for (const worker of workers) {
+        if (worker.child.exitCode === null && !worker.child.killed) worker.child.kill('SIGTERM');
+      }
+    }
+  }, 20_000);
+
   it.each(['stored'] as const)(
     'rolls back the UNKNOWN state mutation when the audit INSERT fails (%s)',
     (outcome) => {
@@ -690,7 +781,7 @@ for (const backend of backends) {
       const owner = quarantine(store, hash);
       const operationId = autoMemoryOperationId(owner);
 
-      expect(store.reconcileUnknown(operationId, { found: true, contentHash: hex(121) }, {
+      expect(store.reconcileUnknown(operationId, { operationId, found: true, contentHash: hex(121) }, {
         operator: 'ops',
         minAgeMs: 0,
       })).toEqual({ ok: false, reason: 'receipt_mismatch' });
@@ -699,13 +790,14 @@ for (const backend of backends) {
     });
 
     it.each([
-      ['missing contentHash', { found: true, contentHash: undefined }],
-      ['malformed contentHash', { found: true, contentHash: 'not-a-sha256-digest' }],
-      ['empty contentHash', { found: true, contentHash: '' }],
-    ])('fails closed for a %s Backend receipt without changing UNKNOWN or audit', (_label, receipt) => {
+      ['missing contentHash', undefined],
+      ['malformed contentHash', 'not-a-sha256-digest'],
+      ['empty contentHash', ''],
+    ])('fails closed for a %s Backend receipt without changing UNKNOWN or audit', (_label, contentHash) => {
       const hash = hex(124);
       const owner = quarantine(store, hash);
       const operationId = autoMemoryOperationId(owner);
+      const receipt = { operationId, found: true, contentHash };
 
       expect(() => store.reconcileUnknown(operationId, receipt as never, {
         operator: 'ops',
@@ -720,7 +812,7 @@ for (const backend of backends) {
       const owner = quarantine(store, hash);
       const operationId = autoMemoryOperationId(owner);
 
-      expect(store.reconcileUnknown(operationId, { found: true, contentHash: hash }, {
+      expect(store.reconcileUnknown(operationId, { operationId, found: true, contentHash: hash }, {
         operator: 'ops',
         minAgeMs: 60_000,
       })).toEqual({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' });
@@ -753,6 +845,84 @@ for (const backend of backends) {
       } finally {
         vi.restoreAllMocks();
       }
+    });
+
+    it('releases UNKNOWN only with a valid Backend terminalization fence and audits its provenance', () => {
+      const hash = hex(125);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+      const fenceId = '123e4567-e89b-42d3-a456-426614174000';
+      const terminalizedAt = '2026-12-23T12:00:00.000Z';
+      expect(store.reconcileUnknown(operationId, {
+        operationId,
+        found: false,
+        terminalized: true,
+        fenceId,
+        terminalizedAt,
+      }, { operator: 'ops', minAgeMs: 60_000 })).toEqual({
+        ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored',
+      });
+      expect(store.status(hash)).toBeNull();
+      expect(store.listUnknown()).toHaveLength(0);
+      expect(store.listResolutions()).toMatchObject([{
+        hashPrefix: hash.slice(0, 12),
+        outcome: 'not_stored',
+        backendFenceId: fenceId,
+        backendTerminalizedAt: terminalizedAt,
+      }]);
+    });
+
+
+    it('rejects a validly-shaped Backend fence bound to a different operation ID', () => {
+      const hash = hex(127);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+      expect(() => store.reconcileUnknown(operationId, {
+        operationId: 'auto-memory-' + 'f'.repeat(64),
+        found: false,
+        terminalized: true,
+        fenceId: '123e4567-e89b-42d3-a456-426614174000',
+        terminalizedAt: '2026-12-23T12:00:00.000Z',
+      }, { operator: 'ops', minAgeMs: 0 })).toThrow(/operationId does not match/);
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    });
+
+
+    it('rejects a positive receipt bound to a different operation ID before comparing content hashes', () => {
+      const hash = hex(128);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+      expect(() => store.reconcileUnknown(operationId, {
+        operationId: 'auto-memory-' + 'e'.repeat(64),
+        found: true,
+        contentHash: hash,
+      }, { operator: 'ops', minAgeMs: 0 })).toThrow(/operationId does not match/);
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
+    });
+
+    it.each([
+      { found: false, terminalized: true, fenceId: 'not-a-uuid', terminalizedAt: '2026-12-23T12:00:00.000Z' },
+      { found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: 'not-a-date' },
+      { found: false, terminalized: false, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: '2026-12-23T12:00:00.000Z' },
+    ])('refuses malformed terminalization evidence without changing UNKNOWN or audit %#', (receipt) => {
+      const hash = hex(126);
+      const owner = quarantine(store, hash);
+      const operationId = autoMemoryOperationId(owner);
+      const boundReceipt = receipt.terminalized === true ? { ...receipt, operationId } : receipt;
+      if (receipt.terminalized === true && receipt.fenceId === 'not-a-uuid') {
+        expect(() => store.reconcileUnknown(operationId, boundReceipt as never, { operator: 'ops', minAgeMs: 0 }))
+          .toThrow(/fenceId/);
+      } else if (receipt.terminalized === true) {
+        expect(() => store.reconcileUnknown(operationId, boundReceipt as never, { operator: 'ops', minAgeMs: 0 }))
+          .toThrow(/terminalizedAt/);
+      } else {
+        expect(store.reconcileUnknown(operationId, receipt as never, { operator: 'ops', minAgeMs: 0 }))
+          .toEqual({ ok: false, reason: 'terminalization_required' });
+      }
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.listResolutions()).toHaveLength(0);
     });
   });
 }
@@ -890,7 +1060,7 @@ describe('targeted Backend reconciliation selection', () => {
       };
       const code = await runReconcileCli(['--yes', '--operation-id', targetOperationId], {
         store,
-        brain: { resolveOperation: async () => ({ found: true, entry, status: 201 }) },
+        brain: { terminalizeOperation: async () => ({ operationId: targetOperationId, found: true, entry, status: 201 }) },
         operator: 'ops',
         minAgeMs: 0,
         io: { out: () => undefined, err: () => undefined },
@@ -902,6 +1072,64 @@ describe('targeted Backend reconciliation selection', () => {
     } finally {
       store.close();
     }
+  });
+
+  it('releases only the exact UNKNOWN operation after Backend returns an atomic terminalization fence', async () => {
+    const store = createMemoryDedupStore();
+    const hash = 'd'.repeat(64);
+    const owner = quarantine(store, hash);
+    const operationId = autoMemoryOperationId(owner);
+    const fenceId = '123e4567-e89b-42d3-a456-426614174000';
+    const terminalizedAt = '2026-12-23T12:00:00.000Z';
+    const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
+      store,
+      brain: {
+        terminalizeOperation: async (requestedId) => {
+          expect(requestedId).toBe(operationId);
+          return { operationId: requestedId, found: false, terminalized: true, fenceId, terminalizedAt };
+        },
+      },
+      operator: 'ops',
+      minAgeMs: 0,
+      io: { out: () => undefined, err: () => undefined },
+    });
+    expect(code).toBe(0);
+    expect(store.status(hash)).toBeNull();
+    expect(store.listUnknown()).toHaveLength(0);
+    expect(store.listResolutions()).toMatchObject([{
+      hashPrefix: hash.slice(0, 12),
+      outcome: 'not_stored',
+      backendOperationId: operationId,
+      backendFenceId: fenceId,
+      backendTerminalizedAt: terminalizedAt,
+    }]);
+  });
+
+  it('preserves UNKNOWN and audit state when Backend terminalization is unavailable', async () => {
+    const store = createMemoryDedupStore();
+    const hash = 'e'.repeat(64);
+    const owner = quarantine(store, hash);
+    const operationId = autoMemoryOperationId(owner);
+    let calls = 0;
+    const errors: string[] = [];
+    const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
+      store,
+      brain: {
+        terminalizeOperation: async (requestedId) => {
+          expect(requestedId).toBe(operationId);
+          calls += 1;
+          throw new Error('simulated Backend unavailable');
+        },
+      },
+      operator: 'ops',
+      minAgeMs: 0,
+      io: { out: () => undefined, err: (line) => errors.push(line) },
+    });
+    expect(code).toBe(2);
+    expect(calls).toBe(1);
+    expect(store.status(hash)).toBe('unknown');
+    expect(store.listResolutions()).toHaveLength(0);
+    expect(errors.join('\n')).toContain('simulated Backend unavailable');
   });
 });
 
@@ -929,6 +1157,9 @@ describe('dedup-admin Backend reconciliation command', () => {
     seed.close();
 
     let identityCalls = 0;
+    let observedMethod = '';
+    let observedUrl = '';
+    let observedBody: unknown;
     server = createServer((req, res) => {
       let body = '';
       req.setEncoding('utf8');
@@ -940,10 +1171,11 @@ describe('dedup-admin Backend reconciliation command', () => {
           res.end(JSON.stringify({ identityVersion: 1, orgId: 'org-reconcile-test', projectId: 'project-reconcile-test', role: 'service' }));
           return;
         }
-        expect(req.method).toBe('POST');
-        expect(req.url).toBe('/api/brain/operations/resolve');
-        expect(JSON.parse(body)).toEqual({ operationId: autoMemoryOperationId(owner) });
+        observedMethod = req.method ?? '';
+        observedUrl = req.url ?? '';
+        try { observedBody = JSON.parse(body); } catch { observedBody = body; }
         res.end(JSON.stringify({
+          operationId: (observedBody as { operationId: string }).operationId,
           found: true,
           status: 201,
           entry: {
@@ -983,6 +1215,9 @@ describe('dedup-admin Backend reconciliation command', () => {
 
     expect(exitCode, stderr + stdout).toBe(0);
     expect(identityCalls).toBe(1);
+    expect(observedMethod).toBe('POST');
+    expect(observedUrl).toBe('/api/brain/operations/terminalize');
+    expect(observedBody).toEqual({ operationId: autoMemoryOperationId(owner) });
     const verify = createDedupStore(path, { requireSqlite: true });
     try {
       expect(verify.status(hash)).toBe('committed');
@@ -1006,9 +1241,9 @@ describe('dedup-admin Backend reconciliation command', () => {
       store,
       brain: {
         identity: async () => ({ identityVersion: 1, orgId: 'org-other', projectId: 'project-other', role: 'service' }),
-        resolveOperation: async () => {
+        terminalizeOperation: async () => {
           resolverCalls += 1;
-          return { found: false };
+          return { operationId, found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: '2026-12-23T12:00:00.000Z' };
         },
       },
       operator: 'ops',
@@ -1179,7 +1414,7 @@ describe('SQLite post-commit crash recovery', () => {
       "import { createDedupStore } from './src/lib/dedup-store.ts';",
       "const [path, hash, operationId] = process.argv.slice(1);",
       "const store = createDedupStore(path, { requireSqlite: true });",
-      "const result = store.reconcileUnknown(operationId, { found: true, contentHash: hash }, { operator: 'crash-worker', minAgeMs: 0 });",
+      "const result = store.reconcileUnknown(operationId, { operationId, found: true, contentHash: hash }, { operator: 'crash-worker', minAgeMs: 0 });",
       "if (!result.ok) { process.stderr.write('unexpected reconciliation result: ' + JSON.stringify(result)); process.exit(2); }",
       "// Simulate process death after SQLite COMMIT but before the CLI can print its success acknowledgement.",
       "process.kill(process.pid, 'SIGKILL');",
@@ -1212,7 +1447,7 @@ describe('SQLite post-commit crash recovery', () => {
       });
 
       // A retry after lost acknowledgement must be idempotently refused; it must not append a second audit row.
-      expect(recovered.reconcileUnknown(operationId, { found: true, contentHash: hash }, {
+      expect(recovered.reconcileUnknown(operationId, { operationId, found: true, contentHash: hash }, {
         operator: 'retry-worker',
         minAgeMs: 0,
       })).toEqual({ ok: false, reason: 'not_found' });
