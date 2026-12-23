@@ -1079,6 +1079,7 @@ describe('targeted Backend reconciliation selection', () => {
     const owner = quarantine(store, hash);
     const operationId = autoMemoryOperationId(owner);
     let calls = 0;
+    const errors: string[] = [];
     const code = await runReconcileCli(['--yes', '--operation-id', operationId], {
       store,
       brain: {
@@ -1090,13 +1091,13 @@ describe('targeted Backend reconciliation selection', () => {
       },
       operator: 'ops',
       minAgeMs: 0,
-      io: { out: () => undefined, err: (line) => err.push(line) },
+      io: { out: () => undefined, err: (line) => errors.push(line) },
     });
     expect(code).toBe(2);
     expect(calls).toBe(1);
     expect(store.status(hash)).toBe('unknown');
     expect(store.listResolutions()).toHaveLength(0);
-    expect(err.join('\\n')).toContain('simulated Backend unavailable');
+    expect(errors.join('\n')).toContain('simulated Backend unavailable');
   });
 });
 
