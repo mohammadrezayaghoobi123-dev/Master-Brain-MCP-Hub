@@ -2,7 +2,8 @@
 //
 // Deliberately NOT an MCP tool: it needs file-level access to the dedup database, so an
 // AI client can never lift the quarantine on its own. Positive STORED resolution requires
-// backend verification; NOT_STORED is refused until Backend can atomically fence late writes.
+// backend verification; manual hash-prefix NOT_STORED remains refused. Only operation-ID-bound
+// reconcile may release UNKNOWN after a validated Backend terminalization fence.
 //
 //   npm run dedup:admin -- list
 //   npm run dedup:admin -- resolve <hash-prefix> --outcome stored [--yes]
