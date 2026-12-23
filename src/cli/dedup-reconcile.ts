@@ -121,11 +121,11 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
         // A positive receipt is safe to consume immediately. Only an absent
         // read-only result may lead to the irreversible negative terminalization path.
         const observed = await brain.resolveOperation(row.operationId);
-        let receipt;
+        let reconciliationReceipt: Parameters<DedupStore['reconcileUnknown']>[1];
         if (observed.found) {
-          receipt = {
+          reconciliationReceipt = {
             operationId: row.operationId,
-            found: true as const,
+            found: true,
             contentHash: typeof observed.entry.metadata?.contentHash === 'string' ? observed.entry.metadata.contentHash : '',
           };
         } else {
@@ -144,13 +144,18 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
             refused += 1;
             continue;
           }
-          receipt = await brain.terminalizeOperation(row.operationId);
+          const terminalization = await brain.terminalizeOperation(row.operationId);
+          reconciliationReceipt = terminalization.found
+            ? {
+                operationId: row.operationId,
+                found: true,
+                contentHash: typeof terminalization.entry.metadata?.contentHash === 'string' ? terminalization.entry.metadata.contentHash : '',
+              }
+            : terminalization;
         }
         const result = store.reconcileUnknown(
           row.operationId,
-          receipt.found
-            ? { operationId: row.operationId, found: true, contentHash: typeof receipt.entry.metadata?.contentHash === 'string' ? receipt.entry.metadata.contentHash : '' }
-            : receipt,
+          reconciliationReceipt,
           {
             operator,
             minAgeMs,
