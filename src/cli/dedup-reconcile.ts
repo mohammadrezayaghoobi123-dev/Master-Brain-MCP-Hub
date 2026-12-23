@@ -13,7 +13,7 @@ export interface ReconcileCliIo {
 export interface ReconcileCliOptions {
   io?: ReconcileCliIo;
   store?: DedupStore;
-  brain?: Pick<BrainClient, 'identity' | 'terminalizeOperation'>;
+  brain?: Pick<BrainClient, 'identity' | 'resolveOperation' | 'terminalizeOperation'>;
   operator?: string;
   now?: number;
   minAgeMs?: number;
@@ -118,7 +118,34 @@ export async function runReconcileCli(args: string[], options: ReconcileCliOptio
         continue;
       }
       try {
-        const receipt = await brain.terminalizeOperation(row.operationId);
+        // A positive receipt is safe to consume immediately. Only an absent
+        // read-only result may lead to the irreversible negative terminalization path.
+        const observed = await brain.resolveOperation(row.operationId);
+        let receipt;
+        if (observed.found) {
+          receipt = {
+            operationId: row.operationId,
+            found: true as const,
+            contentHash: typeof observed.entry.metadata?.contentHash === 'string' ? observed.entry.metadata.contentHash : '',
+          };
+        } else {
+          const eligibility = store.checkReconcileEligibility(row.operationId, {
+            operator,
+            minAgeMs,
+            now,
+          });
+          if (!eligibility.ok) {
+            const reason = eligibility.reason === 'in_flight'
+              ? 'original request deadline has not elapsed'
+              : eligibility.reason === 'too_recent'
+                ? 'minimum safety age has not elapsed'
+                : eligibility.reason;
+            io.err(`Preserved ${row.hashPrefix}: ${reason}; Backend terminalization was not requested.`);
+            refused += 1;
+            continue;
+          }
+          receipt = await brain.terminalizeOperation(row.operationId);
+        }
         const result = store.reconcileUnknown(
           row.operationId,
           receipt.found
