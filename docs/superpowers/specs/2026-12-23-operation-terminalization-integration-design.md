@@ -42,3 +42,7 @@ A manual-only escape hatch was rejected because it cannot independently prove th
 - Terminalization evidence must be validated before any local mutation.
 - SQLite mutation, audit append, and UNKNOWN removal must be one `BEGIN IMMEDIATE` transaction.
 - Draft PR only; stack on Hub PR #95, which itself is based on PR #93. Backend dependency remains Draft PR #12 stacked on PR #11.
+
+
+## Defense-in-depth: response-to-operation correlation (2026-12-23)
+Both terminalization response variants echo the exact request `operationId`. Hub validates exact equality before parsing/consuming either positive receipt or negative fence. This guards against stale, misrouted, replayed, or incorrectly associated responses at the client protocol boundary. It does not replace Backend authenticated tenant/project scoping or the local exact-owner check.
