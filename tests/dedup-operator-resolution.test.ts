@@ -790,13 +790,14 @@ for (const backend of backends) {
     });
 
     it.each([
-      ['missing contentHash', { operationId, found: true, contentHash: undefined }],
-      ['malformed contentHash', { operationId, found: true, contentHash: 'not-a-sha256-digest' }],
-      ['empty contentHash', { operationId, found: true, contentHash: '' }],
-    ])('fails closed for a %s Backend receipt without changing UNKNOWN or audit', (_label, receipt) => {
+      ['missing contentHash', undefined],
+      ['malformed contentHash', 'not-a-sha256-digest'],
+      ['empty contentHash', ''],
+    ])('fails closed for a %s Backend receipt without changing UNKNOWN or audit', (_label, contentHash) => {
       const hash = hex(124);
       const owner = quarantine(store, hash);
       const operationId = autoMemoryOperationId(owner);
+      const receipt = { operationId, found: true, contentHash };
 
       expect(() => store.reconcileUnknown(operationId, receipt as never, {
         operator: 'ops',
