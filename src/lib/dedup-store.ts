@@ -48,7 +48,7 @@ export type ResolveUnknownResult =
   | { ok: false; reason: 'invalid_prefix' | 'not_found' | 'ambiguous' | 'too_recent' | 'in_flight' | 'missing_timestamp' | 'receipt_mismatch' | 'terminalization_required' };
 
 export type ReconcileUnknownReceipt =
-  | { found: false }
+  | { found: false; terminalized?: false }
   | { found: false; terminalized: true; fenceId: string; terminalizedAt: string }
   | { found: true; contentHash: string };
 
