@@ -893,7 +893,7 @@ for (const backend of backends) {
         terminalized: true,
         fenceId,
         terminalizedAt,
-      }, { operator: 'ops', minAgeMs: 60_000 })).toEqual({
+      }, { operator: 'ops', minAgeMs: 0 })).toEqual({
         ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored',
       });
       expect(store.status(hash)).toBeNull();
