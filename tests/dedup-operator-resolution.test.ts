@@ -711,7 +711,6 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
           hashPrefix: hash.slice(0, 12),
           outcome: 'not_stored',
           backendOperationId: operationId,
-        backendOperationId: operationId,
           backendFenceId: fenceId,
           backendTerminalizedAt: terminalizedAt,
         }]);
@@ -1432,7 +1431,7 @@ describe('SQLite post-commit crash recovery', () => {
       });
 
       // A retry after lost acknowledgement must be idempotently refused; it must not append a second audit row.
-      expect(recovered.reconcileUnknown(operationId, { found: true, contentHash: hash }, {
+      expect(recovered.reconcileUnknown(operationId, { operationId, found: true, contentHash: hash }, {
         operator: 'retry-worker',
         minAgeMs: 0,
       })).toEqual({ ok: false, reason: 'not_found' });
