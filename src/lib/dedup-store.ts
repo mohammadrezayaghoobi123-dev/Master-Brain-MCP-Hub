@@ -49,6 +49,7 @@ export type ResolveUnknownResult =
 
 export type ReconcileUnknownReceipt =
   | { found: false }
+  | { found: false; terminalized: true; fenceId: string; terminalizedAt: string }
   | { found: true; contentHash: string };
 
 export type ReconcileUnknownOptions = Omit<ResolveUnknownOptions, 'outcome'>;
@@ -59,6 +60,8 @@ export interface ResolutionRecord {
   outcome: UnknownOutcome;
   operator: string;
   note: string | null;
+  backendFenceId?: string | null;
+  backendTerminalizedAt?: string | null;
 }
 
 const HASH_PREFIX_PATTERN = /^[0-9a-f]{8,64}$/;
@@ -272,7 +275,20 @@ class MemoryDedupStore implements DedupStore {
     const [hash, entry] = matches[0];
     const now = options.now ?? Date.now();
     if (entry.unknownSince === null) return { ok: false, reason: 'missing_timestamp' };
-    if (!receipt.found) return { ok: false, reason: 'terminalization_required' };
+    if (!receipt.found) {
+      if (receipt.terminalized !== true) return { ok: false, reason: 'terminalization_required' };
+      this.entries.delete(hash);
+      this.resolutions.unshift({
+        at: now,
+        hashPrefix: hash.slice(0, 12),
+        outcome: 'not_stored',
+        operator: normalizeOperator(options.operator),
+        note: normalizeNote(options.note),
+        backendFenceId: receipt.fenceId,
+        backendTerminalizedAt: receipt.terminalizedAt,
+      });
+      return { ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored' };
+    }
     if (receipt.contentHash !== hash) return { ok: false, reason: 'receipt_mismatch' };
     const expiresAt = expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now);
     this.entries.set(hash, { exp: expiresAt, state: 'committed', owner: null, unknownSince: null, resolveNotBefore: null });
@@ -390,9 +406,22 @@ class SqliteDedupStore implements DedupStore {
           hash_prefix TEXT NOT NULL,
           outcome TEXT NOT NULL,
           operator TEXT NOT NULL,
-          note TEXT
+          note TEXT,
+          backend_fence_id TEXT,
+          backend_terminalized_at TEXT
         );
       `);
+      // Additive migration for stores created before terminalization provenance was recorded.
+      for (const ddl of [
+        'ALTER TABLE unknown_resolutions ADD COLUMN backend_fence_id TEXT',
+        'ALTER TABLE unknown_resolutions ADD COLUMN backend_terminalized_at TEXT',
+      ]) {
+        try {
+          this.db.exec(ddl);
+        } catch (err) {
+          if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
+        }
+      }
       // Enforce UNKNOWN's non-expiring quarantine at the database boundary too.
       // Legacy writers only know (hash, expires_at): their expiry-only UPSERT
       // must not weaken quarantine, and legacy unscoped purges must not erase it.
@@ -718,11 +747,11 @@ class SqliteDedupStore implements DedupStore {
           const row = matches[0];
           if (row.unknownSince === null) {
             result = { ok: false, reason: 'missing_timestamp' };
-          } else if (!receipt.found) {
+          } else if (!receipt.found && receipt.terminalized !== true) {
             result = { ok: false, reason: 'terminalization_required' };
-          } else if (receipt.contentHash !== row.hash) {
+          } else if (receipt.found && receipt.contentHash !== row.hash) {
             result = { ok: false, reason: 'receipt_mismatch' };
-          } else {
+          } else if (receipt.found) {
             const ttlExpiry = expiresAtForTtl(options.ttlMinutes ?? DEFAULT_RESOLVE_TTL_MINUTES, now);
             const changed = this.db
               .prepare("UPDATE content_hashes SET state = 'committed', owner = NULL, expires_at = ?, unknown_since = NULL, resolve_not_before = NULL WHERE hash = ? AND state = 'unknown' AND owner = ?")
@@ -733,6 +762,34 @@ class SqliteDedupStore implements DedupStore {
               this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note) VALUES(?, ?, ?, ?, ?)')
                 .run(now, row.hash.slice(0, 12), 'stored', normalizeOperator(options.operator), normalizeNote(options.note));
               result = { ok: true, hashPrefix: row.hash.slice(0, 12), outcome: 'stored' };
+            }
+          } else {
+            // The fence proves this exact operation can no longer commit.
+            // Transition first so the database-level UNKNOWN delete guard remains active
+            // for every other writer; deletion and audit append share this transaction.
+            const changed = this.db
+              .prepare("UPDATE content_hashes SET state = 'terminalized' WHERE hash = ? AND state = 'unknown' AND owner = ?")
+              .run(row.hash, row.owner);
+            if (changed.changes !== 1) {
+              result = { ok: false, reason: 'not_found' };
+            } else {
+              this.db.prepare('INSERT INTO unknown_resolutions(at, hash_prefix, outcome, operator, note, backend_fence_id, backend_terminalized_at) VALUES(?, ?, ?, ?, ?, ?, ?)')
+                .run(
+                  now,
+                  row.hash.slice(0, 12),
+                  'not_stored',
+                  normalizeOperator(options.operator),
+                  normalizeNote(options.note),
+                  receipt.fenceId,
+                  receipt.terminalizedAt,
+                );
+              const removed = this.db
+                .prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'terminalized' AND owner = ?")
+                .run(row.hash, row.owner);
+              if (removed.changes !== 1) {
+                throw new Error('[DedupStore] terminalized UNKNOWN row could not be removed after audit append');
+              }
+              result = { ok: true, hashPrefix: row.hash.slice(0, 12), outcome: 'not_stored' };
             }
           }
         }
@@ -749,7 +806,7 @@ class SqliteDedupStore implements DedupStore {
   listResolutions(limit = 100): ResolutionRecord[] {
     const rows = this.db
       .prepare(
-        'SELECT at, hash_prefix AS hashPrefix, outcome, operator, note FROM unknown_resolutions ORDER BY id DESC LIMIT ?'
+        'SELECT at, hash_prefix AS hashPrefix, outcome, operator, note, backend_fence_id AS backendFenceId, backend_terminalized_at AS backendTerminalizedAt FROM unknown_resolutions ORDER BY id DESC LIMIT ?'
       )
       .all(normalizeLimit(limit)) as Array<{
       at: number;
@@ -757,8 +814,15 @@ class SqliteDedupStore implements DedupStore {
       outcome: UnknownOutcome;
       operator: string;
       note: string | null;
+      backendFenceId: string | null;
+      backendTerminalizedAt: string | null;
     }>;
-    return rows.map((row) => ({ ...row, note: row.note ?? null }));
+    return rows.map((row) => ({
+      ...row,
+      note: row.note ?? null,
+      ...(row.backendFenceId === null ? {} : { backendFenceId: row.backendFenceId }),
+      ...(row.backendTerminalizedAt === null ? {} : { backendTerminalizedAt: row.backendTerminalizedAt }),
+    }));
   }
 
   purgeExpired(): number {
@@ -793,6 +857,18 @@ function safeOperationId(owner: string): string | null {
   try { return autoMemoryOperationId(owner); } catch { return null; }
 }
 
+function isValidIsoTimestamp(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const maximumDay = month >= 1 && month <= 12 ? days[month - 1] : 0;
+  return day >= 1 && day <= maximumDay && Number.isFinite(Date.parse(value));
+}
+
 function assertReconcileOptions(
   operationId: string,
   receipt: ReconcileUnknownReceipt,
@@ -804,8 +880,22 @@ function assertReconcileOptions(
   if (!receipt || typeof receipt !== 'object' || typeof receipt.found !== 'boolean') {
     throw new TypeError('[DedupStore] invalid Backend operation receipt');
   }
-  if (receipt.found && (typeof receipt.contentHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.contentHash))) {
-    throw new TypeError('[DedupStore] Backend receipt must contain a valid contentHash');
+  if (receipt.found) {
+    if (typeof receipt.contentHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.contentHash)) {
+      throw new TypeError('[DedupStore] Backend receipt must contain a valid contentHash');
+    }
+  } else if (receipt.terminalized === true) {
+    if (
+      typeof receipt.fenceId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receipt.fenceId)
+    ) {
+      throw new TypeError('[DedupStore] Backend terminalization evidence must contain a valid fenceId UUID');
+    }
+    if (typeof receipt.terminalizedAt !== 'string' || !isValidIsoTimestamp(receipt.terminalizedAt)) {
+      throw new TypeError('[DedupStore] Backend terminalization evidence must contain a valid terminalizedAt timestamp');
+    }
+  } else if (receipt.terminalized !== undefined && receipt.terminalized !== false) {
+    throw new TypeError('[DedupStore] invalid Backend terminalization state');
   }
   assertResolveOptions({ ...options, outcome: receipt.found ? 'stored' : 'not_stored' });
 }
