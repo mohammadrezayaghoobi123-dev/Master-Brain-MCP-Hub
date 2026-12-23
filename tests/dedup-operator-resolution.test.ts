@@ -903,15 +903,16 @@ for (const backend of backends) {
     });
 
     it.each([
-      { operationId, found: false, terminalized: true, fenceId: 'not-a-uuid', terminalizedAt: '2026-12-23T12:00:00.000Z' },
-      { operationId, found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: 'not-a-date' },
+      { found: false, terminalized: true, fenceId: 'not-a-uuid', terminalizedAt: '2026-12-23T12:00:00.000Z' },
+      { found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: 'not-a-date' },
       { found: false, terminalized: false, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: '2026-12-23T12:00:00.000Z' },
     ])('refuses malformed terminalization evidence without changing UNKNOWN or audit %#', (receipt) => {
       const hash = hex(126);
       const owner = quarantine(store, hash);
       const operationId = autoMemoryOperationId(owner);
+      const boundReceipt = receipt.terminalized === true ? { ...receipt, operationId } : receipt;
       if (receipt.terminalized === true && receipt.fenceId === 'not-a-uuid') {
-        expect(() => store.reconcileUnknown(operationId, receipt as never, { operator: 'ops', minAgeMs: 0 }))
+        expect(() => store.reconcileUnknown(operationId, boundReceipt as never, { operator: 'ops', minAgeMs: 0 }))
           .toThrow(/fenceId/);
       } else if (receipt.terminalized === true) {
         expect(() => store.reconcileUnknown(operationId, receipt as never, { operator: 'ops', minAgeMs: 0 }))
