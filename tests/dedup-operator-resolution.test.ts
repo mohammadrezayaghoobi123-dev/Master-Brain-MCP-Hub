@@ -68,7 +68,7 @@ for (const backend of backends) {
       expect(listed.map((row) => row.operationId)).not.toContain(ownerTwo);
     });
 
-    it('does not resolve UNKNOWN until the original request in-flight budget has elapsed', () => {
+    it('keeps the in-flight deadline guard for positive stored resolution', () => {
       const now = 1_700_000_000_000;
       const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
       try {
@@ -78,7 +78,7 @@ for (const backend of backends) {
         expect((store as any).markUnknown(hash, token, 120_000)).toBe(true);
 
         expect(store.resolveUnknown(hash, {
-          outcome: 'not_stored',
+          outcome: 'stored',
           operator: 'ops',
           minAgeMs: 0,
           now: now + 119_999,
@@ -86,11 +86,11 @@ for (const backend of backends) {
         expect(store.status(hash)).toBe('unknown');
 
         expect(store.resolveUnknown(hash, {
-          outcome: 'not_stored',
+          outcome: 'stored',
           operator: 'ops',
           minAgeMs: 0,
           now: now + 120_000,
-        })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored' });
+        })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' });
       } finally {
         clock.mockRestore();
       }
@@ -107,7 +107,7 @@ for (const backend of backends) {
       expect(store.status(hash)).toBe('unknown');
     });
 
-    it('not_stored removes the quarantine, makes the content claimable again and writes an audit record', () => {
+    it('refuses NOT_STORED without Backend terminalization proof and preserves the quarantine', () => {
       const token = quarantine(store, hex(10));
       const result = store.resolveUnknown(hex(10).slice(0, 16), {
         outcome: 'not_stored',
@@ -115,19 +115,12 @@ for (const backend of backends) {
         minAgeMs: 0,
         note: 'checked backend: absent',
       });
-      expect(result).toEqual({ ok: true, hashPrefix: hex(10).slice(0, 12), outcome: 'not_stored' });
-      expect(store.status(hex(10))).toBeNull();
-      expect(store.unknownStats().count).toBe(0);
-      expect(store.listResolutions()).toMatchObject([
-        { hashPrefix: hex(10).slice(0, 12), outcome: 'not_stored', operator: 'alice', note: 'checked backend: absent' },
-      ]);
-
-      // The previous owner is stale now: it can neither commit nor overwrite a new claimant.
-      expect(store.commit(hex(10), token, 30)).toBe(false);
-      const fresh = store.claim(hex(10), 5);
-      expect(fresh).not.toBeNull();
-      expect(store.commit(hex(10), token, 30)).toBe(false);
-      expect(store.status(hex(10))).toBe('pending');
+      expect(result).toEqual({ ok: false, reason: 'terminalization_required' });
+      expect(store.status(hex(10))).toBe('unknown');
+      expect(store.unknownStats().count).toBe(1);
+      expect(store.listResolutions()).toHaveLength(0);
+      // The exact in-flight owner may still commit after its own successful Backend response.
+      expect(store.claim(hex(10), 5)).toBeNull();
     });
 
     it('stored commits the entry: it stays blocked and is no longer quarantined', () => {
@@ -223,11 +216,11 @@ for (const backend of backends) {
       expect(store.listResolutions()).toHaveLength(0);
     });
 
-    it('refuses a recently quarantined entry until the configured minimum age has elapsed', () => {
+    it('keeps the minimum-age guard for positive stored resolution', () => {
       quarantine(store, hex(50));
       const since = store.listUnknown()[0].unknownSince as number;
       const tooSoon = store.resolveUnknown(hex(50), {
-        outcome: 'not_stored',
+        outcome: 'stored',
         operator: 'x',
         minAgeMs: 10 * MIN,
         now: since + 9 * MIN,
@@ -236,28 +229,29 @@ for (const backend of backends) {
       expect(store.status(hex(50))).toBe('unknown');
 
       const old = store.resolveUnknown(hex(50), {
-        outcome: 'not_stored',
+        outcome: 'stored',
         operator: 'x',
         minAgeMs: 10 * MIN,
         now: since + 10 * MIN,
       });
-      expect(old).toMatchObject({ ok: true });
-      expect(store.status(hex(50))).toBeNull();
+      expect(old).toMatchObject({ ok: true, outcome: 'stored' });
+      expect(store.status(hex(50))).toBe('committed');
     });
 
-    it('a second resolution of the same entry is refused and leaves exactly one audit record', () => {
+    it('a refused NOT_STORED attempt leaves UNKNOWN available for a later positive receipt', () => {
       quarantine(store, hex(60));
       const first = store.resolveUnknown(hex(60), { outcome: 'not_stored', operator: 'x', minAgeMs: 0 });
+      expect(first).toEqual({ ok: false, reason: 'terminalization_required' });
+      expect(store.status(hex(60))).toBe('unknown');
       const second = store.resolveUnknown(hex(60), { outcome: 'stored', operator: 'y', minAgeMs: 0 });
-      expect(first).toMatchObject({ ok: true });
-      expect(second).toEqual({ ok: false, reason: 'not_found' });
+      expect(second).toMatchObject({ ok: true, outcome: 'stored' });
       expect(store.listResolutions()).toHaveLength(1);
     });
 
     it('bounds and sanitises audit fields (no control characters, length limits)', () => {
       quarantine(store, hex(70));
       store.resolveUnknown(hex(70), {
-        outcome: 'not_stored',
+        outcome: 'stored',
         operator: `ev\nil\u0007${'o'.repeat(100)}`,
         minAgeMs: 0,
         note: `line1\nline2\r\n\u001b[31m${'n'.repeat(500)}`,
@@ -303,18 +297,18 @@ describe('operator resolution — SQLite durability', () => {
 
       reopened = createDedupStore(path, { requireSqlite: true });
       expect(reopened.resolveUnknown(hash, {
-        outcome: 'not_stored',
+        outcome: 'stored',
         operator: 'ops',
         minAgeMs: 0,
         now: now + 89_999,
       })).toEqual({ ok: false, reason: 'in_flight' });
       expect(reopened.status(hash)).toBe('unknown');
       expect(reopened.resolveUnknown(hash, {
-        outcome: 'not_stored',
+        outcome: 'stored',
         operator: 'ops',
         minAgeMs: 0,
         now: now + 90_000,
-      })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12) });
+      })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' });
     } finally {
       first?.close();
       reopened?.close();
@@ -350,17 +344,17 @@ describe('operator resolution — SQLite durability', () => {
     const migrated = createDedupStore(path, { requireSqlite: true });
     try {
       expect(migrated.resolveUnknown(hash, {
-        outcome: 'not_stored',
+        outcome: 'stored',
         operator: 'ops',
         minAgeMs: 1_000,
         now: unknownSince + 999,
       })).toEqual({ ok: false, reason: 'too_recent' });
       expect(migrated.resolveUnknown(hash, {
-        outcome: 'not_stored',
+        outcome: 'stored',
         operator: 'ops',
         minAgeMs: 1_000,
         now: unknownSince + 1_000,
-      })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12) });
+      })).toMatchObject({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' });
     } finally {
       migrated.close();
     }
@@ -444,7 +438,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('races two independent SQLite processes and records exactly one resolution', async () => {
+  it('concurrent NOT_STORED attempts both refuse and preserve UNKNOWN', async () => {
     const path = join(dir, 'race.sqlite');
     const hash = hex(110);
     const seed = createDedupStore(path, { requireSqlite: true });
@@ -532,13 +526,13 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
       for (const worker of workers) worker.child.stdin.write('GO\n');
 
       const results = await Promise.all(workers.map((worker) => worker.resultPromise));
-      expect(results.filter((result) => result.ok)).toHaveLength(1);
-      expect(results.filter((result) => !result.ok && result.reason === 'not_found')).toHaveLength(1);
+      expect(results.filter((result) => result.ok)).toHaveLength(0);
+      expect(results.filter((result) => !result.ok && result.reason === 'terminalization_required')).toHaveLength(2);
 
       const verification = createDedupStore(path, { requireSqlite: true });
       try {
-        expect(verification.status(hash)).toBeNull();
-        expect(verification.listResolutions()).toHaveLength(1);
+        expect(verification.status(hash)).toBe('unknown');
+        expect(verification.listResolutions()).toHaveLength(0);
       } finally {
         verification.close();
       }
@@ -640,7 +634,7 @@ describe('SQLite operator-resolution concurrency and rollback', () => {
     }
   }, 20_000);
 
-  it.each(['not_stored', 'stored'] as const)(
+  it.each(['stored'] as const)(
     'rolls back the UNKNOWN state mutation when the audit INSERT fails (%s)',
     (outcome) => {
       const path = join(dir, 'rollback-' + outcome + '.sqlite');
@@ -734,7 +728,7 @@ for (const backend of backends) {
       expect(store.listResolutions()).toMatchObject([{ outcome: 'stored', operator: 'ops' }]);
     });
 
-    it('releases UNKNOWN as not_stored only after the minimum age when the Backend confirms no receipt', () => {
+    it('preserves UNKNOWN on a negative Backend lookup even after all time guards have elapsed', () => {
       const hash = hex(123);
       const owner = store.claim(hash, 5);
       if (owner === null) throw new Error('claim unexpectedly blocked');
@@ -747,14 +741,15 @@ for (const backend of backends) {
           operator: 'ops',
           minAgeMs: 60_000,
           now: now + 119_999,
-        })).toEqual({ ok: false, reason: 'in_flight' });
+        })).toEqual({ ok: false, reason: 'terminalization_required' });
         expect(store.status(hash)).toBe('unknown');
         expect(store.reconcileUnknown(operationId, { found: false }, {
           operator: 'ops',
           minAgeMs: 60_000,
           now: now + 120_000,
-        })).toEqual({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored' });
-        expect(store.status(hash)).toBeNull();
+        })).toEqual({ ok: false, reason: 'terminalization_required' });
+        expect(store.status(hash)).toBe('unknown');
+        expect(store.listResolutions()).toHaveLength(0);
       } finally {
         vi.restoreAllMocks();
       }
@@ -787,13 +782,13 @@ describe('dedup-admin CLI', () => {
     expect(out.join('\n')).not.toContain(owner);
   });
 
-  it('resolve dry run does not report a truncated-prefix candidate count and changes nothing', () => {
+  it('refuses NOT_STORED dry runs because Backend terminalization is required', () => {
     quarantine(store, hex(101));
     const code = runCli(['resolve', hex(101).slice(0, 12), '--outcome', 'not_stored'], { store, io, now: Date.now() + 60 * MIN });
-    expect(code).toBe(EXIT_CONFIRM);
+    expect(code).toBe(EXIT_REFUSED);
     expect(store.status(hex(101))).toBe('unknown');
-    expect(out.join('\n')).toContain('exactly one UNKNOWN entry');
-    expect(out.join('\n')).toContain('--yes');
+    expect(store.listResolutions()).toHaveLength(0);
+    expect(err.join('\n')).toContain('terminalization');
   });
 
   it('treats explicit --yes false as a dry run and preserves UNKNOWN plus audit state', () => {
@@ -804,10 +799,10 @@ describe('dedup-admin CLI', () => {
       { store, io, operator: 'dana', now: Date.now() + 60 * MIN }
     );
 
-    expect(code).toBe(EXIT_CONFIRM);
+    expect(code).toBe(EXIT_REFUSED);
     expect(store.status(hash)).toBe('unknown');
     expect(store.listResolutions()).toHaveLength(0);
-    expect(out.join('\\n')).toContain('Dry run only');
+    expect(err.join('\\n')).toContain('terminalization');
   });
 
   it('uses the configured Brain timeout as a conservative floor for legacy UNKNOWN rows', () => {
@@ -817,37 +812,35 @@ describe('dedup-admin CLI', () => {
       const hash = hex(106);
       quarantine(store, hash);
       const unknownSince = store.listUnknown().find((row) => row.hashPrefix === hash.slice(0, 12))?.unknownSince as number;
-      const args = ['resolve', hash.slice(0, 12), '--outcome', 'not_stored', '--yes'];
+      const args = ['resolve', hash.slice(0, 12), '--outcome', 'stored', '--yes'];
 
       expect(runCli(args, { store, io, operator: 'ops', now: unknownSince + 20 * MIN })).toBe(EXIT_REFUSED);
       expect(err.join('\n')).toContain('61-minute safety age');
       expect(store.status(hash)).toBe('unknown');
 
       expect(runCli(args, { store, io, operator: 'ops', now: unknownSince + 60 * MIN + 1_000 })).toBe(EXIT_OK);
-      expect(store.status(hash)).toBeNull();
+      expect(store.status(hash)).toBe('committed');
     } finally {
       if (savedTimeout === undefined) delete process.env.BRAIN_TIMEOUT_MS;
       else process.env.BRAIN_TIMEOUT_MS = savedTimeout;
     }
   });
 
-  it('resolve --yes applies, records the operator and the note, and audit prints it', () => {
+  it('refuses NOT_STORED with --yes and preserves UNKNOWN plus audit state', () => {
     quarantine(store, hex(102));
     const code = runCli(
       ['resolve', hex(102).slice(0, 12), '--outcome', 'not_stored', '--yes', '--note', 'absent in backend'],
       { store, io, operator: 'dana', now: Date.now() + 60 * MIN }
     );
-    expect(code).toBe(EXIT_OK);
-    expect(store.status(hex(102))).toBeNull();
-    out.length = 0;
-    expect(runCli(['audit'], { store, io })).toBe(EXIT_OK);
-    expect(out.join('\n')).toMatch(/not_stored\s+by dana/);
-    expect(out.join('\n')).toContain('absent in backend');
+    expect(code).toBe(EXIT_REFUSED);
+    expect(store.status(hex(102))).toBe('unknown');
+    expect(store.listResolutions()).toHaveLength(0);
+    expect(err.join('\n')).toContain('terminalization');
   });
 
   it('refuses attempts to lower the operator age guard', () => {
     quarantine(store, hex(103));
-    const args = ['resolve', hex(103).slice(0, 12), '--outcome', 'not_stored', '--yes'];
+    const args = ['resolve', hex(103).slice(0, 12), '--outcome', 'stored', '--yes'];
     expect(runCli(args, { store, io })).toBe(EXIT_REFUSED);
     expect(err.join('\n')).toContain('minimum 10-minute safety age');
     expect(store.status(hex(103))).toBe('unknown');
@@ -1108,7 +1101,7 @@ describe('quarantine log line', () => {
     _resetBrainClientForTests();
   });
 
-  it('logs only a 12-character hash prefix when a write stays UNKNOWN, and the operator can then resolve it', async () => {
+  it('logs only a 12-character hash prefix and preserves UNKNOWN after a negative observation', async () => {
     const savedTimeout = process.env.BRAIN_TIMEOUT_MS;
     process.env.BRAIN_TIMEOUT_MS = '1000';
     const lines: string[] = [];
@@ -1134,7 +1127,7 @@ describe('quarantine log line', () => {
       const [entry] = dedup.listUnknown();
       expect(quarantineLines[0]).toContain(entry.hashPrefix);
 
-      // Blocked while quarantined; claimable again only after the operator resolves it.
+      // A negative observation is not terminal proof: keep the quarantine and do not dispatch a retry.
       expect(await middleware.processInteraction('log-req', 'log-res', { tool: 'api' })).toMatchObject({
         reason: 'outcome_unknown',
       });
@@ -1146,20 +1139,13 @@ describe('quarantine log line', () => {
           minAgeMs: 0,
           now: (entry.unknownSince as number) + 3_000,
         })
-      ).toMatchObject({ ok: true });
-      status = 201;
-      responseBody = JSON.stringify({
-        id: '123e4567-e89b-42d3-a456-426614174000',
-        type: 'decision',
-        content: 's',
-        tags: ['safe'],
-        timestamp: new Date().toISOString(),
-        source: { tool: 'auto-memory' },
+      ).toEqual({ ok: false, reason: 'terminalization_required' });
+      expect(dedup.listUnknown().map((row) => row.hashPrefix)).toContain(entry.hashPrefix);
+      expect(dedup.listResolutions()).toHaveLength(0);
+      expect(await middleware.processInteraction('log-req', 'log-res', { tool: 'api' })).toMatchObject({
+        reason: 'outcome_unknown',
       });
-      await expect(
-        middleware.processInteraction('log-req', 'log-res', { tool: 'api' })
-      ).resolves.toMatchObject({ saved: true });
-      expect(received).toBe(2); // retry dispatched only after explicit operator resolution
+      expect(received).toBe(1);
     } finally {
       middleware.close();
       status = 500;

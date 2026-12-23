@@ -24,11 +24,11 @@ describe('SQLite operator audit immutability', () => {
       expect(token).not.toBeNull();
       expect(store.markUnknown(hash, token as string)).toBe(true);
       expect(store.resolveUnknown(hash, {
-        outcome: 'not_stored',
+        outcome: 'stored',
         operator: 'audit-test',
         minAgeMs: 0,
         note: 'verified absent',
-      })).toMatchObject({ ok: true, outcome: 'not_stored' });
+      })).toMatchObject({ ok: true, outcome: 'stored' });
 
       raw = new RealDatabase(dbPath);
       expect(() => raw!.prepare(
@@ -39,7 +39,7 @@ describe('SQLite operator audit immutability', () => {
       ).run(hash.slice(0, 12))).toThrow(/operator audit is append-only/);
 
       expect(store.listResolutions()).toMatchObject([
-        { hashPrefix: hash.slice(0, 12), outcome: 'not_stored', operator: 'audit-test', note: 'verified absent' },
+        { hashPrefix: hash.slice(0, 12), outcome: 'stored', operator: 'audit-test', note: 'verified absent' },
       ]);
     } finally {
       raw?.close();

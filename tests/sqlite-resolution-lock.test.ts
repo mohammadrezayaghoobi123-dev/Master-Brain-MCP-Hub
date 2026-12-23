@@ -39,7 +39,7 @@ describe('SQLite operator resolution under writer contention', () => {
       '}',
       "if (input.trim() !== 'GO') { store.close(); process.exitCode = 2; }",
       'else {',
-      "  try { const result = store.resolveUnknown(process.argv[2], { outcome: 'not_stored', operator: 'lock-test', minAgeMs: 0 });",
+      "  try { const result = store.resolveUnknown(process.argv[2], { outcome: 'stored', operator: 'lock-test', minAgeMs: 0 });",
       "    process.stdout.write('RESULT:' + JSON.stringify(result) + '\\n');",
       '  } finally { store.close(); }',
       '}',
@@ -103,13 +103,13 @@ describe('SQLite operator resolution under writer contention', () => {
         blocker.close();
       }, 150);
 
-      expect(await result).toEqual({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'not_stored' });
+      expect(await result).toEqual({ ok: true, hashPrefix: hash.slice(0, 12), outcome: 'stored' });
 
       const verification = createDedupStore(path, { requireSqlite: true });
       try {
-        expect(verification.status(hash)).toBeNull();
+        expect(verification.status(hash)).toBe('committed');
         expect(verification.listResolutions()).toMatchObject([
-          { hashPrefix: hash.slice(0, 12), outcome: 'not_stored', operator: 'lock-test' },
+          { hashPrefix: hash.slice(0, 12), outcome: 'stored', operator: 'lock-test' },
         ]);
       } finally {
         verification.close();
