@@ -106,3 +106,8 @@
 - Node 24 SQLite 10,000-row scale benchmark passed. It is observational; no absolute performance threshold is asserted.
 - Backend prerequisite: [The-Brain PR #12](https://github.com/mohammadrezayaghoobi123-dev/The-Brain), exact-head CI passed, but PR remains Draft/unmerged. Hub integration therefore remains Draft and must not be deployed until the Backend contract is reviewed and available in the target environment.
 - No merge, deploy, Main, Production, secret, or environment changes were made.
+
+
+- [x] Add exact `operationId` echo to Backend positive and negative terminalization response variants.
+- [x] Require exact byte-for-byte operation ID correlation in Hub before accepting any terminalization evidence.
+- [x] Add regression tests for mismatched echoed IDs and update the canonical API contract.
