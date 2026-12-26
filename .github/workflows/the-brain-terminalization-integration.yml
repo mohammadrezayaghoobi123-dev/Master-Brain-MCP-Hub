@@ -44,8 +44,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
-          # Exact The-Brain PR #16 head, stacked on PR #15 and PR #14; Node 22 build/test and audit passed on this immutable SHA (runs 51941405719 and 51941405905).
-          ref: f97121b908a09125cf5c98497dbe4176620d557e
+          # Exact The-Brain PR #16 head with v2/v5 table, index and view collision guards; Node 22 build/test and audit passed (runs 51946053417 and 51946053414). Node 24 validation remains in progress.
+          ref: c849dfd68b5c3d2c7a6399d330a79e6324bfcbea
           path: backend
           persist-credentials: false
 
