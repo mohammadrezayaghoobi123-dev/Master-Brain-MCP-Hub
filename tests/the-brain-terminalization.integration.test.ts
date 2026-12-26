@@ -199,4 +199,58 @@ describe.skipIf(!enabled)('Hub BrainClient against the pinned The-Brain Backend'
     }
   });
 
+
+  it('fails closed on a Backend tenant identity mismatch and preserves the SQLite UNKNOWN claim', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hub-backend-identity-mismatch-'));
+    const store = createDedupStore(join(dir, 'dedup.sqlite'), { requireSqlite: true });
+    const output: string[] = [];
+    const errors: string[] = [];
+    let resolveCalls = 0;
+    let terminalizeCalls = 0;
+    try {
+      const identity = await client!.identity();
+      store.bindTenant(identity.orgId, identity.projectId);
+
+      const content = `identity-mismatch-${randomBytes(16).toString('hex')}`;
+      const hash = createHash('sha256').update(content, 'utf8').digest('hex');
+      const owner = store.claim(hash, 5);
+      expect(owner).toBeTruthy();
+      expect(store.markUnknown(hash, owner!, 1)).toBe(true);
+      const operationId = store.listUnknown(1)[0]?.operationId;
+      expect(operationId).toMatch(/^auto-memory-[0-9a-f]{64}$/);
+
+      const brain = {
+        identity: async () => ({ ...identity, projectId: `${identity.projectId}-wrong-tenant` }),
+        resolveOperation: async () => {
+          resolveCalls += 1;
+          return { found: false as const };
+        },
+        terminalizeOperation: async () => {
+          terminalizeCalls += 1;
+          throw new Error('Terminalization must not run after identity mismatch');
+        },
+      };
+      const exitCode = await runReconcileCli(['--yes', '--operation-id', operationId!], {
+        store,
+        brain,
+        operator: 'ci-e2e',
+        minAgeMs: 0,
+        now: Date.now() + 1_000,
+        io: { out: (line) => output.push(line), err: (line) => errors.push(line) },
+      });
+
+      expect(exitCode).toBe(2);
+      expect(errors.join('\\n')).toContain('Backend tenant identity could not be verified');
+      expect(resolveCalls).toBe(0);
+      expect(terminalizeCalls).toBe(0);
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.unknownStats().count).toBe(1);
+      expect(store.listUnknown(1)).toMatchObject([{ operationId }]);
+      expect(store.listResolutions()).toEqual([]);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });
