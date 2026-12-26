@@ -98,6 +98,7 @@ describe.skipIf(!enabled)('Hub BrainClient against the pinned The-Brain Backend'
     const output: string[] = [];
     const errors: string[] = [];
     let terminalizeCalls = 0;
+    let terminalizationEvidence: Awaited<ReturnType<BrainClient['terminalizeOperation']>> | undefined;
     try {
       const identity = await client!.identity();
       store.bindTenant(identity.orgId, identity.projectId);
@@ -113,9 +114,10 @@ describe.skipIf(!enabled)('Hub BrainClient against the pinned The-Brain Backend'
       const brain = {
         identity: () => client!.identity(),
         resolveOperation: (id: string) => client!.resolveOperation(id),
-        terminalizeOperation: (id: string) => {
+        terminalizeOperation: async (id: string) => {
           terminalizeCalls += 1;
-          return client!.terminalizeOperation(id);
+          terminalizationEvidence = await client!.terminalizeOperation(id);
+          return terminalizationEvidence;
         },
       };
       const exitCode = await runReconcileCli(['--yes', '--operation-id', operationId!], {
@@ -131,11 +133,17 @@ describe.skipIf(!enabled)('Hub BrainClient against the pinned The-Brain Backend'
       expect(terminalizeCalls).toBe(1);
       expect(store.status(hash)).toBeNull();
       expect(store.unknownStats().count).toBe(0);
-      expect(store.listResolutions()).toMatchObject([{
+      if (!terminalizationEvidence || terminalizationEvidence.found) {
+        throw new Error('Expected the Backend to return a negative terminalization fence');
+      }
+      const [audit] = store.listResolutions();
+      expect(audit).toMatchObject({
         outcome: 'not_stored',
         operator: 'ci-e2e',
         backendOperationId: operationId,
-      }]);
+        backendFenceId: terminalizationEvidence.fenceId,
+        backendTerminalizedAt: terminalizationEvidence.terminalizedAt,
+      });
       expect(output.join('\\n')).toContain('Reconciled');
     } finally {
       store.close();
