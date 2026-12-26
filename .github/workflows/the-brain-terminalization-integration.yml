@@ -44,9 +44,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
-          # Code-bearing two-parent integration merge; exact code CI passed in run 51445605521.
-          # The later branch tip only adds documentation and is intentionally not used as a code pin.
-          ref: 80d29754c0e44e5f0a1703d7f280de2b15603015
+          # Exact The-Brain PR #13 head; Backend CI passed on this immutable SHA (runs 51920443262 and 51920443247).
+          ref: b8a74ca3b915528205b91fd6c3d3d9bf867c5e1a
           path: backend
           persist-credentials: false
 
