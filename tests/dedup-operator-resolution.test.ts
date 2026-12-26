@@ -1608,3 +1608,61 @@ describe('SQLite post-commit crash recovery', () => {
     }
   }, 20_000);
 });
+
+
+describe('SQLite terminalization reconciliation rollback', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'dedup-terminalization-rollback-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('rolls back the terminalized transition and preserves UNKNOWN when fence-audit insertion fails', () => {
+    const path = join(dir, 'terminalization-rollback.sqlite');
+    const hash = hex(140);
+    const store = createDedupStore(path, { requireSqlite: true });
+    const owner = quarantine(store, hash);
+    const operationId = autoMemoryOperationId(owner);
+    const fenceId = '123e4567-e89b-42d3-a456-426614174000';
+    const terminalizedAt = '2026-12-23T12:00:00.000Z';
+
+    const Database = require('better-sqlite3') as new (filename: string) => {
+      exec(sql: string): void;
+      close(): void;
+    };
+    const raw = new Database(path);
+    try {
+      raw.exec(
+        "CREATE TRIGGER fail_terminalization_audit_insert BEFORE INSERT ON unknown_resolutions " +
+        "WHEN NEW.outcome = 'not_stored' BEGIN " +
+        "SELECT RAISE(ABORT, 'injected terminalization audit failure'); END;"
+      );
+    } finally {
+      raw.close();
+    }
+
+    try {
+      expect(() => store.reconcileUnknown(operationId, {
+        operationId,
+        found: false,
+        terminalized: true,
+        fenceId,
+        terminalizedAt,
+      }, {
+        operator: 'rollback-test',
+        minAgeMs: 0,
+      })).toThrow(/injected terminalization audit failure/);
+
+      expect(store.status(hash)).toBe('unknown');
+      expect(store.unknownStats().count).toBe(1);
+      expect(store.listUnknown()).toMatchObject([{ operationId }]);
+      expect(store.listResolutions()).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+});
