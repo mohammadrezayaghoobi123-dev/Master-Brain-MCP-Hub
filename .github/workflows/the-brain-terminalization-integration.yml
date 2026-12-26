@@ -44,8 +44,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
-          # Exact The-Brain PR #13 head; Backend CI passed on this immutable SHA (runs 51920443262 and 51920443247).
-          ref: b8a74ca3b915528205b91fd6c3d3d9bf867c5e1a
+          # Exact The-Brain PR #16 head, stacked on PR #15 and PR #14; Node 22 build/test and audit passed on this immutable SHA (runs 51941405719 and 51941405905).
+          ref: f97121b908a09125cf5c98497dbe4176620d557e
           path: backend
           persist-credentials: false
 
