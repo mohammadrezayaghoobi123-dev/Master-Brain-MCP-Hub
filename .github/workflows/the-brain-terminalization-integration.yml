@@ -5,6 +5,7 @@ on:
     branches:
       - feat/hub-terminalization-integration-20261223
       - fix/reconcile-unknown-age-guard-20261224
+      - fix/full-reconcile-sqlite-e2e-20261226
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   terminalization-contract:
-    name: Real Hub reconciliation client against immutable The-Brain schema v7 candidate
+    name: Real Hub SQLite reconciliation against immutable The-Brain schema v7 candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -43,9 +44,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
-          # Code-bearing two-parent integration merge; exact code CI passed in run 51445605521.
-          # The later branch tip only adds documentation and is intentionally not used as a code pin.
-          ref: 80d29754c0e44e5f0a1703d7f280de2b15603015
+          # Exact The-Brain PR #16 head with v2/v5 table, index and view collision guards; Node 22 build/test and audit passed (runs 51946053417 and 51946053414). Node 24 validation remains in progress.
+          ref: c849dfd68b5c3d2c7a6399d330a79e6324bfcbea
           path: backend
           persist-credentials: false
 
