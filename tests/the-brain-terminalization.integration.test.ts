@@ -1,5 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDedupStore } from '../src/lib/dedup-store.js';
+import { runReconcileCli } from '../src/cli/dedup-reconcile.js';
 import { BrainClient } from '../src/brain/client.js';
 
 const baseUrl = process.env.BRAIN_TERMINALIZATION_URL;
@@ -86,4 +91,112 @@ describe.skipIf(!enabled)('Hub BrainClient against the pinned The-Brain Backend'
 
     expect(await brain.terminalizeOperation(id)).toEqual(terminal);
   });
+
+  it('reconciles a real SQLite UNKNOWN claim through the pinned Backend fence and persists the local audit', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hub-backend-negative-reconcile-'));
+    const store = createDedupStore(join(dir, 'dedup.sqlite'), { requireSqlite: true });
+    const output: string[] = [];
+    const errors: string[] = [];
+    let terminalizeCalls = 0;
+    try {
+      const identity = await client!.identity();
+      store.bindTenant(identity.orgId, identity.projectId);
+
+      const content = `negative-reconcile-${randomBytes(16).toString('hex')}`;
+      const hash = createHash('sha256').update(content, 'utf8').digest('hex');
+      const owner = store.claim(hash, 5);
+      expect(owner).toBeTruthy();
+      expect(store.markUnknown(hash, owner!, 1)).toBe(true);
+      const operationId = store.listUnknown(1)[0]?.operationId;
+      expect(operationId).toMatch(/^auto-memory-[0-9a-f]{64}$/);
+
+      const brain = {
+        identity: () => client!.identity(),
+        resolveOperation: (id: string) => client!.resolveOperation(id),
+        terminalizeOperation: (id: string) => {
+          terminalizeCalls += 1;
+          return client!.terminalizeOperation(id);
+        },
+      };
+      const exitCode = await runReconcileCli(['--yes', '--operation-id', operationId!], {
+        store,
+        brain,
+        operator: 'ci-e2e',
+        minAgeMs: 0,
+        now: Date.now() + 1_000,
+        io: { out: (line) => output.push(line), err: (line) => errors.push(line) },
+      });
+
+      expect(exitCode, errors.join('\\n')).toBe(0);
+      expect(terminalizeCalls).toBe(1);
+      expect(store.status(hash)).toBeNull();
+      expect(store.unknownStats().count).toBe(0);
+      expect(store.listResolutions()).toMatchObject([{
+        outcome: 'not_stored',
+        operator: 'ci-e2e',
+        backendOperationId: operationId,
+      }]);
+      expect(output.join('\\n')).toContain('Reconciled');
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reconciles a positive Backend receipt into SQLite immediately without waiting for negative age guards', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hub-backend-positive-reconcile-'));
+    const store = createDedupStore(join(dir, 'dedup.sqlite'), { requireSqlite: true });
+    const output: string[] = [];
+    const errors: string[] = [];
+    let terminalizeCalls = 0;
+    try {
+      const identity = await client!.identity();
+      store.bindTenant(identity.orgId, identity.projectId);
+
+      const content = `positive-reconcile-${randomBytes(16).toString('hex')}`;
+      const hash = createHash('sha256').update(content, 'utf8').digest('hex');
+      const owner = store.claim(hash, 5);
+      expect(owner).toBeTruthy();
+      // The negative path is deliberately still inside its per-write safety window.
+      expect(store.markUnknown(hash, owner!, 120_000)).toBe(true);
+      const operationId = store.listUnknown(1)[0]?.operationId;
+      expect(operationId).toMatch(/^auto-memory-[0-9a-f]{64}$/);
+
+      const payload = entry(content);
+      expect(payload.metadata.contentHash).toBe(hash);
+      await client!.save(payload, operationId!);
+
+      const brain = {
+        identity: () => client!.identity(),
+        resolveOperation: (id: string) => client!.resolveOperation(id),
+        terminalizeOperation: (id: string) => {
+          terminalizeCalls += 1;
+          return client!.terminalizeOperation(id);
+        },
+      };
+      const exitCode = await runReconcileCli(['--yes', '--operation-id', operationId!], {
+        store,
+        brain,
+        operator: 'ci-e2e',
+        minAgeMs: 600_000,
+        now: Date.now(),
+        io: { out: (line) => output.push(line), err: (line) => errors.push(line) },
+      });
+
+      expect(exitCode, errors.join('\\n')).toBe(0);
+      expect(terminalizeCalls).toBe(0);
+      expect(store.status(hash)).toBe('committed');
+      expect(store.unknownStats().count).toBe(0);
+      expect(store.listResolutions()).toMatchObject([{
+        outcome: 'stored',
+        operator: 'ci-e2e',
+        backendOperationId: operationId,
+      }]);
+      expect(output.join('\\n')).toContain('verified Backend receipt');
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });
