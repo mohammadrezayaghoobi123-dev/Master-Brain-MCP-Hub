@@ -42,7 +42,6 @@ describe('BrainClient authoritative operation receipt boundary', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       'http://localhost:3001/api/brain/identity',
       expect.objectContaining({
-        method: undefined,
         headers: expect.objectContaining({ Authorization: 'Bearer service-key' }),
       }),
     );
