@@ -74,6 +74,9 @@ jobs:
           npm run typecheck
           npm run lint
 
+      - name: Run BrainClient contract unit tests
+        run: npm exec -- vitest run tests/brain-client.test.ts
+
       - name: Run Hub unit suite
         run: npm run test:run
 
