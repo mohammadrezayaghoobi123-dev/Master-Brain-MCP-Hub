@@ -79,7 +79,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
 
     const child = spawnSync(
       process.execPath,
-      ['--import', 'tsx/esm', childScriptPath, databasePath, JSON.stringify(pending)],
+      ['--import', 'tsx', childScriptPath, databasePath, JSON.stringify(pending)],
       { cwd: process.cwd(), encoding: 'utf8', timeout: 15_000 },
     );
     expect(child.error, child.stderr).toBeUndefined();
