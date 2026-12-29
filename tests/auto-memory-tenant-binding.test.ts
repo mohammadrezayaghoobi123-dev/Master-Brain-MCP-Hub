@@ -222,4 +222,32 @@ describe('Auto-Memory persistent dedup tenant binding', () => {
     }
   });
 
+  it('does not purge persistent SQLite rows before authenticated tenant binding', () => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-auto-memory-unbound-maintenance-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const store = createDedupStore(dbPath, { requireSqlite: true });
+    const hash = 'd'.repeat(64);
+    let raw: InstanceType<typeof RealDatabase> | undefined;
+    let middleware: AutoMemoryMiddleware | undefined;
+
+    try {
+      store.add(hash, 30);
+      raw = new RealDatabase(dbPath);
+      raw.prepare('UPDATE content_hashes SET expires_at = 0 WHERE hash = ?').run(hash);
+
+      middleware = new AutoMemoryMiddleware({ enabled: true }, store);
+      vi.advanceTimersByTime(5 * 60_000);
+
+      const row = raw.prepare('SELECT hash FROM content_hashes WHERE hash = ?').get(hash);
+      expect(row).toBeTruthy();
+    } finally {
+      middleware?.close();
+      raw?.close();
+      if (!middleware) store.close();
+      vi.useRealTimers();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });
