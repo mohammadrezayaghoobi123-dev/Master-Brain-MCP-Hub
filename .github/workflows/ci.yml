@@ -161,7 +161,7 @@ jobs:
           package-manager-cache: false
 
       - name: Verify Hub and pinned Backend API contract versions
-        if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211'
+        if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229'
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
