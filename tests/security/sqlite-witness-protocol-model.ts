@@ -470,6 +470,7 @@ export class LocalReplica {
         );
       }
       terminalize?.(proof.transitionId, {
+        transitionId: proof.transitionId,
         status: recorded.status,
         payload: recorded.payload,
         checkpoint: { ...recorded.checkpoint },
@@ -491,7 +492,10 @@ export class LocalReplica {
     if (!committedReceipt || !sameCheckpoint(committedReceipt.checkpoint, advanced)) {
       throw new ProtocolError('RECOVERY_EVIDENCE_MISMATCH', 'Witness did not return the exact committed transition receipt');
     }
-    terminalize?.(proof.transitionId, committedReceipt);
+    terminalize?.(proof.transitionId, {
+      transitionId: proof.transitionId,
+      ...committedReceipt,
+    });
     this.promote(proof, advanced);
     return { ...this.committed };
   }
