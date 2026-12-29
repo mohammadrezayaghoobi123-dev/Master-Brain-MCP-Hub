@@ -231,6 +231,43 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     expect(replica.protectedRead()).toEqual(recovered);
   });
 
+  it('keeps recovery idempotent after the exact receipt has been terminalized', async () => {
+    const activeJournal = openJournal();
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = stageProof(
+      activeJournal,
+      witness,
+      'tx-terminal-recovery-idempotent',
+      'digest-idempotent',
+    );
+    witness.advanceCheckpoint(proof);
+    const replica = new LocalReplica(witness);
+    replica.restorePending(activeJournal.get(proof.transitionId));
+
+    let terminalizationCalls = 0;
+    const terminalize = (transitionId: string, receipt: {
+      transitionId: string;
+      status: 'committed';
+      payload: string;
+      checkpoint: { sequence: number; digest: string };
+    }): void => {
+      terminalizationCalls += 1;
+      activeJournal.recordWitnessCommit(transitionId, receipt);
+    };
+
+    const first = await replica.recover(terminalize);
+    const second = await replica.recover(() => {
+      throw new Error('Terminalization must not repeat after local promotion');
+    });
+
+    expect(first).toEqual({ sequence: 1, digest: 'digest-idempotent' });
+    expect(second).toEqual(first);
+    expect(terminalizationCalls).toBe(1);
+    expect(activeJournal.get(proof.transitionId)?.status).toBe('COMMITTED');
+    expect(activeJournal.listPending()).toEqual([]);
+    expect(replica.protectedRead()).toEqual(first);
+  });
+
   it('fails closed when two writers stage competing successors from the same witness predecessor', async () => {
     const firstJournal = openJournal();
     const secondJournal = new SQLitePendingJournal(join(directory!, 'pending.sqlite'));
