@@ -47,14 +47,23 @@ function runAdmissionChild(args: {
       await new Promise((resolveDelay) => setTimeout(resolveDelay, 5));
     }
     try {
-      store.bindTenant(${JSON.stringify(args.orgId)}, ${JSON.stringify(args.projectId)});
-      process.stdout.write(JSON.stringify({ outcome: 'bound' }));
-    } catch (error) {
-      process.stdout.write(JSON.stringify({
-        outcome: 'rejected',
-        message: error instanceof Error ? error.message : String(error),
-      }));
-      process.exitCode = 2;
+      const retryDeadline = Date.now() + 5000;
+      while (true) {
+        try {
+          store.bindTenant(${JSON.stringify(args.orgId)}, ${JSON.stringify(args.projectId)});
+          process.stdout.write(JSON.stringify({ outcome: 'bound' }));
+          break;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (/SQLITE_BUSY|database is locked/i.test(message) && Date.now() < retryDeadline) {
+            await new Promise((resolveDelay) => setTimeout(resolveDelay, 25));
+            continue;
+          }
+          process.stdout.write(JSON.stringify({ outcome: 'rejected', message }));
+          process.exitCode = 2;
+          break;
+        }
+      }
     } finally {
       store.close();
     }
