@@ -92,8 +92,9 @@ export class MonotonicWitness {
     if (!tenant || !genesisDigest) throw new TypeError('tenant and genesis digest are required');
     this.checkpoint = { sequence: 0, digest: genesisDigest };
 
-    if (snapshot) {
+    if (snapshot !== undefined) {
       if (
+        typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot) ||
         snapshot.tenant !== tenant ||
         !Array.isArray(snapshot.transitions) ||
         !Number.isSafeInteger(snapshot.checkpoint?.sequence) ||
