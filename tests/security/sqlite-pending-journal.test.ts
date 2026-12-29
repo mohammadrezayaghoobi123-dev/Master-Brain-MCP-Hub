@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -176,6 +176,94 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(first.listPending()).toHaveLength(1);
     second.close();
     secondaryJournal = undefined;
+  });
+
+  it('leaves no PENDING row when the writer process is forcibly terminated during an uncommitted write', async () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    const childScriptPath = join(directory, 'crash-writer.mjs');
+    const pending = {
+      tenant: 'tenant-crash',
+      transitionId: 'tx-killed-before-commit-1',
+      previousSequence: 11,
+      previousDigest: 'digest-11',
+      nextSequence: 12,
+      nextDigest: 'digest-12',
+      proof: 'TEST_ONLY:crash-boundary-proof',
+    };
+
+    journal = new SQLitePendingJournal(databasePath);
+    journal.close();
+    journal = undefined;
+
+    writeFileSync(childScriptPath, [
+      "import { createRequire } from 'node:module';",
+      "const require = createRequire(" + JSON.stringify(join(process.cwd(), 'package.json')) + ");",
+      "const Database = require('better-sqlite3');",
+      "const { writeSync } = require('node:fs');",
+      'const db = new Database(process.argv[2]);',
+      "db.pragma('journal_mode = WAL');",
+      "db.pragma('synchronous = FULL');",
+      "db.function('hold_before_commit', () => {",
+      "  writeSync(1, 'TRANSACTION_OPEN\\n');",
+      '  const wait = new Int32Array(new SharedArrayBuffer(4));',
+      '  while (true) Atomics.wait(wait, 0, 0, 1000);',
+      '});',
+      "db.exec('CREATE TRIGGER hold_pending_insert BEFORE INSERT ON pending_transitions BEGIN SELECT hold_before_commit(); END;');",
+      "const insert = db.prepare('INSERT INTO pending_transitions (transition_id, tenant, previous_sequence, previous_digest, next_sequence, next_digest, proof, status) VALUES (@transitionId, @tenant, @previousSequence, @previousDigest, @nextSequence, @nextDigest, @proof, \'PENDING\')');",
+      'const write = db.transaction((record) => insert.run(record));',
+      'write(JSON.parse(process.argv[3]));',
+    ].join('\\n'), 'utf8');
+
+    const child = spawn(
+      process.execPath,
+      [childScriptPath, databasePath, JSON.stringify(pending)],
+      { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(
+          new Error(`Writer did not reach the open-transaction barrier. stdout=${stdout} stderr=${stderr}`),
+        ), 15_000);
+        child.once('error', (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        });
+        child.stdout.on('data', () => {
+          if (stdout.includes('TRANSACTION_OPEN\\n')) {
+            clearTimeout(timeout);
+            resolve();
+          }
+        });
+        child.once('close', (code, signal) => {
+          if (!stdout.includes('TRANSACTION_OPEN\\n')) {
+            clearTimeout(timeout);
+            reject(new Error(`Writer exited before transaction barrier: code=${code} signal=${signal} stderr=${stderr}`));
+          }
+        });
+      });
+
+      child.kill('SIGKILL');
+      const [exitCode, exitSignal] = await once(child, 'close');
+      expect(exitCode).toBeNull();
+      expect(exitSignal).toBe('SIGKILL');
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+        await once(child, 'close');
+      }
+    }
+
+    journal = new SQLitePendingJournal(databasePath);
+    expect(journal.get(pending.transitionId)).toBeUndefined();
+    expect(journal.listPending()).toEqual([]);
   });
 
   it('leaves no partial PENDING row when SQLite aborts the insert transaction', () => {
