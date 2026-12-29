@@ -129,24 +129,29 @@ Dedup: SHA-256 of normalized request+response, TTL `deduplicationWindowMinutes`.
 - Deduplication uses the durable state sequence `pending → unknown → committed`. `pending` is a pre-dispatch reservation and expires after its effective lease. Immediately before the Brain POST, the matching owner must persist `unknown`; if that transition fails, no POST is sent. A confirmed Brain save is promoted to `committed` for the configured deduplication window.
 - Every five minutes, the Hub checks aggregate UNKNOWN quarantine state and writes an `ALERT` to stderr when there are at least 10 quarantined writes or the oldest is at least 60 minutes old. The alert contains count and oldest age only (no hash/token); connect stderr to the deployment's log monitor for external notification. Repeated identical alerts are suppressed until the count/oldest record changes or quarantine clears.
 - UNKNOWN is non-expiring and blocks automatic retries. It is reverted only when the HTTP client can positively identify a connection-establishment failure that proves no HTTP request was dispatched (`ECONNREFUSED`, `ENOTFOUND`, or `EAI_AGAIN`) and the same owner still holds the row. Timeouts, connection resets, all HTTP error statuses (including 4xx/429), and malformed/unreadable 2xx bodies remain UNKNOWN because the backend may already have processed the request. An unresolved UNKNOWN blocks that content indefinitely until an operator resolves it with the CLI below. Each time a write is left in UNKNOWN the Hub logs `write left in UNKNOWN quarantine (hash <12-char prefix>)`.
-- Every Brain save sends `Idempotency-Key: <content hash>` so an idempotency-aware backend can collapse retries of an ambiguous save; backends that ignore the header get no such protection. `duplicate_in_flight` (`retryable: true`) means a live PENDING claim exists: a retry can proceed after that claim is released or its lease expires (about two minutes by default).
-- Confirmed `committed` deduplication is windowed, not permanent: after `deduplicationWindowMinutes` expires, the same content hash can be saved again. The backend contract currently does not guarantee server-side idempotency keys or that any HTTP error proves no write occurred. Therefore this client does **not** claim end-to-end exactly-once persistence; a retry after the deduplication window can still duplicate a write if the backend committed the first request.
+- Every Brain save sends an `Idempotency-Key`. Auto-Memory supplies a per-claim `operationId` derived from the persisted owner token, so retries of the same UNKNOWN claim reuse one key while a later intentional save of identical content receives a new key. Other callers that omit `operationId` retain the canonical-payload SHA-256 fallback. `duplicate_in_flight` (`retryable: true`) means a live PENDING claim exists: a retry can proceed after that claim is released or its lease expires (about two minutes by default).
+- Confirmed `committed` deduplication is windowed, not permanent: after `deduplicationWindowMinutes` expires, the same content hash can be saved again. Backend API v1.3.0 defines idempotency receipts and atomic operation terminalization; this Hub branch validates the exact Backend candidate in CI. The deployed Backend version and Production tenant configuration remain unverified, so this repository does **not** claim Production exactly-once persistence.
 
 ## Resolving quarantined (UNKNOWN) writes
 
-Quarantine is lifted only by an operator, through a CLI that needs file access to the dedup database. It is deliberately **not** an MCP tool, so an AI client cannot lift it. Build first (`npm run build`), with the same `DEDUP_DB_PATH`/`DATA_DIR` the Hub uses:
+Quarantine is reconciled only by an operator through the local CLI. It is deliberately **not** an MCP tool. Build first (`npm run build`) using the same `DEDUP_DB_PATH`/`DATA_DIR` as the Hub:
 
-```
-npm run dedup:admin -- list                                  # quarantined hash prefixes, oldest first
-npm run dedup:admin -- resolve <prefix> --outcome not_stored # dry run; add --yes to apply
-npm run dedup:admin -- resolve <prefix> --outcome stored --yes --note "found in backend"
-npm run dedup:admin -- audit                                 # application-level audit records
+```sh
+npm run dedup:admin -- list
+npm run dedup:admin -- reconcile --yes
+npm run dedup:admin -- reconcile --yes --operation-id auto-memory-<64-hex-digest>
+npm run dedup:admin -- resolve <prefix> --outcome stored --yes --note "verified in Backend"
+npm run dedup:admin -- audit
 ```
 
-- Check the backend first. Entries carry `metadata.contentHash`; look for one starting with the prefix. `not_stored` makes the content claimable again (a retry will write it); `stored` records it as committed for the dedup window. Resolving the wrong way causes a lost memory or a duplicate, and the Hub cannot verify your claim. `not_stored` must not be selected merely because the 10-minute guard elapsed.
-- Resolution is one atomic transaction with an application-level audit record on exactly one row identified by a unique 8-64 hex prefix. It never touches pending or committed rows. The CLI enforces a fixed 10-minute minimum age; this is only a delay, **not proof** that an in-flight request has completed. The operator must independently verify the backend and account for delayed/in-flight processing before choosing an outcome. The age guard cannot be lowered through the CLI.
-- The audit table is append-only through the application interface, but it is not tamper-proof against a process or operator with direct write access to the SQLite file. Do not treat it as an independently anchored or immutable audit log.
-- Whether the backend can actually answer "was this stored?" (and honors `Idempotency-Key`) is UNVERIFIED; this tool only makes the operator's decision possible and auditable.
+- A persistent SQLite dedup file is bound to one authenticated Backend `orgId` and `projectId`. Middleware and the standalone operator CLI independently call `GET /api/brain/identity`; a mismatch or unavailable identity fails closed before mutation. Existing non-empty unscoped databases are not silently adopted or reassigned.
+- Each Auto-Memory claim derives a stable `operationId` from its persisted owner token. `dedup-admin list` shows this derived ID but never the owner token or full content hash.
+- `reconcile --yes` calls the read-only `/api/brain/operations/resolve` endpoint first. A positive receipt is accepted only when `entry.metadata.contentHash` exactly matches the local full hash. A bare `found:false` is observational and never releases UNKNOWN.
+- If no receipt is visible, the CLI checks the persisted in-flight deadline and minimum safety age, then calls `/api/brain/operations/terminalize` for the exact operation ID. A negative release requires `terminalized: true`, a valid UUID fence ID, and a valid ISO timestamp. The Backend serializes this fence against keyed BrainEntry writes; a late write is rejected.
+- The SQLite transition and append-only application audit record are committed in one `BEGIN IMMEDIATE` transaction. The audit records operation ID, Backend fence ID, and timestamp. If audit persistence fails, the transaction rolls back and UNKNOWN remains.
+- Manual `resolve --outcome not_stored` remains refused. Manual `stored` resolution is a separate positive operator attestation and still requires tenant binding and the age guard.
+- Network failure, malformed evidence, receipt/hash mismatch, unknown operation ID, tenant mismatch, or local persistence failure leaves the row quarantined. Repeating reconciliation after a lost acknowledgement is safe because the Backend returns the same permanent fence.
+- The audit is append-only through SQLite triggers, but it is not cryptographic tamper evidence and does not protect against a privileged actor replacing the database file.
 
 ## Environment
 

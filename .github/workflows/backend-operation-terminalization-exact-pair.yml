@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/hub-backend-operation-api-20261229
+      - fix/hub-auto-memory-terminal-reconciliation-20261229
   workflow_dispatch:
 
 permissions:
@@ -140,6 +141,9 @@ jobs:
           BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
           BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
         run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "serializes a create-versus-terminalize race"
+
+      - name: Verify real SQLite UNKNOWN reconciliation against Backend
+        run: npm exec -- vitest run tests/backend-operation-reconciliation.integration.test.ts
 
       - name: Stop Backend
         if: always()
