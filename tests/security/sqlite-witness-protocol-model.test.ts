@@ -261,4 +261,15 @@ describe('SQLite witness protocol reference model', () => {
     )).toThrow(expect.objectContaining({ code: 'INVALID_WITNESS_SNAPSHOT' }));
   });
 
+  it('rejects non-string tenant and genesis identifiers at the witness boundary', () => {
+    expect(() => new MonotonicWitness(
+      17 as unknown as string,
+      'genesis',
+    )).toThrow(TypeError);
+    expect(() => new MonotonicWitness(
+      'tenant-a',
+      { digest: 'genesis' } as unknown as string,
+    )).toThrow(TypeError);
+  });
+
 });
