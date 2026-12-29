@@ -356,8 +356,15 @@ class SqliteDedupStore implements DedupStore {
   readonly backend = 'sqlite' as const;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private db: any;
+  private readonly requireTenantBinding: boolean;
+  private tenantBound = false;
 
-  constructor(dbPath: string, loadDriver: () => unknown = () => require('better-sqlite3')) {
+  constructor(
+    dbPath: string,
+    loadDriver: () => unknown = () => require('better-sqlite3'),
+    requireTenantBinding = false
+  ) {
+    this.requireTenantBinding = requireTenantBinding;
     const Database = loadDriver() as new (
       path: string,
       opts?: { readonly?: boolean; timeout?: number }
@@ -530,6 +537,7 @@ class SqliteDedupStore implements DedupStore {
         ).run(orgId, projectId, Date.now());
       }
       this.db.exec('COMMIT');
+      this.tenantBound = true;
     } catch (error) {
       try {
         this.db.exec('ROLLBACK');
@@ -541,6 +549,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   has(hash: string): boolean {
+    this.assertTenantBound();
     return this.status(hash) !== null;
   }
 
@@ -903,6 +912,12 @@ class SqliteDedupStore implements DedupStore {
     return row.c;
   }
 
+  private assertTenantBound(): void {
+    if (this.requireTenantBinding && !this.tenantBound) {
+      throw new Error('[DedupStore] authenticated tenant binding is required before SQLite access');
+    }
+  }
+
   close(): void {
     this.db.close();
   }
@@ -1064,6 +1079,11 @@ export function createMemoryDedupStore(): DedupStore {
 
 export interface CreateDedupStoreOptions {
   /**
+   * Require a successful authenticated bindTenant() before any SQLite data access.
+   * Defaults to true in production; available as an explicit test seam elsewhere.
+   */
+  requireTenantBinding?: boolean;
+  /**
    * Fail closed: throw instead of falling back to the in-memory store when SQLite is unavailable.
    * Required in NODE_ENV=production, or when DEDUP_REQUIRE_SQLITE=1|true. Production cannot
    * override this with requireSqlite:false. The in-memory store has no cross-process or restart persistence.
@@ -1094,7 +1114,7 @@ export function createDedupStore(explicitPath?: string, options: CreateDedupStor
   }
 
   try {
-    return new SqliteDedupStore(path, options.loadDriver);
+    return new SqliteDedupStore(path, options.loadDriver, process.env.NODE_ENV === 'production' || options.requireTenantBinding === true);
   } catch (err) {
     if (requireSqlite) {
       throw new Error(
