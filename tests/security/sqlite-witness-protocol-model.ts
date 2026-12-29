@@ -12,6 +12,19 @@ export interface Checkpoint {
   digest: string;
 }
 
+export interface WitnessSnapshotTransition {
+  transitionId: string;
+  status: 'committed';
+  payload: string;
+  checkpoint: Checkpoint;
+}
+
+export interface WitnessSnapshot {
+  tenant: string;
+  checkpoint: Checkpoint;
+  transitions: WitnessSnapshotTransition[];
+}
+
 export type CrashPoint = 'after-pending' | 'after-witness' | 'ambiguous-after-witness';
 
 export interface TransitionInput {
@@ -74,9 +87,78 @@ export class MonotonicWitness {
   constructor(
     private readonly tenant: string,
     genesisDigest: string,
+    snapshot?: WitnessSnapshot,
   ) {
     if (!tenant || !genesisDigest) throw new TypeError('tenant and genesis digest are required');
     this.checkpoint = { sequence: 0, digest: genesisDigest };
+
+    if (snapshot) {
+      if (
+        snapshot.tenant !== tenant ||
+        !Array.isArray(snapshot.transitions) ||
+        !Number.isSafeInteger(snapshot.checkpoint?.sequence) ||
+        snapshot.checkpoint.sequence < 0 ||
+        typeof snapshot.checkpoint.digest !== 'string' ||
+        !snapshot.checkpoint.digest
+      ) {
+        throw new ProtocolError('INVALID_WITNESS_SNAPSHOT', 'Persisted witness snapshot has an invalid shape or tenant');
+      }
+
+      let expected: Checkpoint = { sequence: 0, digest: genesisDigest };
+      for (const transition of snapshot.transitions) {
+        let payload: unknown;
+        try {
+          payload = JSON.parse(transition.payload);
+        } catch {
+          throw new ProtocolError('INVALID_WITNESS_SNAPSHOT', 'Persisted witness transition payload is malformed');
+        }
+        if (
+          transition.status !== 'committed' ||
+          typeof transition.transitionId !== 'string' ||
+          !transition.transitionId ||
+          !Array.isArray(payload) ||
+          payload.length !== 7 ||
+          payload[0] !== 'sqlite-witness-reference-model-v1' ||
+          payload[1] !== tenant ||
+          payload[2] !== transition.transitionId ||
+          payload[3] !== expected.sequence ||
+          payload[4] !== expected.digest ||
+          !Number.isSafeInteger(payload[5]) ||
+          payload[5] !== expected.sequence + 1 ||
+          typeof payload[6] !== 'string' ||
+          !payload[6] ||
+          transition.checkpoint?.sequence !== payload[5] ||
+          transition.checkpoint?.digest !== payload[6] ||
+          this.transitions.has(transition.transitionId)
+        ) {
+          throw new ProtocolError('INVALID_WITNESS_SNAPSHOT', 'Persisted witness transition chain is inconsistent');
+        }
+        expected = { sequence: payload[5], digest: payload[6] };
+        this.transitions.set(transition.transitionId, {
+          status: 'committed',
+          payload: transition.payload,
+          checkpoint: { ...expected },
+        });
+      }
+
+      if (!sameCheckpoint(expected, snapshot.checkpoint)) {
+        throw new ProtocolError('INVALID_WITNESS_SNAPSHOT', 'Persisted witness terminal checkpoint does not match its transition chain');
+      }
+      this.checkpoint = { ...snapshot.checkpoint };
+    }
+  }
+
+  exportSnapshot(): WitnessSnapshot {
+    return {
+      tenant: this.tenant,
+      checkpoint: { ...this.checkpoint },
+      transitions: Array.from(this.transitions, ([transitionId, transition]) => ({
+        transitionId,
+        status: transition.status,
+        payload: transition.payload,
+        checkpoint: { ...transition.checkpoint },
+      })),
+    };
   }
 
   setAvailable(available: boolean): void {
