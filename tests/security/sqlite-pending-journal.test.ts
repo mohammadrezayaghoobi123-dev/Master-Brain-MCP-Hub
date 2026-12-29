@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SQLitePendingJournal } from './sqlite-pending-journal.js';
 
-describe('SQLite PENDING journal durability', () => {
+describe('SQLite PENDING journal durability and replay safety', () => {
   let directory: string | undefined;
   let journal: SQLitePendingJournal | undefined;
 
@@ -47,7 +47,6 @@ describe('SQLite PENDING journal durability', () => {
       status: 'PENDING',
     }]);
   });
-});
 
   it('treats an identical transition ID and payload as an idempotent retry', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
