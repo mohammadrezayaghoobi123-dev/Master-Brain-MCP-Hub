@@ -85,4 +85,83 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.get(pending.transitionId)).toEqual({ ...pending, status: 'PENDING' });
     expect(journal.listPending()).toHaveLength(1);
   });
+  it('allows only one payload to claim a transition ID across independent SQLite connections', async () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    const first = new SQLitePendingJournal(databasePath);
+    const second = new SQLitePendingJournal(databasePath);
+    journal = first;
+
+    const firstPayload = {
+      tenant: 'tenant-a',
+      transitionId: 'tx-competing-id-1',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-first',
+      proof: 'TEST_ONLY:proof-first',
+    };
+    const secondPayload = {
+      ...firstPayload,
+      nextDigest: 'digest-second',
+      proof: 'TEST_ONLY:proof-second',
+    };
+
+    const outcomes = await Promise.allSettled([
+      Promise.resolve().then(() => first.stage(firstPayload)),
+      Promise.resolve().then(() => second.stage(secondPayload)),
+    ]);
+
+    expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    const stored = first.get(firstPayload.transitionId);
+    expect(stored).toBeDefined();
+    expect([firstPayload, secondPayload]).toContainEqual({
+      tenant: stored?.tenant,
+      transitionId: stored?.transitionId,
+      previousSequence: stored?.previousSequence,
+      previousDigest: stored?.previousDigest,
+      nextSequence: stored?.nextSequence,
+      nextDigest: stored?.nextDigest,
+      proof: stored?.proof,
+    });
+    expect(second.get(firstPayload.transitionId)).toEqual(stored);
+    expect(first.listPending()).toHaveLength(1);
+    second.close();
+  });
+
+  it('leaves no partial PENDING row when SQLite aborts the insert transaction', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    journal = new SQLitePendingJournal(databasePath);
+    const injector = new Database(databasePath);
+    injector.exec(`
+      CREATE TRIGGER reject_pending_insert
+      BEFORE INSERT ON pending_transitions
+      BEGIN
+        SELECT RAISE(ABORT, 'injected insert failure');
+      END;
+    `);
+
+    const pending = {
+      tenant: 'tenant-a',
+      transitionId: 'tx-aborted-insert-1',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-never-committed',
+      proof: 'TEST_ONLY:proof-aborted',
+    };
+
+    expect(() => journal?.stage(pending)).toThrow(/injected insert failure/);
+    injector.exec('DROP TRIGGER reject_pending_insert');
+    injector.close();
+    expect(journal.get(pending.transitionId)).toBeUndefined();
+
+    journal.close();
+    journal = new SQLitePendingJournal(databasePath);
+    expect(journal.get(pending.transitionId)).toBeUndefined();
+    expect(journal.listPending()).toEqual([]);
+  });
+
 });
