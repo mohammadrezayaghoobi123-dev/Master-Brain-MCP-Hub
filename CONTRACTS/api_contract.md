@@ -3,7 +3,8 @@
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
 > Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Präzisierung wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
 
-**Version:** 1.3.0  
+**Version:** 1.3.0
+**Change status:** proposed in Draft PR #105; not approved for merge or deployment.  
 **Letzte Änderung:** 2026-12-29
 **Änderungsfreigabe:** project owner (explicit authorization)  
 **Conformance-Hinweis:** Dieses Dokument definiert die erwartete Hub↔Backend-Schnittstelle. Es beweist nicht, dass ein bestimmter deployed Backend-Endpoint diese Spezifikation erfüllt; dafür ist ein separater, gegen eine identifizierte Backend-Version ausgeführter Contract-Test erforderlich.
