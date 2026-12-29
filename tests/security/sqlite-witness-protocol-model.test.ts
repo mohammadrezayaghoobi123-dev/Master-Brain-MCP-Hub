@@ -272,4 +272,20 @@ describe('SQLite witness protocol reference model', () => {
     )).toThrow(TypeError);
   });
 
+  it('rejects a signed transition with an empty successor digest before advancing the checkpoint', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = witness.proofFor({
+      transitionId: 'tx-empty-successor-digest',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: '',
+    });
+
+    expect(() => witness.advanceCheckpoint(proof)).toThrow(
+      expect.objectContaining({ code: 'INVALID_PROOF' }),
+    );
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
 });
