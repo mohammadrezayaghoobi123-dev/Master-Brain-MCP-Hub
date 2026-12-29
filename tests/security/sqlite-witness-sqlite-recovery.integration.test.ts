@@ -177,19 +177,14 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     expect(stored?.status).toBe('PENDING');
     restartedReplica.restorePending(stored);
 
-    const recovered = await restartedReplica.recover();
+    const recovered = await restartedReplica.recover((transitionId, receipt) => {
+      restartedJournal.recordWitnessCommit(transitionId, receipt);
+    });
     const receipt = restartedWitness.getTransition(proof.transitionId);
     const currentCheckpoint = restartedWitness.readCheckpoint();
     expect(receipt).toBeDefined();
     expect(receipt?.checkpoint).toEqual(recovered);
     expect(currentCheckpoint).toEqual(recovered);
-
-    restartedJournal.recordWitnessCommit(proof.transitionId, {
-      transitionId: proof.transitionId,
-      status: 'committed',
-      payload: receipt!.payload,
-      checkpoint: receipt!.checkpoint,
-    });
 
     expect(restartedJournal.get(proof.transitionId)).toMatchObject({
       status: 'COMMITTED',
@@ -202,6 +197,36 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     });
     expect(restartedJournal.listPending()).toEqual([]);
     expect(restartedReplica.protectedRead()).toEqual(recovered);
+  });
+
+  it('keeps Replica blocked when durable terminalization fails after Witness commit', async () => {
+    const activeJournal = openJournal();
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = stageProof(
+      activeJournal,
+      witness,
+      'tx-terminalization-crash-window',
+      'digest-terminalization',
+    );
+    const replica = new LocalReplica(witness);
+    replica.restorePending(activeJournal.get(proof.transitionId));
+
+    await expect(replica.recover(() => {
+      throw new Error('simulated durable journal write failure');
+    })).rejects.toThrow('simulated durable journal write failure');
+
+    expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(() => replica.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
+    expect(activeJournal.get(proof.transitionId)?.status).toBe('PENDING');
+
+    const recovered = await replica.recover((transitionId, receipt) => {
+      activeJournal.recordWitnessCommit(transitionId, receipt);
+    });
+    expect(recovered).toEqual({ sequence: 1, digest: 'digest-terminalization' });
+    expect(activeJournal.get(proof.transitionId)?.status).toBe('COMMITTED');
+    expect(replica.protectedRead()).toEqual(recovered);
   });
 
   it('fails closed when two writers stage competing successors from the same witness predecessor', async () => {
