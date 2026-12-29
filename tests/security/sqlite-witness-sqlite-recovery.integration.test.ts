@@ -138,7 +138,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
         digest: 'digest-writer-a',
       });
       await expect(secondReplica.recover()).rejects.toMatchObject({
-        code: 'WITNESS_AHEAD_OF_PENDING',
+        code: 'UNRESOLVED_WITNESS_STATE',
       });
       expect(() => secondReplica.protectedRead()).toThrow(
         expect.objectContaining({ code: 'PENDING_TRANSITION' }),
