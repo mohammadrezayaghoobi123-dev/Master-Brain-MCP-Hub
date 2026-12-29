@@ -202,7 +202,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
 
     writeFileSync(childScriptPath, [
       "import { writeSync } from 'node:fs';",
-      `const { SQLitePendingJournal } = await import(${JSON.stringify(helperUrl)});`,
+      \`const { SQLitePendingJournal } = await import(\${JSON.stringify(helperUrl)});\`,
       'const journal = new SQLitePendingJournal(process.argv[2]);',
       'journal.stage(JSON.parse(process.argv[3]));',
       "writeSync(3, 'STAGE_RETURNED\\n');",
@@ -219,15 +219,33 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     if (!barrier) throw new Error('Child synchronization pipe was not created');
     let barrierOutput = '';
     let stderr = '';
-        barrier.on('data', () => {
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          reject(new Error(\`Writer did not return from stage(). stderr=\${stderr}\`));
+        }, 15_000);
+        const finish = (error?: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          if (error) reject(error);
+          else resolve();
+        };
+        barrier.on('data', (chunk: Buffer | string) => {
+          barrierOutput += chunk.toString();
           if (barrierOutput.includes('STAGE_RETURNED\n')) finish();
         });
         child.once('error', (error) => finish(error));
         child.once('close', (code, signal) => {
           if (!barrierOutput.includes('STAGE_RETURNED\n')) {
-            finish(new Error(`Writer exited before stage() returned: code=${code} signal=${signal} stderr=${stderr}`));
+            finish(new Error(\`Writer exited before stage() returned: code=\${code} signal=\${signal} stderr=\${stderr}\`));
           }
-        });
         });
       });
     } catch (error) {
@@ -253,7 +271,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     journal.stage(pending);
     expect(journal.get(pending.transitionId)).toEqual(committed);
     expect(journal.listPending()).toEqual([committed]);
-  });
+  }, 20_000);
 
   it('leaves no PENDING row when the writer process is forcibly terminated during an uncommitted write', async () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
