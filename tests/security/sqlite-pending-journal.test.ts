@@ -89,6 +89,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.get(pending.transitionId)).toEqual({ ...pending, status: 'PENDING' });
     expect(journal.listPending()).toHaveLength(1);
   });
+
   it('rejects a conflicting transition ID submitted through a second SQLite connection', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
@@ -166,5 +167,4 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.get(pending.transitionId)).toBeUndefined();
     expect(journal.listPending()).toEqual([]);
   });
-
 });
