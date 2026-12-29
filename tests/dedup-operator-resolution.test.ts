@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 import { createDedupStore, createMemoryDedupStore, type DedupStore } from '../src/lib/dedup-store.js';
+import { autoMemoryOperationId } from '../src/lib/hash.js';
 import { runCli, EXIT_CONFIRM, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from '../src/cli/dedup-admin.js';
 import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import { _resetBrainClientForTests } from '../src/brain/client.js';
@@ -590,14 +591,20 @@ describe('dedup-admin CLI', () => {
   });
   afterEach(() => store.close());
 
-  it('list shows prefixes only and handles the empty case', () => {
+  it('list shows the safe operation ID and hash prefix without exposing the owner token', () => {
     expect(runCli(['list'], { store, io })).toBe(EXIT_OK);
     expect(out.join('\n')).toContain('No quarantined');
     out.length = 0;
-    quarantine(store, hex(100));
+    const hash = hex(100);
+    const owner = store.claim(hash, 5);
+    expect(owner).not.toBeNull();
+    expect(store.markUnknown(hash, owner as string)).toBe(true);
     expect(runCli(['list'], { store, io })).toBe(EXIT_OK);
-    expect(out.join('\n')).toContain(hex(100).slice(0, 12));
-    expect(out.join('\n')).not.toContain(hex(100));
+    const output = out.join('\n');
+    expect(output).toContain(hash.slice(0, 12));
+    expect(output).toContain(`operationId ${autoMemoryOperationId(owner as string)}`);
+    expect(output).not.toContain(hash);
+    expect(output).not.toContain(owner as string);
   });
 
   it('resolve dry run does not report a truncated-prefix candidate count and changes nothing', () => {
