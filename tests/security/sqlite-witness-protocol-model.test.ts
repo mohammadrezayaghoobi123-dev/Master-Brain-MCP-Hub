@@ -112,12 +112,14 @@ describe('SQLite witness protocol reference model', () => {
   it('fails closed while the witness is unavailable and preserves pending evidence', async () => {
     const witness = new MonotonicWitness('tenant-a', 'genesis');
     const replica = new LocalReplica(witness);
-    witness.setAvailable(false);
-
     await expect(replica.transition({
       transitionId: 'tx-offline',
       nextDigest: 'digest-offline',
-    })).rejects.toThrow(ProtocolError);
+      crashAt: 'after-pending',
+    })).rejects.toMatchObject({ code: 'INJECTED_CRASH' });
+    witness.setAvailable(false);
+
+    await expect(replica.recover()).rejects.toThrow(ProtocolError);
     expect(() => replica.protectedRead()).toThrow(ProtocolError);
 
     witness.setAvailable(true);
