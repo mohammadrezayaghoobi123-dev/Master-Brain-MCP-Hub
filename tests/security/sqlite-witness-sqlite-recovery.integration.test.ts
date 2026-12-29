@@ -152,6 +152,58 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     );
   });
 
+  it('terminalizes the durable PENDING row only after recovery matches the current Witness receipt', async () => {
+    const activeJournal = openJournal();
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = stageProof(
+      activeJournal,
+      witness,
+      'tx-sqlite-terminal-recovery',
+      'digest-terminal',
+    );
+    witness.advanceCheckpoint(proof);
+    const persistedWitnessSnapshot = witness.exportSnapshot();
+
+    activeJournal.close();
+    journal = undefined;
+    const restartedJournal = openJournal();
+    const restartedWitness = new MonotonicWitness(
+      'tenant-a',
+      'genesis',
+      persistedWitnessSnapshot,
+    );
+    const restartedReplica = new LocalReplica(restartedWitness);
+    const stored = restartedJournal.get(proof.transitionId);
+    expect(stored?.status).toBe('PENDING');
+    restartedReplica.restorePending(stored);
+
+    const recovered = await restartedReplica.recover();
+    const receipt = restartedWitness.getTransition(proof.transitionId);
+    const currentCheckpoint = restartedWitness.readCheckpoint();
+    expect(receipt).toBeDefined();
+    expect(receipt?.checkpoint).toEqual(recovered);
+    expect(currentCheckpoint).toEqual(recovered);
+
+    restartedJournal.recordWitnessCommit(proof.transitionId, {
+      transitionId: proof.transitionId,
+      status: 'committed',
+      payload: receipt!.payload,
+      checkpoint: receipt!.checkpoint,
+    });
+
+    expect(restartedJournal.get(proof.transitionId)).toMatchObject({
+      status: 'COMMITTED',
+      witnessReceipt: JSON.stringify({
+        transitionId: proof.transitionId,
+        status: 'committed',
+        payload: receipt!.payload,
+        checkpoint: receipt!.checkpoint,
+      }),
+    });
+    expect(restartedJournal.listPending()).toEqual([]);
+    expect(restartedReplica.protectedRead()).toEqual(recovered);
+  });
+
   it('fails closed when two writers stage competing successors from the same witness predecessor', async () => {
     const firstJournal = openJournal();
     const secondJournal = new SQLitePendingJournal(join(directory!, 'pending.sqlite'));
