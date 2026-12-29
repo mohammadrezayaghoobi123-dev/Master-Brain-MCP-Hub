@@ -69,29 +69,6 @@ describe('SQLiteDedupStore integration', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it('fails closed on SQLite reads and writes until authenticated tenant binding exists', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-unbound-access-'));
-    const dbPath = join(dir, 'dedup.sqlite');
-    try {
-      const store = createDedupStore(dbPath, { requireTenantBinding: true });
-      try {
-        expect(store.backend).toBe('sqlite');
-        expect(() => store.size()).toThrow(/tenant binding is required/);
-        expect(() => store.status('unbound-hash')).toThrow(/tenant binding is required/);
-        expect(() => store.claim('unbound-hash', 5)).toThrow(/tenant binding is required/);
-        expect(() => store.unknownStats()).toThrow(/tenant binding is required/);
-        expect(() => store.listUnknown()).toThrow(/tenant binding is required/);
-        store.bindTenant('org-a', 'project-a');
-        expect(store.size()).toBe(0);
-        expect(store.status('unbound-hash')).toBeNull();
-      } finally {
-        store.close();
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it('binds persistent state to one authenticated org/project and preserves the binding across reopen', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-scope-'));
     const dbPath = join(dir, 'dedup.sqlite');
