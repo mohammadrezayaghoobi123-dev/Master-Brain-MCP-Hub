@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -124,25 +125,42 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
     middleware.close();
     middleware = undefined;
     store = undefined;
-    recoveredStore = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });
-
-    const output: string[] = [];
-    const errors: string[] = [];
-    const exitCode = await runReconcileCli(['--yes', '--operation-id', capturedOperationId!], {
-      store: recoveredStore,
-      operator: 'ci-auto-memory-e2e',
-      minAgeMs: 0,
-      io: { out: (line) => output.push(line), err: (line) => errors.push(line) },
+    const childScript = [
+      "import { createDedupStore } from './src/lib/dedup-store.ts';",
+      "import { runReconcileCli } from './src/cli/dedup-reconcile.ts';",
+      "const [dbPath, operationId] = process.argv.slice(1);",
+      "const store = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });",
+      "try { process.exitCode = await runReconcileCli(['--yes', '--operation-id', operationId], { store, operator: 'ci-auto-memory-e2e', minAgeMs: 0 }); }",
+      "finally { store.close(); }",
+    ].join('\\n');
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', '--input-type=module', '-e', childScript, dbPath, capturedOperationId!],
+      {
+        cwd: process.cwd(),
+        env: { ...process.env, BRAIN_API_URL: baseUrl!, BRAIN_API_KEY: token! },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let childOutput = '';
+    let childErrors = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { childOutput += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { childErrors += chunk; });
+    const childExitCode = await new Promise<number>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code) => resolve(code ?? -1));
     });
+    expect(childExitCode, childErrors + childOutput).toBe(0);
+    expect(childOutput).toContain('verified Backend receipt');
 
-    expect(exitCode, errors.join('\\n')).toBe(0);
+    // Verify the independently restarted process durably reconciled the exact claim.
+    recoveredStore = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });
     expect(recoveredStore.status(expectedHash)).toBe('committed');
     expect(recoveredStore.unknownStats().count).toBe(0);
     expect(recoveredStore.listResolutions()).toMatchObject([{
       outcome: 'stored',
       operator: 'ci-auto-memory-e2e',
     }]);
-    expect(output.join('\\n')).toContain('verified Backend receipt');
 
     // A fresh middleware instance must recognize the recovered local commit
     // and must not issue a second POST for the same interaction.
