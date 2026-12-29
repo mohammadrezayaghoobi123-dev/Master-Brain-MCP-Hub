@@ -130,7 +130,7 @@ describe('SQLite witness protocol process restart', () => {
       digest: 'genesis',
     });
     restartedReplica.restorePending(pending);
-    await restartedReplica.recover();
+    await restartedReplica.recover((transitionId, receipt) => journal!.recordWitnessCommit(transitionId, receipt));
 
     expect(restartedReplica.protectedRead()).toEqual({
       sequence: 1,
