@@ -160,6 +160,11 @@ describe('SQLiteDedupStore integration', () => {
       expect(store.backend).toBe('sqlite');
       expect(existsSync(join(dir, 'deferred'))).toBe(false);
       expect(existsSync(dbPath)).toBe(false);
+
+      store.bindTenant('org-lazy-open', 'project-lazy-open');
+      expect(existsSync(join(dir, 'deferred'))).toBe(true);
+      expect(existsSync(dbPath)).toBe(true);
+      expect(store.size()).toBe(0);
     } finally {
       store?.close();
       if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
