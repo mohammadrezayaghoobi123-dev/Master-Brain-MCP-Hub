@@ -199,6 +199,20 @@ export class MonotonicWitness {
 
   verifyProof(proof: TransitionProof): void {
     this.assertAvailable();
+    if (
+      typeof proof !== 'object' || proof === null ||
+      typeof proof.tenant !== 'string' || !proof.tenant ||
+      typeof proof.transitionId !== 'string' || !proof.transitionId ||
+      !Number.isSafeInteger(proof.previousSequence) || proof.previousSequence < 0 ||
+      typeof proof.previousDigest !== 'string' || !proof.previousDigest ||
+      !Number.isSafeInteger(proof.nextSequence) ||
+      proof.nextSequence !== proof.previousSequence + 1 ||
+      typeof proof.nextDigest !== 'string' || !proof.nextDigest ||
+      typeof proof.signature !== 'string' || !proof.signature
+    ) {
+      throw new ProtocolError('INVALID_PROOF', 'Witness rejected a malformed transition proof');
+    }
+
     const { signature, ...unsigned } = proof;
     const payload = proofPayload(unsigned);
     if (proof.tenant !== this.tenant || signature !== `TEST_ONLY:${payload}`) {
