@@ -160,3 +160,15 @@ The isolated PR #109 implementation now adds a `requireTenantBinding` policy to 
 - Integration/backend contract, DNS classification, and P1 release-gate jobs remained skipped.
 
 This closes an application-level caller-bypass gap. It does not prevent a privileged local actor from replacing or editing the SQLite file/schema, nor does it provide independent cryptographic tamper/rollback evidence. Independent signer/witness qualification and the async transition coordinator remain proposed/blocked.
+
+
+### Production policy hardening: non-overridable tenant binding (2026-12-29)
+
+A follow-up hostile test showed that an explicit `requireTenantBinding: false` option could override the production default. The factory policy has been tightened to:
+
+`NODE_ENV === 'production' || requireTenantBinding === true`
+
+Thus production always enforces the storage-level binding requirement; the option can opt non-production environments into the guard but cannot opt production out.
+
+- TDD RED run `52613233068`, exact test commit `170c4b97256511a1e2200e6183a92d600acf8c6a`: Node 22.14, 24, and 26 all reproduced the override.
+- Exact fixed implementation HEAD `9c45154f06d6d0c251bbe2ec8abf5c63f6329db5`; exact-head CI run `52613356035` completed successfully with 377 passed / 12 skipped on all three Node versions. Type check, lint, native SQLite smoke, build, Node 24 10,000-row benchmark, and npm audit succeeded.
