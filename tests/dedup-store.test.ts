@@ -125,7 +125,7 @@ describe('SQLiteDedupStore integration', () => {
     const dbPath = join(dir, 'dedup.sqlite');
     const previousNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
-    const store = createDedupStore(dbPath, { requireSqlite: true });
+    const store = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: false });
     try {
       expect(store.backend).toBe('sqlite');
       expect(() => store.size()).toThrow(/tenant binding is required/);
