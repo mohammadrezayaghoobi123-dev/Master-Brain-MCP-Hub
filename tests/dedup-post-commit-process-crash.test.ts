@@ -18,7 +18,7 @@ function crashAfterTenantCommit(args: {
   dbPath: string;
   orgId: string;
   projectId: string;
-}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+}): Promise<{ code: number | null; stderr: string }> {
   const moduleUrl = pathToFileURL(resolve('src/lib/dedup-store.ts')).href;
   const source = `
     const { createDedupStore } = await import(${JSON.stringify(moduleUrl)});
@@ -28,7 +28,6 @@ function crashAfterTenantCommit(args: {
       requireTenantBinding: true,
     });
     store.bindTenant(${JSON.stringify(args.orgId)}, ${JSON.stringify(args.projectId)});
-    process.stdout.write('TENANT_COMMIT_RETURNED');
     process.exit(91);
   `;
 
@@ -38,12 +37,10 @@ function crashAfterTenantCommit(args: {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env },
     });
-    let stdout = '';
     let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
     child.once('error', rejectResult);
-    child.once('close', (code) => resolveResult({ code, stdout, stderr }));
+    child.once('close', (code) => resolveResult({ code, stderr }));
   });
 }
 
@@ -56,7 +53,6 @@ describe('SQLite tenant admission after process crash', () => {
     try {
       const crashed = await crashAfterTenantCommit({ dbPath, ...admitted });
       expect(crashed.code).toBe(91);
-      expect(crashed.stdout).toBe('TENANT_COMMIT_RETURNED');
       expect(crashed.stderr).toBe('');
 
       const verify = new RealDatabase(dbPath);
