@@ -44,10 +44,10 @@ describe('SQLite witness protocol process restart', () => {
       'const temporaryPath = process.argv[3] + ".tmp";',
       'writeFileSync(temporaryPath, JSON.stringify(snapshot), { mode: 0o600 });',
       'renameSync(temporaryPath, process.argv[3]);',
-      "writeSync(3, 'WITNESS_COMMITTED\\n');",
+      "writeSync(3, 'WITNESS_COMMITTED\n');",
       'const wait = new Int32Array(new SharedArrayBuffer(4));',
       'while (true) Atomics.wait(wait, 0, 0, 1000);',
-    ].join('\\n'), 'utf8');
+    ].join('\n'), 'utf8');
 
     const child = spawn(
       process.execPath,
@@ -79,11 +79,11 @@ describe('SQLite witness protocol process restart', () => {
         };
         barrier.on('data', (chunk: Buffer | string) => {
           barrierOutput += chunk.toString();
-          if (barrierOutput.includes('WITNESS_COMMITTED\\n')) finish();
+          if (barrierOutput.includes('WITNESS_COMMITTED\n')) finish();
         });
         child.once('error', (error) => finish(error));
         child.once('close', (code, signal) => {
-          if (!barrierOutput.includes('WITNESS_COMMITTED\\n')) {
+          if (!barrierOutput.includes('WITNESS_COMMITTED\n')) {
             finish(new Error(
               'Writer exited before witness commit barrier: code=' + code +
               ' signal=' + signal + ' stderr=' + stderr,
