@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/hub-backend-operation-api-20261229
+      - fix/hub-auto-memory-terminal-reconciliation-20261229
   workflow_dispatch:
 
 permissions:
