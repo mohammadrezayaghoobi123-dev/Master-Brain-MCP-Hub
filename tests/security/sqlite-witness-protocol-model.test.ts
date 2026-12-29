@@ -217,4 +217,30 @@ describe('SQLite witness protocol reference model', () => {
     expect(replica.protectedRead()).toEqual({ sequence: 3, digest: 'digest-3' });
     expect(witness.readCheckpoint()).toEqual({ sequence: 3, digest: 'digest-3' });
   });
+  it('fails closed when the witness has advanced beyond the pending transition being recovered', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const interrupted = new LocalReplica(witness);
+
+    await expect(interrupted.transition({
+      transitionId: 'tx-recovery-stale-1',
+      nextDigest: 'digest-1',
+      crashAt: 'after-witness',
+    })).rejects.toMatchObject({ code: 'INJECTED_CRASH' });
+
+    const laterWriter = new LocalReplica(witness);
+    await laterWriter.transition({
+      transitionId: 'tx-recovery-later-2',
+      nextDigest: 'digest-2',
+    });
+
+    await expect(interrupted.recover()).rejects.toMatchObject({
+      code: 'WITNESS_AHEAD_OF_PENDING',
+    });
+    expect(interrupted.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(() => interrupted.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
+    expect(witness.readCheckpoint()).toEqual({ sequence: 2, digest: 'digest-2' });
+  });
+
 });
