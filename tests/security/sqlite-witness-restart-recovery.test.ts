@@ -62,7 +62,7 @@ describe('SQLite witness recovery after application process restart', () => {
       sequence: 0,
       digest: 'genesis',
     });
-    restarted.restorePending(JSON.parse(durablePending!.proof));
+    restarted.restorePending(durablePending);
 
     await expect(restarted.recover()).resolves.toEqual({
       sequence: 1,
@@ -120,4 +120,46 @@ describe('SQLite witness recovery after application process restart', () => {
       expect.objectContaining({ code: 'PENDING_TRANSITION' }),
     );
   });
+  it('rejects SQLite journal metadata that disagrees with its persisted proof', async () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-witness-restart-row-mismatch-'));
+    const databasePath = join(directory, 'pending.sqlite');
+    const witness = new MonotonicWitness('tenant-restart-row', 'genesis');
+    const proof = witness.proofFor({
+      transitionId: 'tx-restart-row-mismatch',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-after-row-mismatch',
+    });
+
+    journal = new SQLitePendingJournal(databasePath);
+    journal.stage({
+      tenant: 'different-tenant',
+      transitionId: proof.transitionId,
+      previousSequence: proof.previousSequence,
+      previousDigest: proof.previousDigest,
+      nextSequence: proof.nextSequence,
+      nextDigest: proof.nextDigest,
+      proof: JSON.stringify(proof),
+    });
+    witness.advanceCheckpoint(proof);
+    journal.close();
+    journal = new SQLitePendingJournal(databasePath);
+
+    const durablePending = journal.get(proof.transitionId);
+    expect(durablePending).toBeDefined();
+    const restarted = new LocalReplica(witness, {
+      sequence: 0,
+      digest: 'genesis',
+    });
+
+    expect(() => restarted.restorePending(durablePending)).toThrowError(
+      expect.objectContaining({ code: 'PENDING_RECORD_MISMATCH' }),
+    );
+    expect(restarted.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(() => restarted.protectedRead()).toThrowError(
+      expect.objectContaining({ code: 'CHECKPOINT_MISMATCH' }),
+    );
+  });
+
 });
