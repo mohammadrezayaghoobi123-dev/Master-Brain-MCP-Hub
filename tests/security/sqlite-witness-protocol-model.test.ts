@@ -243,4 +243,14 @@ describe('SQLite witness protocol reference model', () => {
     expect(witness.readCheckpoint()).toEqual({ sequence: 2, digest: 'digest-2' });
   });
 
+  it('rejects malformed persisted witness snapshot entries with a typed fail-closed error', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const snapshot = witness.exportSnapshot();
+    (snapshot.transitions as unknown[]).push(null);
+
+    expect(() => new MonotonicWitness('tenant-a', 'genesis', snapshot)).toThrow(
+      expect.objectContaining({ code: 'INVALID_WITNESS_SNAPSHOT' }),
+    );
+  });
+
 });
