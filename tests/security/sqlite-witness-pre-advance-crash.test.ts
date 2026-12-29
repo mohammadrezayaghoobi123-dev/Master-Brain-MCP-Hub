@@ -40,10 +40,10 @@ describe('SQLite PENDING recovery when process dies before witness advance', () 
       'const journal = new SQLitePendingJournal(process.argv[2]);',
       "journal.stage({ tenant: proof.tenant, transitionId: proof.transitionId, previousSequence: proof.previousSequence, previousDigest: proof.previousDigest, nextSequence: proof.nextSequence, nextDigest: proof.nextDigest, proof: JSON.stringify(proof) });",
       'writeFileSync(process.argv[3], JSON.stringify(witness.exportSnapshot()), { mode: 0o600 });',
-      "writeSync(3, 'PENDING_DURABLE_WITNESS_UNCHANGED\\n');",
+      "writeSync(3, 'PENDING_DURABLE_WITNESS_UNCHANGED\n');",
       'const wait = new Int32Array(new SharedArrayBuffer(4));',
       'while (true) Atomics.wait(wait, 0, 0, 1000);',
-    ].join('\\n'), 'utf8');
+    ].join('\n'), 'utf8');
 
     const child = spawn(
       process.execPath,
@@ -75,11 +75,11 @@ describe('SQLite PENDING recovery when process dies before witness advance', () 
         };
         barrier.on('data', (chunk: Buffer | string) => {
           barrierOutput += chunk.toString();
-          if (barrierOutput.includes('PENDING_DURABLE_WITNESS_UNCHANGED\\n')) finish();
+          if (barrierOutput.includes('PENDING_DURABLE_WITNESS_UNCHANGED\n')) finish();
         });
         child.once('error', (error) => finish(error));
         child.once('close', (code, signal) => {
-          if (!barrierOutput.includes('PENDING_DURABLE_WITNESS_UNCHANGED\\n')) {
+          if (!barrierOutput.includes('PENDING_DURABLE_WITNESS_UNCHANGED\n')) {
             finish(new Error(
               'Writer exited before durable PENDING barrier: code=' + code +
               ' signal=' + signal + ' stderr=' + stderr,
