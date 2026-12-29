@@ -178,18 +178,44 @@ export class LocalReplica {
   }
 
   /**
-   * Restore a test-only PENDING proof from the durable journal after restart.
-   * The witness receipt is still authoritative; recover() must verify the
-   * exact transition and current checkpoint before any local promotion.
+   * Restore a test-only PENDING journal row after restart.
+   * Journal metadata must exactly match the serialized proof; recover() then
+   * independently revalidates the proof and witness receipt before promotion.
    */
   restorePending(value: unknown): void {
     if (this.pending) {
       throw new ProtocolError('PENDING_TRANSITION', 'A pending transition is already loaded');
     }
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      throw new ProtocolError('INVALID_PENDING_RECORD', 'Persisted pending proof must be an object');
+      throw new ProtocolError('INVALID_PENDING_RECORD', 'Persisted pending journal row must be an object');
     }
-    const candidate = value as Partial<TransitionProof>;
+
+    const record = value as Partial<PendingRecord>;
+    if (
+      record.status !== 'PENDING' ||
+      typeof record.tenant !== 'string' || !record.tenant ||
+      typeof record.transitionId !== 'string' || !record.transitionId ||
+      !Number.isSafeInteger(record.previousSequence) || record.previousSequence! < 0 ||
+      typeof record.previousDigest !== 'string' || !record.previousDigest ||
+      !Number.isSafeInteger(record.nextSequence) ||
+      record.nextSequence !== record.previousSequence! + 1 ||
+      typeof record.nextDigest !== 'string' || !record.nextDigest ||
+      typeof record.proof !== 'string' || !record.proof
+    ) {
+      throw new ProtocolError('INVALID_PENDING_RECORD', 'Persisted pending journal row has an invalid shape');
+    }
+
+    let candidate: Partial<TransitionProof>;
+    try {
+      const parsed: unknown = JSON.parse(record.proof);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error('proof must be an object');
+      }
+      candidate = parsed as Partial<TransitionProof>;
+    } catch {
+      throw new ProtocolError('INVALID_PENDING_RECORD', 'Persisted pending proof is not valid JSON');
+    }
+
     if (
       typeof candidate.tenant !== 'string' || !candidate.tenant ||
       typeof candidate.transitionId !== 'string' || !candidate.transitionId ||
@@ -202,6 +228,18 @@ export class LocalReplica {
     ) {
       throw new ProtocolError('INVALID_PENDING_RECORD', 'Persisted pending proof has an invalid shape');
     }
+
+    if (
+      record.tenant !== candidate.tenant ||
+      record.transitionId !== candidate.transitionId ||
+      record.previousSequence !== candidate.previousSequence ||
+      record.previousDigest !== candidate.previousDigest ||
+      record.nextSequence !== candidate.nextSequence ||
+      record.nextDigest !== candidate.nextDigest
+    ) {
+      throw new ProtocolError('PENDING_RECORD_MISMATCH', 'SQLite pending metadata does not match its serialized proof');
+    }
+
     this.pending = { proof: candidate as TransitionProof };
   }
 
