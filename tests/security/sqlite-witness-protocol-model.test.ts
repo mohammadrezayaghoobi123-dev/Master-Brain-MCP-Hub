@@ -253,4 +253,12 @@ describe('SQLite witness protocol reference model', () => {
     );
   });
 
+  it('rejects an explicitly null persisted witness snapshot instead of silently resetting to genesis', () => {
+    expect(() => new MonotonicWitness(
+      'tenant-a',
+      'genesis',
+      null as unknown as import('./sqlite-witness-protocol-model.js').WitnessSnapshot,
+    )).toThrow(expect.objectContaining({ code: 'INVALID_WITNESS_SNAPSHOT' }));
+  });
+
 });
