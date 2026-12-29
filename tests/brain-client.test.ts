@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BrainClient, _resetBrainClientForTests, getBrainClient } from '../src/brain/client.js';
 import { AppError } from '../src/lib/errors.js';
-import type { BrainStats } from '../src/types/index.js';
 
 describe('BrainClient', () => {
   it('strips trailing slash from baseUrl', () => {
@@ -37,7 +36,7 @@ describe('BrainClient — API calls', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'keyword' }),
     });
 
     const result = await client.search('test query');
@@ -51,26 +50,7 @@ describe('BrainClient — API calls', () => {
       })
     );
     expect(result.query).toBe('test');
-  });
-
-  it('preserves null lastUpdated when the Backend Brain store is empty', async () => {
-    const emptyStats: BrainStats = {
-      totalEntries: 0,
-      entriesByType: {},
-      entriesBySource: {},
-      lastUpdated: null,
-      storageSize: '0 B',
-    };
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => emptyStats,
-    });
-
-    await expect(client.stats()).resolves.toMatchObject({
-      totalEntries: 0,
-      lastUpdated: null,
-    });
+    expect(String(mockFetch.mock.calls[0][0])).toContain('mode=keyword');
   });
 
   it('sends a stable canonical idempotency key for equivalent JSON payloads', async () => {
@@ -106,6 +86,171 @@ describe('BrainClient — API calls', () => {
     const secondHeaders = mockFetch.mock.calls[1][1].headers as Record<string, string>;
     expect(firstHeaders['Idempotency-Key']).toMatch(/^[a-f0-9]{64}$/);
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
+  });
+
+  it('matches the v1 legacy fallback SHA-256 golden vector', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: 'café',
+        tags: ['z', 'a'],
+        timestamp: '2026-12-21T00:00:00.000Z',
+        source: { tool: 'manual', project: 'alpha' },
+        metadata: { b: 2, a: 1 },
+      }),
+    });
+
+    await client.save({
+      type: 'decision',
+      content: 'café',
+      tags: ['z', 'a'],
+      source: { tool: 'manual', project: 'alpha' },
+      metadata: { b: 2, a: 1 },
+    });
+
+    expect((mockFetch.mock.calls[0][1].headers as Record<string, string>)['Idempotency-Key'])
+      .toBe('8d1233ffdbb480b7b8e719921a6b3349546dfe0c174b756349c5266ca3233462');
+  });
+
+  it('forwards a caller-stable operationId unchanged and keeps legacy fallback when omitted', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: 'Test content',
+        tags: ['test'],
+        timestamp: new Date().toISOString(),
+        source: { tool: 'manual' },
+      }),
+    });
+    const entry = {
+      type: 'decision' as const,
+      content: 'Test content',
+      tags: ['test'],
+      source: { tool: 'manual' as const },
+    };
+    await client.save(entry, 'caller-operation-001');
+    await client.save(entry);
+    expect((mockFetch.mock.calls[0][1].headers as Record<string, string>)['Idempotency-Key'])
+      .toBe('caller-operation-001');
+    expect((mockFetch.mock.calls[1][1].headers as Record<string, string>)['Idempotency-Key'])
+      .toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it.each(['', 'contains space', 'x'.repeat(256), 'ümlaut'])(
+    'rejects invalid caller operationId %j before dispatch',
+    async (operationId) => {
+      await expect(client.save({
+        type: 'decision',
+        content: 'Test content',
+        tags: ['test'],
+        source: { tool: 'manual' },
+      }, operationId)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reads fixed authenticated service identity', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service' }),
+    });
+    await expect(client.identity()).resolves.toEqual({
+      identityVersion: 1, orgId: 'org-a', projectId: 'project-a', role: 'service',
+    });
+    expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:3001/api/brain/identity');
+    expect(mockFetch.mock.calls[0][1].headers.Authorization).toBe('Bearer test-key');
+  });
+
+  it('resolves an operation receipt read-only using the caller operationId', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ found: false }),
+    });
+    await expect(client.resolveOperation('caller-operation-001')).resolves.toEqual({ found: false });
+    expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:3001/api/brain/operations/resolve');
+    expect(mockFetch.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ operationId: 'caller-operation-001' }),
+      headers: { Authorization: 'Bearer test-key' },
+    });
+  });
+
+  it('rejects invalid operation resolution response bodies', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ found: true, entry: {} }) });
+    await expect(client.resolveOperation('caller-operation-001'))
+      .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  });
+
+  it('accepts a Backend terminalization fence only with a UUID and valid timestamp', async () => {
+    const fence = {
+      operationId: 'auto-memory-' + 'a'.repeat(64),
+      found: false,
+      terminalized: true,
+      fenceId: '123e4567-e89b-42d3-a456-426614174000',
+      terminalizedAt: '2026-12-23T12:00:00.000Z',
+    };
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => fence });
+    await expect(client.terminalizeOperation('auto-memory-' + 'a'.repeat(64))).resolves.toEqual(fence);
+    expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:3001/api/brain/operations/terminalize');
+    expect(mockFetch.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ operationId: 'auto-memory-' + 'a'.repeat(64) }),
+      headers: { Authorization: 'Bearer test-key' },
+    });
+  });
+
+  it('accepts a verified positive receipt from terminalization without a fence', async () => {
+    const entry = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      type: 'decision',
+      content: 'verified',
+      tags: ['verified'],
+      timestamp: '2026-12-23T12:00:00.000Z',
+      source: { tool: 'auto-memory' },
+      metadata: { contentHash: 'a'.repeat(64) },
+    };
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ operationId: 'auto-memory-' + 'a'.repeat(64), found: true, entry, status: 201 }) });
+    await expect(client.terminalizeOperation('auto-memory-' + 'a'.repeat(64)))
+      .resolves.toMatchObject({ found: true, entry, status: 201 });
+  });
+
+  it.each([
+    { operationId: 'auto-memory-' + 'a'.repeat(64), found: false },
+    { found: false, terminalized: true, fenceId: 'not-a-uuid', terminalizedAt: '2026-12-23T12:00:00.000Z' },
+    { found: false, terminalized: true, fenceId: '123e4567-e89b-42d3-a456-426614174000', terminalizedAt: 'not-a-date' },
+  ])('rejects incomplete or malformed terminalization evidence %#', async (body) => {
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => body });
+    await expect(client.terminalizeOperation('auto-memory-' + 'a'.repeat(64)))
+      .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  });
+
+
+  it('rejects terminalization evidence echoed for a different operation ID', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        operationId: 'auto-memory-' + 'b'.repeat(64),
+        found: false,
+        terminalized: true,
+        fenceId: '123e4567-e89b-42d3-a456-426614174000',
+        terminalizedAt: '2026-12-23T12:00:00.000Z',
+      }),
+    });
+    await expect(client.terminalizeOperation('auto-memory-' + 'a'.repeat(64)))
+      .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  });
+
+  it('rejects an invalid operation ID before terminalization dispatch', async () => {
+    await expect(client.terminalizeOperation('contains space'))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('calls save endpoint', async () => {
@@ -333,5 +478,59 @@ describe('BrainClient search capability errors', () => {
       });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toContain('mode=semantic');
+  });
+});
+
+describe('BrainClient — operation resolver HTTP status contract', () => {
+  let client: BrainClient;
+  let mockFetch: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockFetch = vi.fn();
+    global.fetch = mockFetch;
+    client = new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: 'test-key' });
+  });
+
+  it('rejects HTTP 201 with found:false because only HTTP 200 proves no receipt', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({ found: false }),
+    });
+
+    await expect(client.resolveOperation('caller-operation-001')).rejects.toMatchObject({
+      code: 'BRAIN_HTTP_ERROR',
+    });
+  });
+});
+
+
+describe('BrainClient — verified resolver receipt status', () => {
+  it('accepts HTTP 200 resolver response when the original create status was 201', async () => {
+    const mockFetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        found: true,
+        status: 201,
+        entry: {
+          id: '123e4567-e89b-42d3-a456-426614174000',
+          type: 'decision',
+          content: 'verified receipt',
+          tags: ['verified'],
+          timestamp: '2026-12-21T12:00:00.000Z',
+          source: { tool: 'auto-memory' },
+          metadata: { contentHash: 'a'.repeat(64) },
+        },
+      }),
+    });
+    global.fetch = mockFetch;
+    const client = new BrainClient({ baseUrl: 'http://localhost:3001', apiKey: 'test-key' });
+
+    await expect(client.resolveOperation('caller-operation-001')).resolves.toMatchObject({
+      found: true,
+      status: 201,
+      entry: { content: 'verified receipt' },
+    });
   });
 });

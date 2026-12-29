@@ -3,8 +3,8 @@
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
 > Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Präzisierung wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
 
-**Version:** 1.2.0  
-**Letzte Änderung:** 2026-12-09
+**Version:** 1.3.0  
+**Letzte Änderung:** 2026-12-29
 **Änderungsfreigabe:** project owner (explicit authorization)  
 **Conformance-Hinweis:** Dieses Dokument definiert die erwartete Hub↔Backend-Schnittstelle. Es beweist nicht, dass ein bestimmter deployed Backend-Endpoint diese Spezifikation erfüllt; dafür ist ein separater, gegen eine identifizierte Backend-Version ausgeführter Contract-Test erforderlich.
 
@@ -36,6 +36,7 @@
 | 404 | Not Found |
 | 429 | Too Many Requests |
 | 500 | Internal Server Error |
+| 503 | Service identity unavailable |
 | 501 | Capability not implemented / unavailable |
 
 For `POST /api/brain/entries`, only **200** and **201** are documented success statuses. A generic 2xx status is not sufficient to confirm persistence: 202 does not confirm that the write is complete, and 204 provides no `BrainEntry` representation.
@@ -53,6 +54,30 @@ For `POST /api/brain/entries`, only **200** and **201** are documented success s
   "version": "1.0.0"
 }
 ```
+
+### GET /api/brain/identity
+**Auth:** Required Bearer token. Returns the fixed service identity configured for this single-tenant Backend deployment.
+- Required Backend environment: `BRAIN_API_ORG_ID` and `BRAIN_API_PROJECT_ID`.
+- **Response 200:** `{ "identityVersion": 1, "orgId": "...", "projectId": "...", "role": "service" }`.
+- **Response 503:** `{ "error": "SERVICE_IDENTITY_UNAVAILABLE" }` if either configured scope identifier is missing or invalid.
+- One Backend deployment represents one organization/project scope. This API does not claim shared-process multi-tenant isolation.
+
+### POST /api/brain/operations/resolve
+**Auth:** Required Bearer token. Read-only lookup for the exact `operationId` used as the BrainEntry `Idempotency-Key`.
+- Request: `{ "operationId": "..." }`; 1–255 printable non-space ASCII characters.
+- **Response 200, absent:** `{ "found": false }`. This is observational only and MUST NOT be treated as proof that an in-flight write cannot still commit.
+- **Response 200, present:** `{ "found": true, "status": 201, "entry": BrainEntry }`.
+- **Response 400:** invalid request. **Response 500:** database or malformed receipt failure.
+- This route never creates a fence or changes operation state.
+
+### POST /api/brain/operations/terminalize
+**Auth:** Required Bearer token. Atomically fences an operation without a committed receipt, or returns its positive receipt.
+- Request: `{ "operationId": "..." }`; validation matches the resolve endpoint.
+- This route and `POST /api/brain/entries` serialize on the same PostgreSQL operation-registry row inside their transactions.
+- **Positive receipt:** `200 { "operationId": "...", "found": true, "status": 201, "entry": BrainEntry }`.
+- **No receipt:** `200 { "operationId": "...", "found": false, "terminalized": true, "fenceId": "UUID", "terminalizedAt": "ISO-8601" }`.
+- Repeated terminalization returns the same fence ID and timestamp. A later keyed BrainEntry write is rejected with `409`.
+- An observational `found:false` from the resolve endpoint never releases local UNKNOWN state. Only a valid terminalization fence can authorize a negative release.
 
 ### POST /api/brain/entries
 **Auth:** Required Bearer token  
