@@ -1114,7 +1114,7 @@ export function createDedupStore(explicitPath?: string, options: CreateDedupStor
   }
 
   try {
-    return new SqliteDedupStore(path, options.loadDriver, options.requireTenantBinding ?? process.env.NODE_ENV === 'production');
+    return new SqliteDedupStore(path, options.loadDriver, process.env.NODE_ENV === 'production' || options.requireTenantBinding === true);
   } catch (err) {
     if (requireSqlite) {
       throw new Error(
