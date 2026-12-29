@@ -354,11 +354,6 @@ class MemoryDedupStore implements DedupStore {
 
 class SqliteDedupStore implements DedupStore {
   readonly backend = 'sqlite' as const;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private db: any;
-  private readonly requireTenantBinding: boolean;
-  private tenantBound = false;
-
   private readonly requireTenantBinding: boolean;
   private readonly dbPath: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
