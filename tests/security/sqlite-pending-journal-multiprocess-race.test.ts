@@ -26,10 +26,9 @@ describe('SQLite PENDING journal multi-process write races', () => {
     journal.close();
 
     writeFileSync(childScriptPath, [
-      "import { writeSync } from 'node:fs';",
       `const { SQLitePendingJournal } = await import(${JSON.stringify(helperUrl)});`,
       'const journal = new SQLitePendingJournal(process.argv[2]);',
-      "writeSync(3, 'READY\\n');",
+      "process.stdout.write('READY\\n');",
       "process.stdin.once('data', () => {",
       '  try {',
       '    journal.stage(JSON.parse(process.argv[3]));',
@@ -58,40 +57,34 @@ describe('SQLite PENDING journal multi-process write races', () => {
       const child = spawn(
         process.execPath,
         ['--import', 'tsx', childScriptPath, databasePath, JSON.stringify(payload)],
-        { cwd: process.cwd(), stdio: ['pipe', 'pipe', 'pipe', 'pipe'] },
+        { cwd: process.cwd(), stdio: ['pipe', 'pipe', 'pipe'] },
       ) as ChildProcessWithoutNullStreams;
       const closed = once(child, 'close');
-      const barrier = child.stdio[3];
-      if (!barrier) throw new Error('Child readiness pipe was not created');
-
-      let barrierText = '';
       let stdout = '';
       let stderr = '';
-      barrier.setEncoding('utf8');
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       const ready = new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error('Child readiness timed out')), 15_000);
-        barrier.on('data', (chunk: string) => {
-          barrierText += chunk;
-          if (barrierText.includes('READY\\n')) {
+        const timeout = setTimeout(() => reject(new Error('Child readiness timed out: ' + stderr)), 15_000);
+        child.stdout.on('data', (chunk: string) => {
+          stdout += chunk;
+          if (stdout.includes('READY\\n')) {
             clearTimeout(timeout);
             resolve();
           }
         });
+        child.stderr.on('data', (chunk: string) => { stderr += chunk; });
         child.once('error', (error) => {
           clearTimeout(timeout);
           reject(error);
         });
         child.once('close', (code, signal) => {
-          if (!barrierText.includes('READY\\n')) {
+          if (!stdout.includes('READY\\n')) {
             clearTimeout(timeout);
-            reject(new Error(`Child exited before readiness: code=${code} signal=${signal} stderr=${stderr}`));
+            reject(new Error('Child exited before readiness: code=' + code + ' signal=' + signal + ' stderr=' + stderr));
           }
         });
       });
-      child.stdout.on('data', (chunk: string) => { stdout += chunk; });
-      child.stderr.on('data', (chunk: string) => { stderr += chunk; });
       return {
         child,
         ready,
@@ -109,7 +102,7 @@ describe('SQLite PENDING journal multi-process write races', () => {
       const results = await Promise.all(racers.map((racer) => racer.result()));
 
       expect(results.map((result) => result.code)).toEqual([0, 0]);
-      const outcomes = results.map((result) => result.stdout.trim());
+      const outcomes = results.map((result) => result.stdout.split('\\n').find((line) => line.startsWith('RESULT:')) ?? '');
       expect(outcomes.filter((value) => value === 'RESULT:OK')).toHaveLength(1);
       expect(outcomes.filter((value) => value === 'RESULT:ERR:TRANSITION_ID_CONFLICT')).toHaveLength(1);
       expect(results.map((result) => result.stderr).join('\n')).toBe('');
