@@ -119,7 +119,7 @@ describe('SQLite PENDING recovery when process dies before witness advance', () 
     });
     restartedReplica.restorePending(pending);
 
-    await expect(restartedReplica.recover()).resolves.toEqual({
+    await expect(restartedReplica.recover((transitionId, receipt) => journal!.recordWitnessCommit(transitionId, receipt))).resolves.toEqual({
       sequence: 1,
       digest: 'digest-replayed-after-crash',
     });
