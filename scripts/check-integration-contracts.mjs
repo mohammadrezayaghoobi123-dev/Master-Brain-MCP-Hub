@@ -141,6 +141,7 @@ async function main() {
 
   assertSchemaMatches(dataContract, dedupSource, 'content_hashes');
   assertSchemaMatches(dataContract, dedupSource, 'unknown_resolutions');
+  assertSchemaMatches(dataContract, dedupSource, 'dedup_scope');
   verifySchemaCheckerSensitivity(dataContract, dedupSource);
   assertContains(dataContract, 'resolve_not_before', 'data_contract.md safety semantics');
 

@@ -109,7 +109,10 @@ CREATE TABLE unknown_resolutions (
   hash_prefix TEXT NOT NULL,
   outcome TEXT NOT NULL, -- not_stored | stored
   operator TEXT NOT NULL,
-  note TEXT
+  note TEXT,
+  backend_operation_id TEXT,
+  backend_fence_id TEXT,
+  backend_terminalized_at TEXT
 );
 ```
 
