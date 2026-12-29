@@ -540,15 +540,6 @@ class SqliteDedupStore implements DedupStore {
     }
   }
 
-  private assertTenantBound(): void {
-    const binding = this.db
-      .prepare('SELECT 1 AS bound FROM dedup_scope WHERE singleton = 1')
-      .get() as { bound: number } | undefined;
-    if (!binding) {
-      throw new Error('[DedupStore] tenant binding is required before accessing SQLite state');
-    }
-  }
-
   has(hash: string): boolean {
     return this.status(hash) !== null;
   }
