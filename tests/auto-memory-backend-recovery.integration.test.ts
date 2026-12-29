@@ -184,4 +184,127 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
       entry: { metadata: { contentHash: expectedHash } },
     });
   });
+  it('uses an atomic Backend fence before retrying an ambiguous write with no receipt', async () => {
+    process.env.BRAIN_API_URL = baseUrl!;
+    process.env.BRAIN_API_KEY = token!;
+    _resetBrainClientForTests();
+
+    directory = mkdtempSync(join(tmpdir(), 'auto-memory-negative-fence-'));
+    const dbPath = join(directory, 'dedup.sqlite');
+    store = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });
+    const client = getBrainClient();
+    const identity = await client.identity();
+    expect(identity).toMatchObject({ orgId, projectId, role: 'service' });
+
+    const marker = `auto-memory-negative-fence-${randomUUID()}`;
+    const request = `${marker}-request`;
+    const responseText = `${marker}-response`;
+    const expectedHash = contentHash(request + '\\n---\\n' + responseText);
+    const analysis = {
+      isImportant: true,
+      type: 'decision' as const,
+      summary: marker,
+      tags: ['auto-memory', 'negative-fence-recovery'],
+      confidence: 1,
+      context: 'End-to-end negative terminalization and safe retry',
+    };
+
+    const operationIds: string[] = [];
+    originalFetch = global.fetch;
+    global.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/brain/entries' && init?.method === 'POST') {
+        const id = new Headers(init.headers).get('Idempotency-Key');
+        if (id) operationIds.push(id);
+        if (operationIds.length === 1) {
+          // The transport outcome is ambiguous to the caller, while this test
+          // deliberately withholds the request from Backend: no receipt exists.
+          const cause = Object.assign(new Error('simulated reset before remote dispatch'), { code: 'ECONNRESET' });
+          throw Object.assign(new Error('simulated ambiguous write outcome'), { cause });
+        }
+      }
+      return originalFetch!(input, init);
+    };
+
+    middleware = new AutoMemoryMiddleware({ enabled: true }, store);
+    vi.spyOn(middleware as unknown as { analyzeImportance: (request: string, response: string) => Promise<typeof analysis> }, 'analyzeImportance').mockResolvedValue(analysis);
+    await expect(middleware.processInteraction(request, responseText, {
+      tool: 'manual',
+      project: 'master-brain-auto-memory-e2e',
+      session_id: marker,
+    })).rejects.toMatchObject({ code: 'BRAIN_UNREACHABLE' });
+
+    expect(operationIds).toHaveLength(1);
+    expect(operationIds[0]).toMatch(/^auto-memory-[0-9a-f]{64}$/);
+    expect(store.status(expectedHash)).toBe('unknown');
+    expect(store.listUnknown(10)).toMatchObject([{ operationId: operationIds[0] }]);
+
+    middleware.close();
+    middleware = undefined;
+    store = undefined;
+
+    const childScript = [
+      "import { createDedupStore } from './src/lib/dedup-store.ts';",
+      "import { runReconcileCli } from './src/cli/dedup-reconcile.ts';",
+      "const [dbPath, operationId] = process.argv.slice(1);",
+      "const store = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });",
+      "const now = Date.now() + 60000;",
+      "try { process.exitCode = await runReconcileCli(['--yes', '--operation-id', operationId], { store, operator: 'ci-auto-memory-negative-e2e', minAgeMs: 0, now }); }",
+      "finally { store.close(); }",
+    ].join('\n');
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', '--input-type=module', '-e', childScript, dbPath, operationIds[0]],
+      {
+        cwd: process.cwd(),
+        env: { ...process.env, BRAIN_API_URL: baseUrl!, BRAIN_API_KEY: token! },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let childOutput = '';
+    let childErrors = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { childOutput += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { childErrors += chunk; });
+    const childExitCode = await new Promise<number>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code) => resolve(code ?? -1));
+    });
+    expect(childExitCode, childErrors + childOutput).toBe(0);
+    expect(childOutput).toContain('Backend fence');
+
+    recoveredStore = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });
+    recoveredStore.bindTenant(identity.orgId, identity.projectId);
+    expect(recoveredStore.status(expectedHash)).toBeNull();
+    expect(recoveredStore.unknownStats().count).toBe(0);
+    expect(recoveredStore.listResolutions()).toMatchObject([{
+      outcome: 'not_stored',
+      operator: 'ci-auto-memory-negative-e2e',
+      backendOperationId: operationIds[0],
+    }]);
+    const oldFence = recoveredStore.listResolutions()[0];
+    expect(oldFence.backendFenceId).toBeTruthy();
+
+    restarted = new AutoMemoryMiddleware({ enabled: true }, recoveredStore);
+    recoveredStore = undefined;
+    vi.spyOn(restarted as unknown as { analyzeImportance: (request: string, response: string) => Promise<typeof analysis> }, 'analyzeImportance').mockResolvedValue(analysis);
+    await expect(restarted.processInteraction(request, responseText, {
+      tool: 'manual',
+      project: 'master-brain-auto-memory-e2e',
+      session_id: marker,
+    })).resolves.toMatchObject({ saved: true });
+
+    expect(operationIds).toHaveLength(2);
+    expect(operationIds[1]).toMatch(/^auto-memory-[0-9a-f]{64}$/);
+    expect(operationIds[1]).not.toBe(operationIds[0]);
+    const persisted = await client.recent(50);
+    expect(persisted.filter((entry) => entry.content === marker)).toHaveLength(1);
+    await expect(client.save({
+      type: 'decision',
+      content: marker,
+      tags: ['auto-memory', 'negative-fence-recovery'],
+      source: { tool: 'manual', project: 'master-brain-auto-memory-e2e' },
+      metadata: { contentHash: expectedHash },
+    }, operationIds[0])).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+  });
+
 });
