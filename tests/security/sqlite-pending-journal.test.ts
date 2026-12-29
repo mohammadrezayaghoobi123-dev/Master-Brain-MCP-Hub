@@ -179,6 +179,93 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     secondaryJournal = undefined;
   });
 
+  it('preserves the committed row when the writer is killed after stage returns but before caller acknowledgement', async () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    const childScriptPath = join(directory, 'commit-before-ack.mjs');
+    const pending = {
+      tenant: 'tenant-commit-ack',
+      transitionId: 'tx-commit-before-ack-1',
+      previousSequence: 14,
+      previousDigest: 'digest-14',
+      nextSequence: 15,
+      nextDigest: 'digest-15',
+      proof: 'TEST_ONLY:commit-before-ack-proof',
+    };
+    const helperUrl = pathToFileURL(
+      join(process.cwd(), 'tests/security/sqlite-pending-journal.ts'),
+    ).href;
+
+    journal = new SQLitePendingJournal(databasePath);
+    journal.close();
+    journal = undefined;
+
+    writeFileSync(childScriptPath, [
+      "import { writeSync } from 'node:fs';",
+      `const { SQLitePendingJournal } = await import(${JSON.stringify(helperUrl)});`,
+      'const journal = new SQLitePendingJournal(process.argv[2]);',
+      'journal.stage(JSON.parse(process.argv[3]));',
+      "writeSync(3, 'STAGE_RETURNED\\n');",
+      'const wait = new Int32Array(new SharedArrayBuffer(4));',
+      'while (true) Atomics.wait(wait, 0, 0, 1000);',
+    ].join('\\n'), 'utf8');
+
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', childScriptPath, databasePath, JSON.stringify(pending)],
+      { cwd: process.cwd(), stdio: ['ignore', 'ignore', 'pipe', 'pipe'] },
+    );
+    const barrier = child.stdio[3];
+    if (!barrier) throw new Error('Child synchronization pipe was not created');
+    let barrierOutput = '';
+    let stderr = '';
+    barrier.on('data', (chunk: Buffer | string) => {
+      barrierOutput += chunk.toString();
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(`Writer did not return from stage(). stderr=${stderr}`));
+      }, 15_000);
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        if (error) reject(error);
+        else resolve();
+      };
+      barrier.on('data', () => {
+        if (barrierOutput.includes('STAGE_RETURNED\\n')) finish();
+      });
+      child.once('error', (error) => finish(error));
+      child.once('close', (code, signal) => {
+        if (!barrierOutput.includes('STAGE_RETURNED\\n')) {
+          finish(new Error(`Writer exited before stage() returned: code=${code} signal=${signal} stderr=${stderr}`));
+        }
+      });
+    });
+
+    const closed = once(child, 'close');
+    expect(child.kill('SIGKILL')).toBe(true);
+    const [exitCode, exitSignal] = await closed;
+    expect(exitCode).toBeNull();
+    expect(exitSignal).toBe('SIGKILL');
+
+    journal = new SQLitePendingJournal(databasePath);
+    const committed = { ...pending, status: 'PENDING' as const };
+    expect(journal.get(pending.transitionId)).toEqual(committed);
+    expect(journal.listPending()).toEqual([committed]);
+
+    journal.stage(pending);
+    expect(journal.get(pending.transitionId)).toEqual(committed);
+    expect(journal.listPending()).toEqual([committed]);
+  });
+
   it('leaves no PENDING row when the writer process is forcibly terminated during an uncommitted write', async () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
