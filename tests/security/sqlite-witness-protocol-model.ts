@@ -430,7 +430,7 @@ export class LocalReplica {
   async recover(
     terminalize?: (
       transitionId: string,
-      receipt: WitnessTransition,
+      receipt: WitnessTransition & { transitionId: string },
     ) => void,
   ): Promise<Checkpoint> {
     if (!this.pending) {
