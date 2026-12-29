@@ -67,6 +67,22 @@ function sameCheckpoint(a: Checkpoint, b: Checkpoint): boolean {
   return a.sequence === b.sequence && a.digest === b.digest;
 }
 
+function validateLocalCheckpoint(value: unknown, code: 'INVALID_LOCAL_CHECKPOINT' | 'INVALID_LOCAL_SNAPSHOT'): Checkpoint {
+  if (
+    typeof value !== 'object' || value === null || Array.isArray(value) ||
+    !Number.isSafeInteger((value as Checkpoint).sequence) ||
+    (value as Checkpoint).sequence < 0 ||
+    typeof (value as Checkpoint).digest !== 'string' ||
+    !(value as Checkpoint).digest
+  ) {
+    throw new ProtocolError(code, 'Local checkpoint has an invalid shape, sequence, or digest');
+  }
+  return {
+    sequence: (value as Checkpoint).sequence,
+    digest: (value as Checkpoint).digest,
+  };
+}
+
 function proofPayload(proof: Omit<TransitionProof, 'signature'>): string {
   return JSON.stringify([
     'sqlite-witness-reference-model-v1',
@@ -282,8 +298,8 @@ export class LocalReplica {
     private readonly witness: MonotonicWitness,
     initialCheckpoint?: Checkpoint,
   ) {
-    this.committed = initialCheckpoint
-      ? { ...initialCheckpoint }
+    this.committed = initialCheckpoint !== undefined
+      ? validateLocalCheckpoint(initialCheckpoint, 'INVALID_LOCAL_CHECKPOINT')
       : witness.readCheckpoint();
   }
 
@@ -292,7 +308,8 @@ export class LocalReplica {
   }
 
   restoreLocalSnapshot(snapshot: Checkpoint): void {
-    this.committed = { ...snapshot };
+    const candidate = validateLocalCheckpoint(snapshot, 'INVALID_LOCAL_SNAPSHOT');
+    this.committed = candidate;
   }
 
   /**
