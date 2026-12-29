@@ -89,7 +89,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.get(pending.transitionId)).toEqual({ ...pending, status: 'PENDING' });
     expect(journal.listPending()).toHaveLength(1);
   });
-  it('allows only one payload to claim a transition ID across independent SQLite connections', async () => {
+  it('rejects a conflicting transition ID submitted through a second SQLite connection', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
     const first = new SQLitePendingJournal(databasePath);
@@ -112,13 +112,10 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       proof: 'TEST_ONLY:proof-second',
     };
 
-    const outcomes = await Promise.allSettled([
-      Promise.resolve().then(() => first.stage(firstPayload)),
-      Promise.resolve().then(() => second.stage(secondPayload)),
-    ]);
-
-    expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(outcomes.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    first.stage(firstPayload);
+    expect(() => second.stage(secondPayload)).toThrowError(
+      expect.objectContaining({ code: 'TRANSITION_ID_CONFLICT' }),
+    );
     const stored = first.get(firstPayload.transitionId);
     expect(stored).toBeDefined();
     expect([firstPayload, secondPayload]).toContainEqual({
