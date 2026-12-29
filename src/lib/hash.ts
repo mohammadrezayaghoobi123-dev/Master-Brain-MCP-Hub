@@ -23,7 +23,7 @@ export function autoMemoryOperationId(ownerToken: string): string {
     throw new TypeError('Invalid Auto-Memory owner token');
   }
   const digest = createHash('sha256')
-    .update('master-brain-auto-memory-operation-v1\\n', 'utf8')
+    .update('master-brain-auto-memory-operation-v1\n', 'utf8')
     .update(ownerToken, 'utf8')
     .digest('hex');
   return `auto-memory-${digest}`;
