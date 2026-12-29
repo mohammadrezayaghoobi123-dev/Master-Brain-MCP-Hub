@@ -60,6 +60,7 @@ describe('SQLite PENDING journal multi-process write races', () => {
         ['--import', 'tsx', childScriptPath, databasePath, JSON.stringify(payload)],
         { cwd: process.cwd(), stdio: ['pipe', 'pipe', 'pipe', 'pipe'] },
       ) as ChildProcessWithoutNullStreams;
+      const closed = once(child, 'close');
       const barrier = child.stdio[3];
       if (!barrier) throw new Error('Child readiness pipe was not created');
 
@@ -95,7 +96,7 @@ describe('SQLite PENDING journal multi-process write races', () => {
         child,
         ready,
         result: async () => {
-          const [code, signal] = await once(child, 'close');
+          const [code, signal] = await closed;
           return { code, signal, stdout, stderr };
         },
       };
