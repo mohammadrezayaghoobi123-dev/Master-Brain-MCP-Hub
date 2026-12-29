@@ -144,7 +144,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     expect(() => loser.protectedRead()).toThrow(
       expect.objectContaining({ code: 'PENDING_TRANSITION' }),
     );
-    await expect(loser.recover()).rejects.toMatchObject({
+    await expect(loser.recover((transitionId, receipt) => secondJournal.recordWitnessCommit(transitionId, receipt))).rejects.toMatchObject({
       code: 'UNRESOLVED_WITNESS_STATE',
     });
     expect(() => loser.protectedRead()).toThrow(
