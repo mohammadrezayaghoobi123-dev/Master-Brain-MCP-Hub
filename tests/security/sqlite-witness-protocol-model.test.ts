@@ -272,4 +272,50 @@ describe('SQLite witness protocol reference model', () => {
     )).toThrow(TypeError);
   });
 
+
+  it('rejects malformed transition identifiers and digests before mutating local or witness state', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+
+    await expect(replica.transition({
+      transitionId: '',
+      nextDigest: 'digest-valid',
+    })).rejects.toMatchObject({ code: 'INVALID_TRANSITION_INPUT' });
+
+    await expect(replica.transition({
+      transitionId: 'tx-empty-digest',
+      nextDigest: '',
+    })).rejects.toMatchObject({ code: 'INVALID_TRANSITION_INPUT' });
+
+    await expect(replica.transition({
+      transitionId: 17 as unknown as string,
+      nextDigest: 'digest-valid',
+    })).rejects.toMatchObject({ code: 'INVALID_TRANSITION_INPUT' });
+
+    await expect(replica.transition({
+      transitionId: 'tx-non-string-digest',
+      nextDigest: 17 as unknown as string,
+    })).rejects.toMatchObject({ code: 'INVALID_TRANSITION_INPUT' });
+
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(replica.protectedRead()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
+  it('rejects an unsafe sequence successor before predecessor comparison or state mutation', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = witness.proofFor({
+      transitionId: 'tx-sequence-overflow',
+      previousSequence: Number.MAX_SAFE_INTEGER,
+      previousDigest: 'unreachable-predecessor',
+      nextSequence: Number.MAX_SAFE_INTEGER + 1,
+      nextDigest: 'digest-overflow',
+    });
+
+    expect(() => witness.advanceCheckpoint(proof)).toThrow(
+      expect.objectContaining({ code: 'INVALID_SUCCESSOR' }),
+    );
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
 });
