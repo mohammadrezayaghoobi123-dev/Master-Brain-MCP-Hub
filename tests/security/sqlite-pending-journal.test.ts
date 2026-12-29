@@ -48,3 +48,42 @@ describe('SQLite PENDING journal durability', () => {
     }]);
   });
 });
+
+  it('treats an identical transition ID and payload as an idempotent retry', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    journal = new SQLitePendingJournal(join(directory, 'journal.sqlite'));
+    const pending = {
+      tenant: 'tenant-a',
+      transitionId: 'tx-idempotent-1',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+      proof: 'TEST_ONLY:proof-1',
+    };
+
+    journal.stage(pending);
+    expect(() => journal?.stage({ ...pending })).not.toThrow();
+    expect(journal.listPending()).toEqual([{ ...pending, status: 'PENDING' }]);
+  });
+
+  it('rejects reuse of a transition ID with a different payload without changing the original record', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    journal = new SQLitePendingJournal(join(directory, 'journal.sqlite'));
+    const pending = {
+      tenant: 'tenant-a',
+      transitionId: 'tx-conflict-1',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+      proof: 'TEST_ONLY:proof-1',
+    };
+
+    journal.stage(pending);
+    expect(() => journal?.stage({ ...pending, nextDigest: 'attacker-digest' }))
+      .toThrowError(expect.objectContaining({ code: 'TRANSITION_ID_CONFLICT' }));
+    expect(journal.get(pending.transitionId)).toEqual({ ...pending, status: 'PENDING' });
+    expect(journal.listPending()).toHaveLength(1);
+  });
+});
