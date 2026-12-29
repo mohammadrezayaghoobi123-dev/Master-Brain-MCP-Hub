@@ -85,7 +85,7 @@ describe('SQLite PENDING journal multi-process write races', () => {
         child.once('close', (code, signal) => {
           if (!barrierText.includes('READY\n')) {
             clearTimeout(timeout);
-            reject(new Error(`Child exited before readiness: code=${code} signal=${signal}`));
+            reject(new Error(`Child exited before readiness: code=${code} signal=${signal} stderr=${stderr}`));
           }
         });
       });
