@@ -427,7 +427,12 @@ export class LocalReplica {
     return { ...this.committed };
   }
 
-  async recover(): Promise<Checkpoint> {
+  async recover(
+    terminalize?: (
+      transitionId: string,
+      receipt: WitnessTransition,
+    ) => void,
+  ): Promise<Checkpoint> {
     if (!this.pending) {
       const current = this.witness.readCheckpoint();
       if (!sameCheckpoint(this.committed, current)) {
@@ -464,6 +469,11 @@ export class LocalReplica {
           'The witness checkpoint no longer equals the pending transition receipt; local recovery must remain blocked',
         );
       }
+      terminalize?.(proof.transitionId, {
+        status: recorded.status,
+        payload: recorded.payload,
+        checkpoint: { ...recorded.checkpoint },
+      });
       this.promote(proof, recorded.checkpoint);
       return { ...this.committed };
     }
@@ -477,6 +487,11 @@ export class LocalReplica {
     }
 
     const advanced = this.witness.advanceCheckpoint(proof);
+    const committedReceipt = this.witness.getTransition(proof.transitionId);
+    if (!committedReceipt || !sameCheckpoint(committedReceipt.checkpoint, advanced)) {
+      throw new ProtocolError('RECOVERY_EVIDENCE_MISMATCH', 'Witness did not return the exact committed transition receipt');
+    }
+    terminalize?.(proof.transitionId, committedReceipt);
     this.promote(proof, advanced);
     return { ...this.committed };
   }
