@@ -12,7 +12,7 @@ if (required && (!baseUrl || !token || !orgId || !projectId)) {
   throw new Error('Backend operation API integration requires URL, token, org ID, and project ID');
 }
 
-const enabled = Boolean(baseUrl && token && orgId && projectId);
+const enabled = required && Boolean(baseUrl && token && orgId && projectId);
 const brain = enabled
   ? new BrainClient({ baseUrl: baseUrl!, apiKey: token!, timeoutMs: 10_000 })
   : null;
