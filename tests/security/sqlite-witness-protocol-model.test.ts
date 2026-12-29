@@ -126,4 +126,76 @@ describe('SQLite witness protocol reference model', () => {
     await replica.recover();
     expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-offline' });
   });
+
+  it('rejects a proof signed for a different tenant', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = witness.proofFor({
+      transitionId: 'tx-cross-tenant',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'cross-tenant',
+    });
+
+    expect(() => witness.advanceCheckpoint({
+      ...proof,
+      tenant: 'tenant-b',
+    })).toThrow(expect.objectContaining({ code: 'INVALID_PROOF' }));
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
+  it('rejects a proof whose signed payload is altered after signing', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = witness.proofFor({
+      transitionId: 'tx-altered-proof',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'original',
+    });
+
+    expect(() => witness.advanceCheckpoint({
+      ...proof,
+      nextDigest: 'altered',
+    })).toThrow(expect.objectContaining({ code: 'INVALID_PROOF' }));
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
+  it('rejects sequence gaps and stale predecessor checkpoints', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const gap = witness.proofFor({
+      transitionId: 'tx-gap',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 2,
+      nextDigest: 'gap',
+    });
+    expect(() => witness.advanceCheckpoint(gap)).toThrow(
+      expect.objectContaining({ code: 'INVALID_SUCCESSOR' }),
+    );
+
+    const stale = witness.proofFor({
+      transitionId: 'tx-stale',
+      previousSequence: 1,
+      previousDigest: 'not-genesis',
+      nextSequence: 2,
+      nextDigest: 'stale',
+    });
+    expect(() => witness.advanceCheckpoint(stale)).toThrow(
+      expect.objectContaining({ code: 'STALE_PREDECESSOR' }),
+    );
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
+  it('accepts multiple contiguous transitions and preserves the exact terminal checkpoint', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+
+    await replica.transition({ transitionId: 'tx-chain-1', nextDigest: 'digest-1' });
+    await replica.transition({ transitionId: 'tx-chain-2', nextDigest: 'digest-2' });
+    await replica.transition({ transitionId: 'tx-chain-3', nextDigest: 'digest-3' });
+
+    expect(replica.protectedRead()).toEqual({ sequence: 3, digest: 'digest-3' });
+    expect(witness.readCheckpoint()).toEqual({ sequence: 3, digest: 'digest-3' });
+  });
 });
