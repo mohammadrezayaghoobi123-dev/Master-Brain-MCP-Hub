@@ -406,7 +406,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     const witness = new MonotonicWitness('tenant-a', 'genesis');
     const proof = stageProof(activeJournal, witness, 'tx-terminalization-no-ack', 'digest-no-ack');
     witness.advanceCheckpoint(proof);
-    const replica = new LocalReplica(witness);
+    const replica = new LocalReplica(witness, { sequence: 0, digest: 'genesis' });
     replica.restorePending(activeJournal.get(proof.transitionId));
 
     await expect(replica.recover(() => undefined)).rejects.toMatchObject({
