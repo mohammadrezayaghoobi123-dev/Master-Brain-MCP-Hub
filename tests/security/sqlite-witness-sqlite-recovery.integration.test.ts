@@ -71,7 +71,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
 
     expect(stored).toBeDefined();
     restartedReplica.restorePending(stored);
-    await expect(restartedReplica.recover()).resolves.toEqual({
+    await expect(restartedReplica.recover((transitionId, receipt) => restartedJournal.recordWitnessCommit(transitionId, receipt))).resolves.toEqual({
       sequence: 1,
       digest: 'digest-1',
     });
@@ -96,7 +96,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
 
     expect(stored).toBeDefined();
     restartedReplica.restorePending(stored);
-    await expect(restartedReplica.recover()).resolves.toEqual({
+    await expect(restartedReplica.recover((transitionId, receipt) => restartedJournal.recordWitnessCommit(transitionId, receipt))).resolves.toEqual({
       sequence: 1,
       digest: 'digest-replayed',
     });
@@ -252,11 +252,11 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
       firstReplica.restorePending(firstJournal.get(firstProof.transitionId));
       secondReplica.restorePending(secondJournal.get(secondProof.transitionId));
 
-      await expect(firstReplica.recover()).resolves.toEqual({
+      await expect(firstReplica.recover((transitionId, receipt) => firstJournal.recordWitnessCommit(transitionId, receipt))).resolves.toEqual({
         sequence: 1,
         digest: 'digest-writer-a',
       });
-      await expect(secondReplica.recover()).rejects.toMatchObject({
+      await expect(secondReplica.recover((transitionId, receipt) => secondJournal.recordWitnessCommit(transitionId, receipt))).rejects.toMatchObject({
         code: 'UNRESOLVED_WITNESS_STATE',
       });
       expect(() => secondReplica.protectedRead()).toThrow(
@@ -296,7 +296,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
 
     expect(stored).toBeDefined();
     restartedReplica.restorePending(stored);
-    await expect(restartedReplica.recover()).rejects.toMatchObject({
+    await expect(restartedReplica.recover((transitionId, receipt) => restartedJournal.recordWitnessCommit(transitionId, receipt))).rejects.toMatchObject({
       code: 'INVALID_PROOF',
     });
     expect(restartedWitness.readCheckpoint()).toEqual({
