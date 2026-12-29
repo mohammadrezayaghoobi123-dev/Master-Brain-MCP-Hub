@@ -56,7 +56,7 @@ export interface BrainStats {
   totalEntries: number;
   entriesByType: Partial<Record<MemoryType, number>>;
   entriesBySource: Record<string, number>;
-  lastUpdated: string;
+  lastUpdated: string | null;
   storageSize: string;
 }
 
