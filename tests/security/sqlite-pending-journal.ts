@@ -8,7 +8,8 @@ export interface PendingRecord {
   nextSequence: number;
   nextDigest: string;
   proof: string;
-  status: 'PENDING';
+  status: 'PENDING' | 'COMMITTED';
+  witnessReceipt?: string;
 }
 
 type PendingRow = {
@@ -19,14 +20,19 @@ type PendingRow = {
   next_sequence: number;
   next_digest: string;
   proof: string;
-  status: 'PENDING';
+  status: 'PENDING' | 'COMMITTED';
+  witness_receipt: string | null;
 };
 
 export class SQLitePendingJournalError extends Error {
-  constructor(public readonly code: 'TRANSITION_ID_CONFLICT' | 'INVALID_PENDING_RECORD') {
+  constructor(public readonly code: 'TRANSITION_ID_CONFLICT' | 'INVALID_PENDING_RECORD' | 'WITNESS_RECEIPT_MISMATCH' | 'PENDING_RECORD_NOT_FOUND') {
     super(code === 'TRANSITION_ID_CONFLICT'
-      ? 'Transition ID was reused with a different PENDING payload'
-      : 'PENDING transition record has an invalid shape or value');
+      ? 'Transition ID was reused with a different payload'
+      : code === 'WITNESS_RECEIPT_MISMATCH'
+        ? 'Witness receipt does not match the durable PENDING proof'
+        : code === 'PENDING_RECORD_NOT_FOUND'
+          ? 'PENDING transition record does not exist'
+          : 'PENDING transition record has an invalid shape or value');
     this.name = 'SQLitePendingJournalError';
   }
 }
@@ -48,8 +54,11 @@ export class SQLitePendingJournal {
         next_sequence INTEGER NOT NULL,
         next_digest TEXT NOT NULL,
         proof TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status = 'PENDING'),
-        CHECK (next_sequence = previous_sequence + 1)
+        status TEXT NOT NULL CHECK (status IN ('PENDING', 'COMMITTED')),
+        witness_receipt TEXT,
+        CHECK (next_sequence = previous_sequence + 1),
+        CHECK ((status = 'PENDING' AND witness_receipt IS NULL) OR
+               (status = 'COMMITTED' AND witness_receipt IS NOT NULL))
       ) STRICT;
     `);
   }
@@ -80,7 +89,7 @@ export class SQLitePendingJournal {
         next_sequence, next_digest, proof, status
       ) VALUES (
         @transitionId, @tenant, @previousSequence, @previousDigest,
-        @nextSequence, @nextDigest, @proof, 'PENDING'
+        @nextSequence, @nextDigest, @proof, 'PENDING', NULL
       )
     `);
 
@@ -94,7 +103,7 @@ export class SQLitePendingJournal {
           existing.next_sequence === value.nextSequence &&
           existing.next_digest === value.nextDigest &&
           existing.proof === value.proof &&
-          existing.status === 'PENDING';
+          (existing.status === 'PENDING' || existing.status === 'COMMITTED');
         if (identical) return;
         throw new SQLitePendingJournalError('TRANSITION_ID_CONFLICT');
       }
@@ -108,6 +117,89 @@ export class SQLitePendingJournal {
       'SELECT * FROM pending_transitions WHERE transition_id = ?',
     ).get(transitionId) as PendingRow | undefined;
     return row ? this.toRecord(row) : undefined;
+  }
+
+  /**
+   * Atomically records a verified Witness receipt and terminalizes one PENDING row.
+   * The caller must first verify the receipt against the independently read current
+   * Witness checkpoint. This test-only journal also checks exact proof/receipt binding.
+   */
+  recordWitnessCommit(
+    transitionId: string,
+    receipt: {
+      transitionId: string;
+      status: 'committed';
+      payload: string;
+      checkpoint: { sequence: number; digest: string };
+    },
+  ): void {
+    this.assertOpen();
+    if (
+      typeof transitionId !== 'string' || !transitionId ||
+      typeof receipt !== 'object' || receipt === null || Array.isArray(receipt) ||
+      receipt.transitionId !== transitionId ||
+      receipt.status !== 'committed' ||
+      typeof receipt.payload !== 'string' || !receipt.payload ||
+      typeof receipt.checkpoint !== 'object' || receipt.checkpoint === null ||
+      !Number.isSafeInteger(receipt.checkpoint.sequence) ||
+      receipt.checkpoint.sequence < 1 ||
+      typeof receipt.checkpoint.digest !== 'string' || !receipt.checkpoint.digest
+    ) {
+      throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
+    }
+
+    const find = this.database.prepare(
+      'SELECT * FROM pending_transitions WHERE transition_id = ?',
+    );
+    const update = this.database.prepare(`
+      UPDATE pending_transitions
+      SET status = 'COMMITTED', witness_receipt = @witnessReceipt
+      WHERE transition_id = @transitionId AND status = 'PENDING'
+    `);
+    const serializedReceipt = JSON.stringify(receipt);
+
+    this.database.transaction(() => {
+      const row = find.get(transitionId) as PendingRow | undefined;
+      if (!row) throw new SQLitePendingJournalError('PENDING_RECORD_NOT_FOUND');
+
+      let proof: Record<string, unknown>;
+      try {
+        proof = JSON.parse(row.proof) as Record<string, unknown>;
+      } catch {
+        throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
+      }
+      const expectedPayload = JSON.stringify([
+        'sqlite-witness-reference-model-v1',
+        proof.tenant,
+        proof.transitionId,
+        proof.previousSequence,
+        proof.previousDigest,
+        proof.nextSequence,
+        proof.nextDigest,
+      ]);
+      if (
+        row.status === 'PENDING' &&
+        (proof.transitionId !== row.transition_id ||
+          proof.tenant !== row.tenant ||
+          proof.previousSequence !== row.previous_sequence ||
+          proof.previousDigest !== row.previous_digest ||
+          proof.nextSequence !== row.next_sequence ||
+          proof.nextDigest !== row.next_digest ||
+          receipt.payload !== expectedPayload ||
+          receipt.checkpoint.sequence !== row.next_sequence ||
+          receipt.checkpoint.digest !== row.next_digest)
+      ) {
+        throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
+      }
+
+      if (row.status === 'COMMITTED') {
+        if (row.witness_receipt !== serializedReceipt) {
+          throw new SQLitePendingJournalError('TRANSITION_ID_CONFLICT');
+        }
+        return;
+      }
+      update.run({ transitionId, witnessReceipt: serializedReceipt });
+    })();
   }
 
   listPending(): PendingRecord[] {
@@ -135,6 +227,7 @@ export class SQLitePendingJournal {
       nextDigest: row.next_digest,
       proof: row.proof,
       status: row.status,
+      ...(row.witness_receipt !== null ? { witnessReceipt: row.witness_receipt } : {}),
     };
   }
 
