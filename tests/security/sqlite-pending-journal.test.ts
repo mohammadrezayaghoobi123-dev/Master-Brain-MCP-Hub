@@ -1,8 +1,10 @@
+import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { SQLitePendingJournal } from './sqlite-pending-journal.js';
 
 describe('SQLite PENDING journal durability and replay safety', () => {
@@ -42,6 +44,48 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     journal.close();
     journal = new SQLitePendingJournal(databasePath);
 
+    expect(journal.get(pending.transitionId)).toEqual({
+      ...pending,
+      status: 'PENDING',
+    });
+    expect(journal.listPending()).toEqual([{
+      ...pending,
+      status: 'PENDING',
+    }]);
+  });
+
+  it('retains a committed PENDING record after the writer process exits without closing SQLite', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    const childScriptPath = join(directory, 'writer.ts');
+    const pending = {
+      tenant: 'tenant-process',
+      transitionId: 'tx-process-exit-1',
+      previousSequence: 8,
+      previousDigest: 'digest-8',
+      nextSequence: 9,
+      nextDigest: 'digest-9',
+      proof: 'TEST_ONLY:process-exit-proof',
+    };
+    const helperUrl = pathToFileURL(
+      join(process.cwd(), 'tests/security/sqlite-pending-journal.ts'),
+    ).href;
+    writeFileSync(childScriptPath, [
+      `import { SQLitePendingJournal } from ${JSON.stringify(helperUrl)};`,
+      'const journal = new SQLitePendingJournal(process.argv[2]!);',
+      'journal.stage(JSON.parse(process.argv[3]!));',
+      'process.exit(0);',
+    ].join('\\n'), 'utf8');
+
+    const child = spawnSync(
+      process.execPath,
+      ['--import', 'tsx/esm', childScriptPath, databasePath, JSON.stringify(pending)],
+      { cwd: process.cwd(), encoding: 'utf8', timeout: 15_000 },
+    );
+    expect(child.error, child.stderr).toBeUndefined();
+    expect(child.status, `stdout: ${child.stdout}\\nstderr: ${child.stderr}`).toBe(0);
+
+    journal = new SQLitePendingJournal(databasePath);
     expect(journal.get(pending.transitionId)).toEqual({
       ...pending,
       status: 'PENDING',
