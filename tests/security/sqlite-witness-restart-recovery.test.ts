@@ -110,7 +110,7 @@ describe('SQLite witness recovery after application process restart', () => {
       sequence: 0,
       digest: 'genesis',
     });
-    restarted.restorePending(JSON.parse(durablePending!.proof));
+    restarted.restorePending(durablePending);
 
     await expect(restarted.recover()).rejects.toMatchObject({
       code: 'INVALID_PROOF',
