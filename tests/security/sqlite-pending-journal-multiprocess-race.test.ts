@@ -104,7 +104,7 @@ describe('SQLite PENDING journal multi-process write races', () => {
     const racers = payloads.map(startChild);
     try {
       await Promise.all(racers.map((racer) => racer.ready));
-      for (const racer of racers) racer.child.stdin.write('GO\n');
+      for (const racer of racers) racer.child.stdin.end('GO\n');
       const results = await Promise.all(racers.map((racer) => racer.result()));
 
       expect(results.map((result) => result.code)).toEqual([0, 0]);
