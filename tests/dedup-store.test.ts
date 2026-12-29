@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDedupStore } from '../src/lib/dedup-store.js';
@@ -147,5 +147,26 @@ describe('SQLiteDedupStore integration', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+
+  it('does not create directories or open the SQLite file before authenticated tenant binding in production', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-lazy-open-'));
+    const dbPath = join(dir, 'deferred', 'dedup.sqlite');
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    let store: ReturnType<typeof createDedupStore> | undefined;
+    try {
+      store = createDedupStore(dbPath, { requireSqlite: true });
+      expect(store.backend).toBe('sqlite');
+      expect(existsSync(join(dir, 'deferred'))).toBe(false);
+      expect(existsSync(dbPath)).toBe(false);
+    } finally {
+      store?.close();
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 
 });
