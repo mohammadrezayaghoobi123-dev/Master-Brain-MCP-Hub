@@ -241,11 +241,11 @@ describe('SQLite PENDING journal durability and replay safety', () => {
           else resolve();
         };
         barrier.on('data', () => {
-          if (barrierOutput.includes('STAGE_RETURNED\\n')) finish();
+        if (barrierOutput.includes('STAGE_RETURNED\n')) finish();
         });
         child.once('error', (error) => finish(error));
         child.once('close', (code, signal) => {
-          if (!barrierOutput.includes('STAGE_RETURNED\\n')) {
+        if (barrierOutput.includes('STAGE_RETURNED\n')) finish();
             finish(new Error(`Writer exited before stage() returned: code=${code} signal=${signal} stderr=${stderr}`));
           }
         });
