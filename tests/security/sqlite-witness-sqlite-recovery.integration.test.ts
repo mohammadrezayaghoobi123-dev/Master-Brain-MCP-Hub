@@ -110,6 +110,59 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     });
   });
 
+  it('fails closed when two writers stage competing successors from the same witness predecessor', async () => {
+    const firstJournal = openJournal();
+    const secondJournal = new SQLitePendingJournal(join(directory!, 'pending.sqlite'));
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    try {
+      const firstProof = stageProof(
+        firstJournal,
+        witness,
+        'tx-competing-writer-a',
+        'digest-writer-a',
+      );
+      const secondProof = stageProof(
+        secondJournal,
+        witness,
+        'tx-competing-writer-b',
+        'digest-writer-b',
+      );
+
+      const firstReplica = new LocalReplica(witness);
+      const secondReplica = new LocalReplica(witness);
+      firstReplica.restorePending(firstJournal.get(firstProof.transitionId));
+      secondReplica.restorePending(secondJournal.get(secondProof.transitionId));
+
+      await expect(firstReplica.recover()).resolves.toEqual({
+        sequence: 1,
+        digest: 'digest-writer-a',
+      });
+      await expect(secondReplica.recover()).rejects.toMatchObject({
+        code: 'WITNESS_AHEAD_OF_PENDING',
+      });
+      expect(() => secondReplica.protectedRead()).toThrow(
+        expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+      );
+      expect(witness.readCheckpoint()).toEqual({
+        sequence: 1,
+        digest: 'digest-writer-a',
+      });
+      expect(firstJournal.listPending()).toHaveLength(2);
+      expect(secondJournal.get(secondProof.transitionId)).toEqual({
+        tenant: 'tenant-a',
+        transitionId: 'tx-competing-writer-b',
+        previousSequence: 0,
+        previousDigest: 'genesis',
+        nextSequence: 1,
+        nextDigest: 'digest-writer-b',
+        proof: JSON.stringify(secondProof),
+        status: 'PENDING',
+      });
+    } finally {
+      secondJournal.close();
+    }
+  });
+
   it('fails closed on a cross-tenant proof restored from SQLite without advancing the witness', async () => {
     const activeJournal = openJournal();
     const sourceWitness = new MonotonicWitness('tenant-b', 'genesis');
