@@ -155,6 +155,8 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
 
     // Verify the independently restarted process durably reconciled the exact claim.
     recoveredStore = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });
+    const recoveredIdentity = await client.identity();
+    recoveredStore.bindTenant(recoveredIdentity.orgId, recoveredIdentity.projectId);
     expect(recoveredStore.status(expectedHash)).toBe('committed');
     expect(recoveredStore.unknownStats().count).toBe(0);
     expect(recoveredStore.listResolutions()).toMatchObject([{
