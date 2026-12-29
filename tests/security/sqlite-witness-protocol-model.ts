@@ -1,0 +1,271 @@
+/**
+ * Test-only reference model for ADR-002.
+ *
+ * This is deliberately NOT production cryptography, a provider adapter, or a
+ * SQLite implementation. Its deterministic proof is a test double used only
+ * to exercise protocol ordering, CAS, replay, recovery, and fail-closed rules.
+ */
+export interface Checkpoint {
+  sequence: number;
+  digest: string;
+}
+
+export type CrashPoint = 'after-pending' | 'after-witness' | 'ambiguous-after-witness';
+
+export interface TransitionInput {
+  transitionId: string;
+  nextDigest: string;
+  crashAt?: CrashPoint;
+}
+
+interface TransitionProof {
+  tenant: string;
+  transitionId: string;
+  previousSequence: number;
+  previousDigest: string;
+  nextSequence: number;
+  nextDigest: string;
+  signature: string;
+}
+
+interface WitnessTransition {
+  status: 'committed';
+  payload: string;
+  checkpoint: Checkpoint;
+}
+
+interface PendingTransition {
+  proof: TransitionProof;
+}
+
+export class ProtocolError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ProtocolError';
+  }
+}
+
+function sameCheckpoint(a: Checkpoint, b: Checkpoint): boolean {
+  return a.sequence === b.sequence && a.digest === b.digest;
+}
+
+function proofPayload(proof: Omit<TransitionProof, 'signature'>): string {
+  return JSON.stringify([
+    'sqlite-witness-reference-model-v1',
+    proof.tenant,
+    proof.transitionId,
+    proof.previousSequence,
+    proof.previousDigest,
+    proof.nextSequence,
+    proof.nextDigest,
+  ]);
+}
+
+export class MonotonicWitness {
+  private checkpoint: Checkpoint = { sequence: 0, digest: 'genesis' };
+  private readonly transitions = new Map<string, WitnessTransition>();
+  private available = true;
+
+  constructor(
+    private readonly tenant: string,
+    genesisDigest: string,
+  ) {
+    if (!tenant || !genesisDigest) throw new TypeError('tenant and genesis digest are required');
+    this.checkpoint = { sequence: 0, digest: genesisDigest };
+  }
+
+  setAvailable(available: boolean): void {
+    this.available = available;
+  }
+
+  readCheckpoint(): Checkpoint {
+    this.assertAvailable();
+    return { ...this.checkpoint };
+  }
+
+  getTransition(transitionId: string): WitnessTransition | undefined {
+    this.assertAvailable();
+    const transition = this.transitions.get(transitionId);
+    return transition ? {
+      status: transition.status,
+      payload: transition.payload,
+      checkpoint: { ...transition.checkpoint },
+    } : undefined;
+  }
+
+  /**
+   * Test-only deterministic signer. Never use this as a cryptographic proof.
+   */
+  proofFor(input: Omit<TransitionProof, 'tenant' | 'signature'>): TransitionProof {
+    const unsigned = { ...input, tenant: this.tenant };
+    return {
+      ...unsigned,
+      signature: `TEST_ONLY:${proofPayload(unsigned)}`,
+    };
+  }
+
+  advanceCheckpoint(proof: TransitionProof): Checkpoint {
+    this.assertAvailable();
+    const { signature, ...unsigned } = proof;
+    const payload = proofPayload(unsigned);
+
+    if (proof.tenant !== this.tenant || signature !== `TEST_ONLY:${payload}`) {
+      throw new ProtocolError('INVALID_PROOF', 'Witness rejected tenant or signer proof');
+    }
+    if (!proof.transitionId || proof.nextSequence !== proof.previousSequence + 1) {
+      throw new ProtocolError('INVALID_SUCCESSOR', 'Witness requires a contiguous successor sequence');
+    }
+
+    const prior = this.transitions.get(proof.transitionId);
+    if (prior) {
+      if (prior.payload !== payload) {
+        throw new ProtocolError('TRANSITION_ID_CONFLICT', 'Transition ID was reused with a different payload');
+      }
+      return { ...prior.checkpoint };
+    }
+
+    if (
+      this.checkpoint.sequence !== proof.previousSequence ||
+      this.checkpoint.digest !== proof.previousDigest
+    ) {
+      throw new ProtocolError('STALE_PREDECESSOR', 'Witness checkpoint no longer matches the proposed predecessor');
+    }
+
+    const next = { sequence: proof.nextSequence, digest: proof.nextDigest };
+    this.checkpoint = next;
+    this.transitions.set(proof.transitionId, {
+      status: 'committed',
+      payload,
+      checkpoint: { ...next },
+    });
+    return { ...next };
+  }
+
+  private assertAvailable(): void {
+    if (!this.available) {
+      throw new ProtocolError('WITNESS_UNAVAILABLE', 'Witness is unavailable; protected operations must fail closed');
+    }
+  }
+}
+
+export class LocalReplica {
+  private committed: Checkpoint;
+  private pending: PendingTransition | null = null;
+
+  constructor(private readonly witness: MonotonicWitness) {
+    this.committed = witness.readCheckpoint();
+  }
+
+  localCheckpoint(): Checkpoint {
+    return { ...this.committed };
+  }
+
+  restoreLocalSnapshot(snapshot: Checkpoint): void {
+    this.committed = { ...snapshot };
+  }
+
+  async transition(input: TransitionInput): Promise<Checkpoint> {
+    if (this.pending) {
+      throw new ProtocolError('PENDING_TRANSITION', 'A previous transition requires recovery');
+    }
+
+    const predecessor = this.witness.readCheckpoint();
+    if (!sameCheckpoint(this.committed, predecessor)) {
+      throw new ProtocolError('CHECKPOINT_MISMATCH', 'Local state does not match the witness checkpoint');
+    }
+
+    const proof = this.witness.proofFor({
+      transitionId: input.transitionId,
+      previousSequence: predecessor.sequence,
+      previousDigest: predecessor.digest,
+      nextSequence: predecessor.sequence + 1,
+      nextDigest: input.nextDigest,
+    });
+    this.pending = { proof };
+
+    // Yield so separate local replicas can race from the same predecessor.
+    await Promise.resolve();
+
+    if (input.crashAt === 'after-pending') {
+      throw new ProtocolError('INJECTED_CRASH', 'Simulated crash after durable local PENDING stage');
+    }
+
+    const witnessed = this.witness.advanceCheckpoint(proof);
+    if (input.crashAt === 'after-witness') {
+      throw new ProtocolError('INJECTED_CRASH', 'Simulated crash after witness advance and before local promotion');
+    }
+    if (input.crashAt === 'ambiguous-after-witness') {
+      throw new ProtocolError('AMBIGUOUS_WITNESS_OUTCOME', 'Simulated lost response after witness commit');
+    }
+
+    this.promote(proof, witnessed);
+    return { ...this.committed };
+  }
+
+  async recover(): Promise<Checkpoint> {
+    if (!this.pending) {
+      const current = this.witness.readCheckpoint();
+      if (!sameCheckpoint(this.committed, current)) {
+        throw new ProtocolError('CHECKPOINT_MISMATCH', 'No pending evidence can explain the witness/local mismatch');
+      }
+      return { ...this.committed };
+    }
+
+    const proof = this.pending.proof;
+    const recorded = this.witness.getTransition(proof.transitionId);
+
+    if (recorded) {
+      const expectedPayload = proofPayload({
+        tenant: proof.tenant,
+        transitionId: proof.transitionId,
+        previousSequence: proof.previousSequence,
+        previousDigest: proof.previousDigest,
+        nextSequence: proof.nextSequence,
+        nextDigest: proof.nextDigest,
+      });
+      if (recorded.payload !== expectedPayload || !sameCheckpoint(recorded.checkpoint, {
+        sequence: proof.nextSequence,
+        digest: proof.nextDigest,
+      })) {
+        throw new ProtocolError('RECOVERY_EVIDENCE_MISMATCH', 'Witness transition does not match the durable local pending proof');
+      }
+      this.promote(proof, recorded.checkpoint);
+      return { ...this.committed };
+    }
+
+    const current = this.witness.readCheckpoint();
+    if (
+      current.sequence !== proof.previousSequence ||
+      current.digest !== proof.previousDigest
+    ) {
+      throw new ProtocolError('UNRESOLVED_WITNESS_STATE', 'Witness advanced or diverged without matching transition evidence');
+    }
+
+    const advanced = this.witness.advanceCheckpoint(proof);
+    this.promote(proof, advanced);
+    return { ...this.committed };
+  }
+
+  protectedRead(): Checkpoint {
+    if (this.pending) {
+      throw new ProtocolError('PENDING_TRANSITION', 'Protected read blocked while a transition is unresolved');
+    }
+    const witnessed = this.witness.readCheckpoint();
+    if (!sameCheckpoint(this.committed, witnessed)) {
+      throw new ProtocolError('CHECKPOINT_MISMATCH', 'Local checkpoint differs from the independent witness');
+    }
+    return { ...this.committed };
+  }
+
+  private promote(proof: TransitionProof, witnessed: Checkpoint): void {
+    const expected = { sequence: proof.nextSequence, digest: proof.nextDigest };
+    if (!sameCheckpoint(witnessed, expected)) {
+      throw new ProtocolError('PROMOTION_MISMATCH', 'Local promotion requires the exact witness-committed checkpoint');
+    }
+    this.committed = { ...expected };
+    this.pending = null;
+  }
+}
