@@ -129,7 +129,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      BACKEND_COMMIT: ${{ (github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211') && '1e693fca2824b90e64d470b5190321a45710c058' || '489d086d38f46165084c7b6c5bf918be83f9fa0a' }}
+      BACKEND_COMMIT: ${{ github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' && '6e86e3c0a7fa274c58fa5113e45d98eaef7688b4' || ((github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211') && '1e693fca2824b90e64d470b5190321a45710c058' || '489d086d38f46165084c7b6c5bf918be83f9fa0a') }}
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only

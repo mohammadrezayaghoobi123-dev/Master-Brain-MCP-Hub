@@ -9,6 +9,31 @@ import type {
 } from '../types/index.js';
 import { MEMORY_TYPES } from '../types/index.js';
 import { AppError } from '../lib/errors.js';
+
+export interface BrainIdentity {
+  identityVersion: 1;
+  orgId: string;
+  projectId: string;
+  role: 'service';
+}
+
+export type OperationResolution =
+  | { found: false }
+  | { found: true; entry: BrainEntry; status: 200 | 201 };
+
+/** Result of the Backend's atomic operation terminalization endpoint. */
+export type OperationTerminalization =
+  | { operationId: string; found: true; entry: BrainEntry; status: 200 | 201 }
+  | { operationId: string; found: false; terminalized: true; fenceId: string; terminalizedAt: string };
+
+function validateOperationId(operationId: string): void {
+  if (!/^[\x21-\x7E]{1,255}$/.test(operationId)) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'operationId must contain 1-255 printable non-space ASCII characters',
+    );
+  }
+}
 import {
   assertPositiveSafeIntegerMs,
   DEFAULT_BRAIN_TIMEOUT_MS,
@@ -165,15 +190,6 @@ function getNetworkCauseSummary(error: unknown): NetworkCauseSummary {
   return { codes, complete };
 }
 
-function validateOperationId(operationId: string): void {
-  if (!/^[\x21-\x7E]{1,255}$/.test(operationId)) {
-    throw new AppError(
-      'VALIDATION_ERROR',
-      'operationId must contain 1-255 printable non-space ASCII characters',
-    );
-  }
-}
-
 export interface BrainClientConfig {
   baseUrl: string;
   apiKey?: string;
@@ -194,7 +210,7 @@ export class BrainClient {
     );
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async request<T>(endpoint: string, options: RequestInit = {}, acceptedStatuses?: readonly number[]): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -224,8 +240,9 @@ export class BrainClient {
       // The published API contract documents 200 for reads/deletes and
       // 200/201 for creates. Fetch's response.ok is intentionally broader
       // (202/204/206), which must not be interpreted as a committed Brain write.
-      const acceptedStatus =
-        method === 'POST'
+      const acceptedStatus = acceptedStatuses
+        ? acceptedStatuses.includes(response.status)
+        : method === 'POST'
           ? response.status === 200 || response.status === 201
           : method === 'GET' || method === 'DELETE'
             ? response.status === 200
@@ -260,6 +277,7 @@ export class BrainClient {
         throw new AppError('BRAIN_HTTP_ERROR', message, {
           status: response.status,
           endpoint,
+          ...(backendCode ? { backendCode } : {}),
         });
       }
 
@@ -356,6 +374,95 @@ export class BrainClient {
 
     return this.request<SearchResult>(`/api/brain/search?${params}`);
   }
+
+  async identity(): Promise<BrainIdentity> {
+      const result = await this.request<unknown>('/api/brain/identity');
+      if (
+        !isRecord(result) ||
+        result.identityVersion !== 1 ||
+        typeof result.orgId !== 'string' || result.orgId.length === 0 ||
+        typeof result.projectId !== 'string' || result.projectId.length === 0 ||
+        result.role !== 'service'
+      ) {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid service identity', {
+          endpoint: '/api/brain/identity',
+        });
+      }
+      return result as unknown as BrainIdentity;
+    }
+  
+    async resolveOperation(operationId: string): Promise<OperationResolution> {
+      validateOperationId(operationId);
+      const result = await this.request<unknown>('/api/brain/operations/resolve', {
+        method: 'POST',
+        body: JSON.stringify({ operationId }),
+      }, [200]);
+      if (!isRecord(result) || typeof result.found !== 'boolean') {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid operation resolution response', {
+          endpoint: '/api/brain/operations/resolve',
+        });
+      }
+      if (result.found === false) return { found: false };
+      if ((result.status !== 200 && result.status !== 201) || !isBrainEntry(result.entry)) {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid verified operation receipt', {
+          endpoint: '/api/brain/operations/resolve',
+        });
+      }
+      return { found: true, entry: result.entry, status: result.status };
+    }
+  
+    /**
+     * Atomically fence an operation that has no committed receipt, or return its
+     * verified positive receipt. A bare found:false is never accepted here.
+     */
+    async terminalizeOperation(operationId: string): Promise<OperationTerminalization> {
+      validateOperationId(operationId);
+      const endpoint = '/api/brain/operations/terminalize';
+      const result = await this.request<unknown>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ operationId }),
+      }, [200]);
+  
+      if (
+        !isRecord(result) ||
+        typeof result.operationId !== 'string' ||
+        result.operationId !== operationId ||
+        typeof result.found !== 'boolean'
+      ) {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned terminalization evidence for a different or invalid operation ID', {
+          endpoint,
+        });
+      }
+  
+      if (result.found === true) {
+        if ((result.status !== 200 && result.status !== 201) || !isBrainEntry(result.entry)) {
+          throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid verified operation receipt', {
+            endpoint,
+          });
+        }
+        return { operationId, found: true, entry: result.entry, status: result.status };
+      }
+  
+      if (
+        result.terminalized !== true ||
+        typeof result.fenceId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.fenceId) ||
+        typeof result.terminalizedAt !== 'string' ||
+        !isValidIsoTimestamp(result.terminalizedAt)
+      ) {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned incomplete or malformed terminalization evidence', {
+          endpoint,
+        });
+      }
+  
+      return {
+        operationId,
+        found: false,
+        terminalized: true,
+        fenceId: result.fenceId,
+        terminalizedAt: result.terminalizedAt,
+      };
+    }
 
   async stats(): Promise<BrainStats> {
     return this.request<BrainStats>('/api/brain/stats');
