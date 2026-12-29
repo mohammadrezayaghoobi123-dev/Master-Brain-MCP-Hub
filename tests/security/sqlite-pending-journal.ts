@@ -164,7 +164,11 @@ export class SQLitePendingJournal {
 
       let proof: Record<string, unknown>;
       try {
-        proof = JSON.parse(row.proof) as Record<string, unknown>;
+        const parsed: unknown = JSON.parse(row.proof);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new Error('Pending proof must be a JSON object');
+        }
+        proof = parsed as Record<string, unknown>;
       } catch {
         throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
       }
