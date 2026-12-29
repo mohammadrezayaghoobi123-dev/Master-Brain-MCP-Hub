@@ -428,7 +428,7 @@ export class LocalReplica {
   }
 
   async recover(
-    terminalize?: (
+    terminalize: (
       transitionId: string,
       receipt: WitnessTransition & { transitionId: string },
     ) => void,
@@ -469,7 +469,7 @@ export class LocalReplica {
           'The witness checkpoint no longer equals the pending transition receipt; local recovery must remain blocked',
         );
       }
-      terminalize?.(proof.transitionId, {
+      terminalize(proof.transitionId, {
         transitionId: proof.transitionId,
         status: recorded.status,
         payload: recorded.payload,
@@ -492,7 +492,7 @@ export class LocalReplica {
     if (!committedReceipt || !sameCheckpoint(committedReceipt.checkpoint, advanced)) {
       throw new ProtocolError('RECOVERY_EVIDENCE_MISMATCH', 'Witness did not return the exact committed transition receipt');
     }
-    terminalize?.(proof.transitionId, {
+    terminalize(proof.transitionId, {
       transitionId: proof.transitionId,
       ...committedReceipt,
     });
