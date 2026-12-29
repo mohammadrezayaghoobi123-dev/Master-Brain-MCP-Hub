@@ -56,7 +56,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
 
   it('recovers a SQLite PENDING row when the witness committed before process restart', async () => {
     const activeJournal = openJournal();
-    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const witness = new MonotonicWitness('tenant-a', 'genesis', persistedWitnessSnapshot);
     const proof = stageProof(activeJournal, witness, 'tx-sqlite-after-witness', 'digest-1');
 
     witness.advanceCheckpoint(proof);
