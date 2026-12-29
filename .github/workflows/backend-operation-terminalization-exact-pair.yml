@@ -33,7 +33,6 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      NODE_ENV: production
       API_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
       BRAIN_API_ORG_ID: ci-org-hub-backend-operation-api
       BRAIN_API_PROJECT_ID: ci-project-hub-backend-operation-api
@@ -90,6 +89,8 @@ jobs:
 
       - name: Start pinned Backend and verify authenticated identity
         shell: bash
+        env:
+          NODE_ENV: production
         run: |
           cd backend/infra
           nohup node src/index.js > "$RUNNER_TEMP/master-brain-operation-api.log" 2>&1 < /dev/null &
