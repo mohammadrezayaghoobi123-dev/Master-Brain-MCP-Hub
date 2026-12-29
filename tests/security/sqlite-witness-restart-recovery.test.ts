@@ -64,7 +64,7 @@ describe('SQLite witness recovery after application process restart', () => {
     });
     restarted.restorePending(durablePending);
 
-    await expect(restarted.recover()).resolves.toEqual({
+    await expect(restarted.recover((transitionId, receipt) => journal!.recordWitnessCommit(transitionId, receipt))).resolves.toEqual({
       sequence: 1,
       digest: 'digest-after-restart',
     });
@@ -112,7 +112,7 @@ describe('SQLite witness recovery after application process restart', () => {
     });
     restarted.restorePending(durablePending);
 
-    await expect(restarted.recover()).rejects.toMatchObject({
+    await expect(restarted.recover((transitionId, receipt) => journal!.recordWitnessCommit(transitionId, receipt))).rejects.toMatchObject({
       code: 'INVALID_PROOF',
     });
     expect(restarted.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
