@@ -3,7 +3,9 @@
 import { createHash } from 'node:crypto';
 import type {
   BrainEntry,
+  BrainIdentity,
   BrainStats,
+  OperationResolution,
   MemoryType,
   SearchResult,
 } from '../types/index.js';
@@ -260,6 +262,7 @@ export class BrainClient {
         throw new AppError('BRAIN_HTTP_ERROR', message, {
           status: response.status,
           endpoint,
+          ...(backendCode ? { backendCode } : {}),
         });
       }
 
@@ -315,6 +318,55 @@ export class BrainClient {
     } finally {
       clearTimeout(timeoutId);
     }
+  }
+
+  async identity(): Promise<BrainIdentity> {
+    const result = await this.request<unknown>('/api/brain/identity');
+    if (
+      !isRecord(result) ||
+      Object.keys(result).sort().join(',') !== 'identityVersion,orgId,projectId,role' ||
+      result.identityVersion !== 1 ||
+      typeof result.orgId !== 'string' || result.orgId.length === 0 ||
+      typeof result.projectId !== 'string' || result.projectId.length === 0 ||
+      result.role !== 'service'
+    ) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid service identity', {
+        endpoint: '/api/brain/identity',
+      });
+    }
+    return result as unknown as BrainIdentity;
+  }
+
+  async resolveOperation(operationId: string): Promise<OperationResolution> {
+    validateOperationId(operationId);
+    const endpoint = '/api/brain/operations/resolve';
+    const result = await this.request<unknown>(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ operationId }),
+    });
+    if (!isRecord(result) || typeof result.found !== 'boolean') {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid operation resolution response', {
+        endpoint,
+      });
+    }
+    if (result.found === false) {
+      if (Object.keys(result).length !== 1) {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an ambiguous negative operation resolution', {
+          endpoint,
+        });
+      }
+      return { found: false };
+    }
+    if (
+      Object.keys(result).sort().join(',') !== 'entry,found,status' ||
+      (result.status !== 200 && result.status !== 201) ||
+      !isBrainEntry(result.entry)
+    ) {
+      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid verified operation receipt', {
+        endpoint,
+      });
+    }
+    return { found: true, entry: result.entry, status: result.status };
   }
 
   async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>, operationId?: string): Promise<BrainEntry> {
