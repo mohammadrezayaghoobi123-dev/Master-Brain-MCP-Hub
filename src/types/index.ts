@@ -36,6 +36,19 @@ export interface MemorySource {
   user_id?: string;
 }
 
+/** Authenticated service scope returned by the Backend; caller headers are not identity inputs. */
+export interface BrainIdentity {
+  identityVersion: 1;
+  orgId: string;
+  projectId: string;
+  role: 'service';
+}
+
+/** Result of a read-only lookup of a durable create-operation receipt. */
+export type OperationResolution =
+  | { found: false }
+  | { found: true; entry: BrainEntry; status: 200 | 201 };
+
 export interface AnalysisResult {
   isImportant: boolean;
   type: MemoryType;
