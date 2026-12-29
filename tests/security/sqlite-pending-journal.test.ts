@@ -211,7 +211,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       '  while (true) Atomics.wait(wait, 0, 0, 1000);',
       '});',
       "db.exec('CREATE TRIGGER hold_pending_insert BEFORE INSERT ON pending_transitions BEGIN SELECT hold_before_commit(); END;');",
-      "const insert = db.prepare('INSERT INTO pending_transitions (transition_id, tenant, previous_sequence, previous_digest, next_sequence, next_digest, proof, status) VALUES (@transitionId, @tenant, @previousSequence, @previousDigest, @nextSequence, @nextDigest, @proof, \'PENDING\')');",
+      "const insert = db.prepare("INSERT INTO pending_transitions (transition_id, tenant, previous_sequence, previous_digest, next_sequence, next_digest, proof, status) VALUES (@transitionId, @tenant, @previousSequence, @previousDigest, @nextSequence, @nextDigest, @proof, 'PENDING')");",
       'const write = db.transaction((record) => insert.run(record));',
       'write(JSON.parse(process.argv[3]));',
     ].join('\n'), 'utf8');
