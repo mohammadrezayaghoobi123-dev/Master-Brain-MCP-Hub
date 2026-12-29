@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import {
+  LocalReplica,
+  MonotonicWitness,
+  ProtocolError,
+} from './sqlite-witness-protocol-model.js';
+
+describe('SQLite witness protocol reference model', () => {
+  it('does not expose a locally staged candidate before the witness commits it', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+
+    await expect(replica.transition({
+      transitionId: 'tx-1',
+      nextDigest: 'digest-1',
+      crashAt: 'after-pending',
+    })).rejects.toMatchObject({ code: 'INJECTED_CRASH' });
+
+    expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(() => replica.protectedRead()).toThrow(ProtocolError);
+    await replica.recover();
+    expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-1' });
+  });
+
+  it('recovers a witness-committed transition after a crash before local promotion', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+
+    await expect(replica.transition({
+      transitionId: 'tx-2',
+      nextDigest: 'digest-2',
+      crashAt: 'after-witness',
+    })).rejects.toMatchObject({ code: 'INJECTED_CRASH' });
+
+    expect(witness.readCheckpoint()).toEqual({ sequence: 1, digest: 'digest-2' });
+    expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    await replica.recover();
+    expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-2' });
+  });
+
+  it('resolves an ambiguous witness response by querying the durable transition ID', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+
+    await expect(replica.transition({
+      transitionId: 'tx-ambiguous',
+      nextDigest: 'digest-ambiguous',
+      crashAt: 'ambiguous-after-witness',
+    })).rejects.toMatchObject({ code: 'AMBIGUOUS_WITNESS_OUTCOME' });
+
+    await replica.recover();
+    expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-ambiguous' });
+    expect(witness.getTransition('tx-ambiguous')?.status).toBe('committed');
+  });
+
+  it('rejects a restored older local snapshot before any protected read', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+    await replica.transition({ transitionId: 'tx-current', nextDigest: 'current' });
+
+    replica.restoreLocalSnapshot({ sequence: 0, digest: 'genesis' });
+    expect(() => replica.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'CHECKPOINT_MISMATCH' }),
+    );
+  });
+
+  it('allows exactly one of two concurrent writers from the same predecessor', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const first = new LocalReplica(witness);
+    const second = new LocalReplica(witness);
+
+    const results = await Promise.allSettled([
+      first.transition({ transitionId: 'race-a', nextDigest: 'digest-a' }),
+      second.transition({ transitionId: 'race-b', nextDigest: 'digest-b' }),
+    ]);
+
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    expect(witness.readCheckpoint().sequence).toBe(1);
+    expect([first, second].filter((replica) => {
+      try {
+        replica.protectedRead();
+        return true;
+      } catch {
+        return false;
+      }
+    })).toHaveLength(1);
+  });
+
+  it('makes identical transition replay idempotent and rejects ID reuse with a different payload', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+    await replica.transition({ transitionId: 'tx-replay', nextDigest: 'digest-replay' });
+
+    expect(witness.advanceCheckpoint(witness.proofFor({
+      transitionId: 'tx-replay',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-replay',
+    }))).toEqual({ sequence: 1, digest: 'digest-replay' });
+
+    expect(() => witness.advanceCheckpoint(witness.proofFor({
+      transitionId: 'tx-replay',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'different-digest',
+    }))).toThrow(expect.objectContaining({ code: 'TRANSITION_ID_CONFLICT' }));
+  });
+
+  it('fails closed while the witness is unavailable and preserves pending evidence', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+    witness.setAvailable(false);
+
+    await expect(replica.transition({
+      transitionId: 'tx-offline',
+      nextDigest: 'digest-offline',
+    })).rejects.toThrow(ProtocolError);
+    expect(() => replica.protectedRead()).toThrow(ProtocolError);
+
+    witness.setAvailable(true);
+    await replica.recover();
+    expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-offline' });
+  });
+});
