@@ -77,7 +77,6 @@ describe('SQLite witness recovery after application process restart', () => {
       digest: 'digest-after-restart',
     });
   });
-});
 
   it('rejects a tampered persisted proof signature even when the witness has the matching transition receipt', async () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-witness-restart-tamper-'));
@@ -121,4 +120,4 @@ describe('SQLite witness recovery after application process restart', () => {
       expect.objectContaining({ code: 'PENDING_TRANSITION' }),
     );
   });
-
+});
