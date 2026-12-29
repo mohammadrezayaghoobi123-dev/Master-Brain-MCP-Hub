@@ -1,0 +1,163 @@
+name: Hub to Master Brain operation terminalization contract
+
+on:
+  push:
+    branches:
+      - fix/hub-backend-operation-api-20261229
+      - validation/auto-memory-idempotency-stack-20261229
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-master-brain-operation-api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-operation-api:
+    name: Real Hub BrainClient against immutable Master Brain Backend candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: brain
+          POSTGRES_PASSWORD: brain_test_password
+          POSTGRES_DB: brain_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U brain -d brain_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      API_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+      BRAIN_API_ORG_ID: ci-org-hub-backend-operation-api
+      BRAIN_API_PROJECT_ID: ci-project-hub-backend-operation-api
+      DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      PORT: "8080"
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout immutable Master Brain Backend PR #73 candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/Master_Brain
+          ref: 6e86e3c0a7fa274c58fa5113e45d98eaef7688b4
+          path: backend
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked Hub and Backend dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend/infra --no-audit --no-fund
+
+      - name: Verify Hub TypeScript and lint
+        run: |
+          npm run typecheck
+          npm run lint
+
+      - name: Run BrainClient contract unit tests
+        run: npm exec -- vitest run tests/brain-client.test.ts
+
+      - name: Run Hub unit suite
+        run: npm run test:run
+
+
+      - name: Initialize isolated PostgreSQL schema
+        env:
+          PGPASSWORD: brain_test_password
+        run: |
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/init.sql
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/migrations/001_idempotency.sql
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/migrations/002_brain_entries_contract.sql
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/migrations/003_operation_terminalization.sql
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/migrations/004_operation_receipt_tombstones.sql
+
+      - name: Start pinned Backend and verify authenticated identity
+        shell: bash
+        env:
+          NODE_ENV: production
+        run: |
+          cd backend/infra
+          nohup node src/index.js > "$RUNNER_TEMP/master-brain-operation-api.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/master-brain-operation-api.pid"
+          for attempt in $(seq 1 40); do
+            if curl --silent --show-error --fail \
+              -H "Authorization: Bearer $API_TOKEN" \
+              http://127.0.0.1:8080/api/brain/identity; then
+              echo
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/master-brain-operation-api.log"
+          exit 1
+
+      - name: Verify authenticated identity and read-only resolution against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "reads the authenticated deployment identity"
+
+      - name: Verify atomic negative terminalization against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "atomically fences an absent operation"
+
+      - name: Verify positive receipt and idempotent replay against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "returns the exact committed receipt"
+
+      - name: Verify create-versus-terminalize race against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "serializes a create-versus-terminalize race"
+
+      - name: Verify deleted receipts are tombstoned and cannot be replayed
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "does not disclose or replay a deleted BrainEntry receipt"
+
+      - name: Stop Backend
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/master-brain-operation-api.pid" ]; then
+            kill -TERM "$(cat "$RUNNER_TEMP/master-brain-operation-api.pid")" 2>/dev/null || true
+          fi
+          sleep 1
+          cat "$RUNNER_TEMP/master-brain-operation-api.log" || true

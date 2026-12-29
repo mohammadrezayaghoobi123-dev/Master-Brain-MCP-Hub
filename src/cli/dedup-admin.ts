@@ -145,7 +145,7 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
       io.out(`${rows.length} quarantined (UNKNOWN) entr${rows.length === 1 ? 'y' : 'ies'} (oldest first):`);
       for (const row of rows) {
         const since = row.unknownSince === null ? 'unknown' : new Date(row.unknownSince).toISOString();
-        io.out(`  ${row.hashPrefix}  since ${since}  (${age(row.unknownSince, now)})`);
+        io.out(`  ${row.hashPrefix}  since ${since}  (${age(row.unknownSince, now)})  operationId ${row.operationId ?? 'unavailable'}`);
       }
       return EXIT_OK;
     }
