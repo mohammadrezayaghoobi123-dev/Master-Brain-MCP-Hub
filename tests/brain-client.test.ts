@@ -273,6 +273,26 @@ describe('BrainClient — API calls', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it('preserves the typed Backend tombstone code on receipt conflicts', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        error: 'Operation receipt refers to a deleted BrainEntry',
+        code: 'IDEMPOTENCY_RESULT_TOMBSTONED',
+      }),
+    });
+
+    await expect(client.resolveOperation('auto-memory-' + 'a'.repeat(64))).rejects.toMatchObject({
+      code: 'BRAIN_HTTP_ERROR',
+      details: {
+        status: 409,
+        endpoint: '/api/brain/operations/resolve',
+        backendCode: 'IDEMPOTENCY_RESULT_TOMBSTONED',
+      },
+    });
+  });
+
   it('calls save endpoint', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
