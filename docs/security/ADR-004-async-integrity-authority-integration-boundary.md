@@ -145,3 +145,18 @@ Two additional persistent-read paths were found and hardened on the isolated PR 
 Latest PR #109 implementation HEAD: `1516b64f14ba13de599db4948bfbaf19f130f557`. Node 22.14, 24, and 26 each completed with 376 passed and 12 skipped; type check, lint, native SQLite smoke, build, Node 24 10,000-row scale benchmark, and npm audit succeeded.
 
 These are caller-level tenant gates, not independent cryptographic witness verification. Direct privileged access to the SQLite file/schema remains outside the protection of these changes. External signer/witness qualification and the async transition coordinator remain blocked/proposed under ADR-002/ADR-003/ADR-004.
+
+
+## Follow-up evidence: enforce the tenant boundary inside SQLiteDedupStore (2026-12-29)
+
+The prior Middleware and CLI checks protected known call paths but did not make tenant binding an invariant of the storage abstraction itself. A caller could still invoke public SQLite store methods directly before binding.
+
+The isolated PR #109 implementation now adds a `requireTenantBinding` policy to `SQLiteDedupStore`, enabled by default in production. Every persistent data operation (including status/metrics, claims, state transitions, operator reads, reconciliation, and purge) fails closed until `bindTenant(orgId, projectId)` succeeds. The in-process bound flag is set only after the immutable scope is validated and the binding transaction commits. Failed or mismatched first binding leaves the store closed.
+
+- TDD RED: run `52612341814`, test commit `7455082e0cf8a61015397357095522e8a58d3493`; unbound `size()` was observed to succeed, proving the missing storage-level guard.
+- Fixed implementation: `1fa45f0dff087f391e70fd7de18ef0556e2f5476`.
+- Production-default regression and exact implementation HEAD: `9bb401c2556dfebd2837e72e93b0c3d2e5393c7a`.
+- Exact-head CI run `52612591248`: completed successfully; Node 22.14, 24, and 26 each 377 passed / 12 skipped. Type check, lint, native SQLite smoke, build, Node 24 10,000-row scale benchmark, and npm audit succeeded.
+- Integration/backend contract, DNS classification, and P1 release-gate jobs remained skipped.
+
+This closes an application-level caller-bypass gap. It does not prevent a privileged local actor from replacing or editing the SQLite file/schema, nor does it provide independent cryptographic tamper/rollback evidence. Independent signer/witness qualification and the async transition coordinator remain proposed/blocked.
