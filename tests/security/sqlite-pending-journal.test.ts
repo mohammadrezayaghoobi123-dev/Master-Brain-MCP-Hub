@@ -214,7 +214,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       "const insert = db.prepare('INSERT INTO pending_transitions (transition_id, tenant, previous_sequence, previous_digest, next_sequence, next_digest, proof, status) VALUES (@transitionId, @tenant, @previousSequence, @previousDigest, @nextSequence, @nextDigest, @proof, \'PENDING\')');",
       'const write = db.transaction((record) => insert.run(record));',
       'write(JSON.parse(process.argv[3]));',
-    ].join('\\n'), 'utf8');
+    ].join('\n'), 'utf8');
 
     const child = spawn(
       process.execPath,
@@ -238,13 +238,13 @@ describe('SQLite PENDING journal durability and replay safety', () => {
           reject(error);
         });
         child.stdout.on('data', () => {
-          if (stdout.includes('TRANSACTION_OPEN\\n')) {
+          if (stdout.includes('TRANSACTION_OPEN\n')) {
             clearTimeout(timeout);
             resolve();
           }
         });
         child.once('close', (code, signal) => {
-          if (!stdout.includes('TRANSACTION_OPEN\\n')) {
+          if (!stdout.includes('TRANSACTION_OPEN\n')) {
             clearTimeout(timeout);
             reject(new Error(`Writer exited before transaction barrier: code=${code} signal=${signal} stderr=${stderr}`));
           }
