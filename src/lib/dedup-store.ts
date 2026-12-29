@@ -356,7 +356,6 @@ class SqliteDedupStore implements DedupStore {
   readonly backend = 'sqlite' as const;
   private readonly requireTenantBinding: boolean;
   private readonly dbPath: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private readonly Database: new (
     path: string,
     opts?: { readonly?: boolean; timeout?: number }
