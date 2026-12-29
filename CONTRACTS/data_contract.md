@@ -3,8 +3,9 @@
 > **REGEL:** Keine stillen Änderungen an Typen/Feldern.
 > Vertragsänderungen benötigen eine explizite Projektfreigabe. Diese Revision wurde durch die ausdrückliche Projektowner-Anweisung vom 2026-11-28 autorisiert.
 
-**Version:** 1.2.1  
-**Letzte Änderung:** 2026-12-11  
+**Version:** 1.2.2  
+**Letzte Änderung:** 2026-12-29
+**Change status:** proposed in a Draft PR; not approved for merge or deployment.  
 **Scope:** Memory-Domain und lokale Dedup-Persistenz des MCP Hub. Dieser Vertrag beschreibt NICHT das SQLite-/Backend-Speicherschema des externen Brain-Dienstes.
 
 ---
@@ -57,6 +58,31 @@ SQLite path selection:
 - In production, an explicit absolute `DEDUP_DB_PATH` or absolute `DATA_DIR` is mandatory. CWD-dependent paths are rejected.
 - Production and `DEDUP_REQUIRE_SQLITE=1|true` fail closed if SQLite is unavailable. An in-memory fallback has no restart persistence and no cross-process coordination.
 
+### Tenant binding and Backend reconciliation provenance
+
+One persistent SQLite dedup database belongs to exactly one authenticated Backend service scope. The scope is obtained from `GET /api/brain/identity` and stored in an immutable singleton table:
+
+```sql
+CREATE TABLE dedup_scope (
+  singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+  org_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  bound_at INTEGER NOT NULL
+);
+```
+
+Update/delete triggers reject changes to the binding. An empty legacy database can be bound automatically. A live legacy row, UNKNOWN quarantine, or audit record without a tenant binding blocks adoption; the Hub does not infer or rewrite historical ownership. A persistent database must never be shared across organization/project scopes.
+
+The `unknown_resolutions` audit table has three additive provenance fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `backend_operation_id` | `TEXT` | Exact stable Auto-Memory operation ID |
+| `backend_fence_id` | `TEXT` | Backend UUID terminalization fence; NULL for positive receipt |
+| `backend_terminalized_at` | `TEXT` | Backend ISO-8601 fence timestamp; NULL for positive receipt |
+
+These columns are added transactionally to existing SQLite files. Update/delete triggers make the local operator audit append-only for ordinary SQL writers. This is not cryptographic tamper evidence against a privileged actor who can replace the database file.
+
 ### Final SQLite schema
 
 The constructor creates the base table and applies additive columns/indexes inside one `BEGIN IMMEDIATE` / `COMMIT` migration. Legacy rows receive `state='committed'` through the column default. On migration failure it attempts `ROLLBACK`, closes the native handle, and rethrows the original failure.
@@ -83,7 +109,10 @@ CREATE TABLE unknown_resolutions (
   hash_prefix TEXT NOT NULL,
   outcome TEXT NOT NULL, -- not_stored | stored
   operator TEXT NOT NULL,
-  note TEXT
+  note TEXT,
+  backend_operation_id TEXT,
+  backend_fence_id TEXT,
+  backend_terminalized_at TEXT
 );
 ```
 
@@ -111,6 +140,16 @@ free --claim--> pending --markUnknown--> unknown --commit--> committed
 - `add` may add a committed marker only when the key is free or an existing non-UNKNOWN row has expired. It cannot replace live `pending` or any `unknown` row.
 - `status` is read-only: it returns `null` for an expired non-UNKNOWN row without performing a global purge write. `purgeExpired` removes expired non-UNKNOWN rows only.
 
+### Backend-bound UNKNOWN reconciliation
+
+- Every Auto-Memory UNKNOWN row carries a derived `operationId` reproducible from its persisted owner token. The raw token and full content hash are never exposed in safe summaries.
+- The persistent SQLite store is bound to one authenticated Backend `orgId`/`projectId` identity. Middleware and operator CLI verify the identity before analysis or mutation.
+- Read-only `resolveOperation` may return a positive receipt, but `found:false` is observational only and cannot authorize release.
+- Negative release requires Backend `terminalizeOperation` evidence bound to the exact operation ID: `terminalized:true`, UUID fence ID, and ISO timestamp. Backend serializes terminalization against writes using the same Idempotency-Key.
+- A positive receipt commits the local hash only when `entry.metadata.contentHash` exactly matches the complete local hash. A terminalization fence permits only the matching UNKNOWN claim to be removed.
+- State transition and audit append occur in one `BEGIN IMMEDIATE` transaction. Audit records include operation ID and Backend fence provenance. Audit failure rolls back the state change.
+- Manual hash-prefix `not_stored` resolution is refused. Reconciliation is operator-only and is not exposed as an MCP tool.
+
 ### Operator reconciliation and audit
 
 - Reconciliation is operator-only through the CLI; it is not exposed as an MCP tool.
@@ -132,3 +171,4 @@ This local store does **not** guarantee exactly-once writes to the external Brai
 | 2026-11-08 | Defined real memory domain; added local dedup table | engineering |
 | 2026-11-28 | Corrected local dedup schema, three-state lifecycle, owner rules, transactional operator resolution, and external-audit limitations | project owner (explicit authorization) |
 | 2026-12-11 | Documented the existing `resolve_not_before` SQLite column and its operator-reconciliation safety semantics; aligned the normative schema with the implementation | project owner (explicit authorization) |
+| 2026-12-29 | Proposed tenant binding, Backend operation identity, terminalization provenance, and atomic UNKNOWN reconciliation semantics | pending project-owner authorization |

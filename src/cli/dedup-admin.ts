@@ -1,11 +1,12 @@
 // Operator CLI for quarantined (UNKNOWN) auto-memory writes.
 //
 // Deliberately NOT an MCP tool: it needs file-level access to the dedup database, so an
-// AI client can never lift the quarantine on its own. Resolving an entry is an assertion by
-// the operator, made after checking the backend, about whether the write was persisted.
+// AI client can never lift the quarantine on its own. Positive STORED resolution requires
+// backend verification; manual hash-prefix NOT_STORED remains refused. Only operation-ID-bound
+// reconcile may release UNKNOWN after a validated Backend terminalization fence.
 //
 //   npm run dedup:admin -- list
-//   npm run dedup:admin -- resolve <hash-prefix> --outcome not_stored|stored [--yes]
+//   npm run dedup:admin -- resolve <hash-prefix> --outcome stored [--yes]
 //   npm run dedup:admin -- audit [--limit N]
 import { userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -16,6 +17,8 @@ import {
   type UnknownOutcome,
 } from '../lib/dedup-store.js';
 import { DEFAULT_BRAIN_TIMEOUT_MS, parsePositiveSafeIntegerEnv } from '../lib/time-budget.js';
+import { getBrainClient, type BrainClient } from '../brain/client.js';
+import { runReconcileCli } from './dedup-reconcile.js';
 
 export interface CliIo {
   out: (line: string) => void;
@@ -28,6 +31,8 @@ export interface CliOptions {
   store?: DedupStore;
   now?: number;
   operator?: string;
+  /** Authenticated Backend identity provider for tenant-bound manual resolution. */
+  brain?: Pick<BrainClient, 'identity'>;
 }
 
 export const EXIT_OK = 0;
@@ -49,9 +54,10 @@ export function minResolveAgeMs(): number {
 const USAGE = [
   'Usage:',
   '  dedup-admin list',
-  '  dedup-admin resolve <hash-prefix> --outcome not_stored|stored [--note TEXT]',
+  '  dedup-admin resolve <hash-prefix> --outcome stored [--note TEXT]',
   `                      [--ttl-minutes N (stored only, default ${DEFAULT_RESOLVE_TTL_MINUTES})] [--yes]`,
   '  dedup-admin audit [--limit N]',
+  '  dedup-admin reconcile --yes [--limit N] [--operation-id ID]',
 ].join('\n');
 
 function parseFlags(args: string[]): { positional: string[]; flags: Map<string, string | boolean> } {
@@ -171,6 +177,10 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
       io.err(USAGE);
       return EXIT_USAGE;
     }
+    if (outcome === 'not_stored') {
+      io.err('Refused: NOT_STORED requires an atomic Backend terminalization fence; a read-only found:false response and elapsed time are not proof.');
+      return EXIT_REFUSED;
+    }
     const ttlMinutes = positiveNumber(flags.get('ttl-minutes'), DEFAULT_RESOLVE_TTL_MINUTES);
     if (ttlMinutes === null) {
       io.err('--ttl-minutes must be a positive number');
@@ -184,11 +194,7 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
 
     if (flags.get('yes') !== true) {
       io.out(`Dry run only: no state changed. The store will validate that ${prefix} identifies exactly one UNKNOWN entry when applied.`);
-      io.out(
-        outcome === 'not_stored'
-          ? 'NOT_STORED makes this content claimable again: a retry will write it. Confirm in the backend that no entry with this contentHash exists first.'
-          : 'STORED records the write as committed for the dedup window. Confirm in the backend that the entry exists first.'
-      );
+      io.out('STORED records the write as committed for the dedup window. Confirm in the backend that the entry exists first.');
       io.out('Re-run with --yes to apply.');
       return EXIT_CONFIRM;
     }
@@ -211,6 +217,7 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
         too_recent: `The entry has not passed the minimum ${Math.ceil(minAgeMs / 60_000)}-minute safety age.`,
         in_flight: "The original Brain request's persisted timeout budget has not elapsed; it may still complete.",
         missing_timestamp: 'The UNKNOWN entry has no quarantine timestamp; refusing to resolve corrupted or legacy state.',
+        terminalization_required: 'A negative Backend observation cannot release UNKNOWN; an atomic terminalization fence is required.',
       };
       io.err(`Refused: ${why[result.reason]}`);
       return EXIT_REFUSED;
@@ -222,12 +229,62 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
   }
 }
 
+/**
+ * Manual positive STORED resolution is a persistent state mutation. Verify the configured
+ * Backend service identity and bind it to the SQLite scope before runCli can transition an
+ * UNKNOWN row. Negative NOT_STORED resolution remains refused pending atomic Backend fencing.
+ */
+export async function runResolveCli(argv: string[], options: CliOptions = {}): Promise<number> {
+  const io: CliIo = options.io ?? { out: (line) => console.log(line), err: (line) => console.error(line) };
+  let store = options.store;
+  const ownsStore = store === undefined;
+  try {
+    if (!store) {
+      store = createDedupStore();
+      if (store.backend !== 'sqlite') {
+        io.err('No persistent SQLite dedup store is configured; refusing manual UNKNOWN resolution.');
+        return EXIT_REFUSED;
+      }
+    }
+    if (store.backend === 'sqlite') {
+      try {
+        const identity = await (options.brain ?? getBrainClient()).identity();
+        store.bindTenant(identity.orgId, identity.projectId);
+      } catch (error) {
+        io.err(
+          `Refused: Backend tenant identity could not be verified or did not match the persistent dedup scope; UNKNOWN state was preserved (${error instanceof Error ? error.message : String(error)}).`
+        );
+        return EXIT_REFUSED;
+      }
+    }
+    return runCli(argv, { ...options, store });
+  } finally {
+    if (ownsStore && store) store.close();
+  }
+}
+
 const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {
-  try {
-    process.exitCode = runCli(process.argv.slice(2));
-  } catch (error) {
-    console.error(`dedup-admin failed: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = EXIT_REFUSED;
+  if (process.argv[2] === 'reconcile') {
+    void runReconcileCli(process.argv.slice(3)).then((code) => {
+      process.exitCode = code;
+    }).catch((error: unknown) => {
+      console.error(`dedup-admin reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    });
+  } else if (process.argv[2] === 'resolve') {
+    void runResolveCli(process.argv.slice(2)).then((code) => {
+      process.exitCode = code;
+    }).catch((error: unknown) => {
+      console.error(`dedup-admin resolve failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    });
+  } else {
+    try {
+      process.exitCode = runCli(process.argv.slice(2));
+    } catch (error) {
+      console.error(`dedup-admin failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    }
   }
 }
