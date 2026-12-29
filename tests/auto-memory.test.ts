@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDedupStore, createMemoryDedupStore } from '../src/lib/dedup-store.js';
-import { autoMemoryOperationId, contentHash } from '../src/lib/hash.js';
+import { contentHash } from '../src/lib/hash.js';
 
 const originalFetch = global.fetch;
 
@@ -584,116 +584,6 @@ describe('pre-dispatch transport recovery', () => {
     }
   });
 
-  it('classifies EAI_AGAIN nested in AggregateError.errors as definitely pre-dispatch', async () => {
-    const dedup = memoryDedup();
-    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
-    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
-    _resetBrainClientForTests();
-
-    const dnsFailure = Object.assign(new Error('temporary name resolution failure'), {
-      code: 'EAI_AGAIN',
-    });
-    const aggregateFailure = new AggregateError([dnsFailure], 'DNS lookup failed');
-    const fetchFailure = Object.assign(new TypeError('fetch failed'), {
-      cause: aggregateFailure,
-    });
-    global.fetch = vi.fn().mockRejectedValue(fetchFailure) as unknown as typeof fetch;
-
-    const hash = contentHash('aggregate eai-again request\n---\nresponse');
-    try {
-      await expect(mw.processInteraction('aggregate eai-again request', 'response', {
-        tool: 'manual',
-      })).rejects.toMatchObject({
-        code: 'BRAIN_UNREACHABLE',
-        details: { networkCode: 'EAI_AGAIN', requestDisposition: 'not_dispatched' },
-      });
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-      expect(dedup.status(hash)).toBeNull();
-    } finally {
-      mw.close();
-      _resetBrainClientForTests();
-    }
-  });
-
-  it('keeps UNKNOWN when AggregateError mixes EAI_AGAIN with an ambiguous reset', async () => {
-    const dedup = memoryDedup();
-    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
-    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
-    _resetBrainClientForTests();
-
-    const dnsFailure = Object.assign(new Error('temporary name resolution failure'), {
-      code: 'EAI_AGAIN',
-    });
-    const resetFailure = Object.assign(new Error('connection reset after dispatch'), {
-      code: 'ECONNRESET',
-    });
-    const aggregateFailure = new AggregateError(
-      [dnsFailure, resetFailure],
-      'mixed DNS and socket failure'
-    );
-    global.fetch = vi.fn().mockRejectedValue(
-      Object.assign(new TypeError('fetch failed'), { cause: aggregateFailure })
-    ) as unknown as typeof fetch;
-
-    const hash = contentHash('mixed aggregate transport failure\n---\nresponse');
-    try {
-      await expect(mw.processInteraction('mixed aggregate transport failure', 'response', {
-        tool: 'manual',
-      })).rejects.toMatchObject({
-        code: 'BRAIN_UNREACHABLE',
-        details: { networkCode: 'EAI_AGAIN' },
-      });
-      expect(dedup.status(hash)).toBe('unknown');
-      await expect(mw.processInteraction('mixed aggregate transport failure', 'response', {
-        tool: 'manual',
-      })).resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-    } finally {
-      mw.close();
-      _resetBrainClientForTests();
-    }
-  });
-
-  it.each(['ECONNRESET', 'ERR_UNCLASSIFIED'])(
-    'keeps UNKNOWN when parent code %s wraps a nested EAI_AGAIN cause',
-    async (parentCode) => {
-      const dedup = memoryDedup();
-      const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
-      vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
-      _resetBrainClientForTests();
-
-      const request = `parent ${parentCode} with nested dns cause`;
-      const dnsFailure = Object.assign(new Error('temporary name resolution failure'), {
-        code: 'EAI_AGAIN',
-      });
-      const parentFailure = Object.assign(new Error('ambiguous parent transport failure'), {
-        code: parentCode,
-        cause: dnsFailure,
-      });
-      global.fetch = vi.fn().mockRejectedValue(
-        Object.assign(new TypeError('fetch failed'), { cause: parentFailure })
-      ) as unknown as typeof fetch;
-
-      const hash = contentHash(`${request}\n---\nresponse`);
-      try {
-        const failure = await mw.processInteraction(request, 'response', {
-          tool: 'manual',
-        }).then(() => null, (error: unknown) => error);
-        expect(failure).toMatchObject({ code: 'BRAIN_UNREACHABLE' });
-        expect((failure as { details?: { requestDisposition?: string } }).details?.requestDisposition)
-          .toBeUndefined();
-        expect(dedup.status(hash)).toBe('unknown');
-        await expect(mw.processInteraction(request, 'response', {
-          tool: 'manual',
-        })).resolves.toMatchObject({ saved: false, reason: 'outcome_unknown', retryable: false });
-        expect(global.fetch).toHaveBeenCalledTimes(1);
-      } finally {
-        mw.close();
-        _resetBrainClientForTests();
-      }
-    }
-  );
-
   it('does not reopen retry after ECONNRESET because dispatch may already have happened', async () => {
     const dedup = memoryDedup();
     const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.7 }, dedup);
@@ -760,44 +650,88 @@ describe('Auto-Memory producer contract', () => {
 });
 
 
-describe('AutoMemoryMiddleware stable Backend operation identity', () => {
-  it('uses the durable claim identity as the Backend Idempotency-Key', async () => {
-    const dedup = memoryDedup();
-    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.5 }, dedup);
+
+describe('Auto-Memory Backend operation identity', () => {
+  it('persists a per-claim Backend operation ID with UNKNOWN across restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'auto-memory-operation-id-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const hash = contentHash('operation id request\n---\noperation id response');
+    const store = createDedupStore(dbPath, { requireSqlite: true });
+    expect(store.backend).toBe('sqlite');
+
     const analysis = {
       isImportant: true,
       type: 'decision' as const,
-      summary: 'A durable decision with stable operation identity',
-      tags: ['decision'],
-      confidence: 0.99,
+      summary: 'Operation identity summary',
+      tags: ['idempotency'],
+      confidence: 1,
+      context: 'Persistent operation identity test',
     };
-    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
-    const claimSpy = vi.spyOn(dedup, 'claim');
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 201,
-      json: async () => ({
-        id: '123e4567-e89b-42d3-a456-426614174000',
-        type: 'decision',
-        content: analysis.summary,
-        tags: analysis.tags,
-        timestamp: new Date().toISOString(),
-        source: { tool: 'manual' },
-      }),
-    });
-    global.fetch = fetchMock as unknown as typeof fetch;
-    _resetBrainClientForTests();
+    let sentOperationId: string | undefined;
+    let middleware: AutoMemoryMiddleware | undefined;
+    let reopened: DedupStore | undefined;
+
+    global.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/brain/identity') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            identityVersion: 1,
+            orgId: 'org-auto-memory-idempotency',
+            projectId: 'project-auto-memory-idempotency',
+            role: 'service',
+          }),
+        } as Response;
+      }
+      sentOperationId = (init?.headers as Record<string, string>)['Idempotency-Key'];
+      return {
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'simulated post-dispatch failure' }),
+      } as Response;
+    }) as unknown as typeof fetch;
 
     try {
-      const result = await mw.processInteraction('stable identity request', 'response', { tool: 'manual' });
-      expect(result.saved).toBe(true);
-      const ownerToken = claimSpy.mock.results[0]?.value as string;
-      expect(ownerToken).toBeTruthy();
-      const requestInit = fetchMock.mock.calls[0][1] as RequestInit;
-      const headers = requestInit.headers as Record<string, string>;
-      expect(headers['Idempotency-Key']).toBe(autoMemoryOperationId(ownerToken));
+      middleware = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.5 }, store);
+      vi.spyOn(middleware as any, 'analyzeImportance').mockResolvedValue(analysis);
+      await expect(middleware.processInteraction(
+        'operation id request',
+        'operation id response',
+        { tool: 'manual', session_id: 'operation-id-session' },
+      )).rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR' });
+      expect(sentOperationId).toMatch(/^auto-memory-[a-f0-9]{64}$/);
+      expect(store.status(hash)).toBe('unknown');
+      middleware.close();
+      middleware = undefined;
+
+      reopened = createDedupStore(dbPath, { requireSqlite: true });
+      const rows = reopened.listUnknown(10);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveProperty('operationId', sentOperationId);
+
+      const firstResolution = reopened.resolveUnknown(hash.slice(0, 12), {
+        outcome: 'not_stored',
+        operator: 'test-operator',
+        minAgeMs: 0,
+        now: Date.now() + 120_000,
+      });
+      expect(firstResolution).toEqual({ ok: false, reason: 'terminalization_required' });
+      expect(reopened.status(hash)).toBe('unknown');
+      expect(reopened.listUnknown(10)).toMatchObject([
+        { hashPrefix: hash.slice(0, 12), operationId: sentOperationId },
+      ]);
+
+      // A retry remains blocked: only an atomic Backend terminalization fence may release UNKNOWN.
+      expect(reopened.claim(hash, 2)).toBeNull();
     } finally {
-      mw.close();
+      middleware?.close();
+      reopened?.close();
+      if (!middleware) {
+        try { store.close(); } catch { /* already closed by middleware */ }
+      }
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

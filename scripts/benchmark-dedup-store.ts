@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { autoMemoryOperationId } from '../src/lib/hash.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,14 +96,21 @@ try {
     if (listed.length !== listLimit) throw new Error(`expected ${listLimit} listed UNKNOWN rows, found ${listed.length}`);
   }));
 
-  results.push(measure('resolveUnknown', rows - split, (index) => {
+  results.push(measure('reconcileUnknown(terminalization proof)', rows - split, (index) => {
     const row = split + index;
-    const resolution = store.resolveUnknown(hashes[row], {
-      outcome: 'not_stored',
+    const operationId = autoMemoryOperationId(tokens[row]);
+    const resolution = store.reconcileUnknown(operationId, {
+      operationId,
+      found: false,
+      terminalized: true,
+      fenceId: randomUUID(),
+      terminalizedAt: new Date().toISOString(),
+    }, {
       operator: 'benchmark',
       minAgeMs: 0,
+      now: Date.now() + 1,
     });
-    if (!resolution.ok) throw new Error(`resolveUnknown failed at row ${row}: ${resolution.reason}`);
+    if (!resolution.ok) throw new Error(`reconcileUnknown failed at row ${row}: ${resolution.reason}`);
   }));
 
   results.push(measure('status', rows, (index) => {
@@ -121,7 +129,7 @@ try {
     benchmark: 'master-brain-sqlite-dedup-v1',
     environment: { node: process.version, platform: process.platform, arch: process.arch, sqlite: sqliteVersion },
     dataset: { rows, committed: split, resolvedNotStored: rows - split },
-    note: 'Observational benchmark only; no absolute performance threshold is asserted.',
+    note: 'Observational benchmark only; synthetic valid terminalization evidence measures the local SQLite transaction and no absolute performance threshold is asserted.',
     results,
   }, null, 2)}\n`);
 } finally {

@@ -8,7 +8,7 @@ import { AutoMemoryMiddleware } from '../src/middleware/auto-memory.js';
 import { createDedupStore, createMemoryDedupStore } from '../src/lib/dedup-store.js';
 import type { DedupStore } from '../src/lib/dedup-store.js';
 import { contentHash } from '../src/lib/hash.js';
-import { _resetBrainClientForTests } from '../src/brain/client.js';
+import { BrainClient, _resetBrainClientForTests } from '../src/brain/client.js';
 
 const require = createRequire(import.meta.url);
 const originalFetch = global.fetch;
@@ -27,6 +27,12 @@ beforeEach(() => {
   nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   _resetBrainClientForTests();
+  vi.spyOn(BrainClient.prototype, 'identity').mockResolvedValue({
+    identityVersion: 1,
+    orgId: 'org-two-phase-test',
+    projectId: 'project-two-phase-test',
+    role: 'service',
+  });
 });
 
 afterEach(() => {
