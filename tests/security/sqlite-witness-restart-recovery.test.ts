@@ -78,3 +78,47 @@ describe('SQLite witness recovery after application process restart', () => {
     });
   });
 });
+
+  it('rejects a tampered persisted proof signature even when the witness has the matching transition receipt', async () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-witness-restart-tamper-'));
+    const databasePath = join(directory, 'pending.sqlite');
+    const witness = new MonotonicWitness('tenant-restart-tamper', 'genesis');
+    const proof = witness.proofFor({
+      transitionId: 'tx-restart-tampered-proof',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-after-tamper',
+    });
+
+    journal = new SQLitePendingJournal(databasePath);
+    journal.stage({
+      tenant: proof.tenant,
+      transitionId: proof.transitionId,
+      previousSequence: proof.previousSequence,
+      previousDigest: proof.previousDigest,
+      nextSequence: proof.nextSequence,
+      nextDigest: proof.nextDigest,
+      proof: JSON.stringify({ ...proof, signature: 'TEST_ONLY:forged-signature' }),
+    });
+    witness.advanceCheckpoint(proof);
+    journal.close();
+    journal = new SQLitePendingJournal(databasePath);
+
+    const durablePending = journal.get(proof.transitionId);
+    expect(durablePending).toBeDefined();
+    const restarted = new LocalReplica(witness, {
+      sequence: 0,
+      digest: 'genesis',
+    });
+    restarted.restorePending(JSON.parse(durablePending!.proof));
+
+    await expect(restarted.recover()).rejects.toMatchObject({
+      code: 'INVALID_PROOF',
+    });
+    expect(restarted.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(() => restarted.protectedRead()).toThrowError(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
+  });
+
