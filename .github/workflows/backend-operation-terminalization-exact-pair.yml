@@ -38,11 +38,6 @@ jobs:
       BRAIN_API_PROJECT_ID: ci-project-hub-backend-operation-api
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       PORT: "8080"
-      BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
-      BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
-      BRAIN_TERMINALIZATION_REQUIRED: "true"
-      BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
-      BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
     steps:
       - name: Checkout Hub revision
         uses: actions/checkout@v4
@@ -111,15 +106,39 @@ jobs:
           exit 1
 
       - name: Verify authenticated identity and read-only resolution against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
         run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "reads the authenticated deployment identity"
 
       - name: Verify atomic negative terminalization against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
         run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "atomically fences an absent operation"
 
       - name: Verify positive receipt and idempotent replay against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
         run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "returns the exact committed receipt"
 
       - name: Verify create-versus-terminalize race against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
         run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "serializes a create-versus-terminalize race"
 
       - name: Stop Backend
