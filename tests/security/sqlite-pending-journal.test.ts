@@ -148,6 +148,107 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.listPending()).toEqual([{ ...pending, status: 'PENDING' }]);
   });
 
+  it('atomically records the exact Witness receipt and removes the row from the PENDING set', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    journal = new SQLitePendingJournal(databasePath);
+    const proof = {
+      tenant: 'tenant-a',
+      transitionId: 'tx-terminal-1',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+      signature: 'TEST_ONLY:signature',
+    };
+    journal.stage({
+      tenant: proof.tenant,
+      transitionId: proof.transitionId,
+      previousSequence: proof.previousSequence,
+      previousDigest: proof.previousDigest,
+      nextSequence: proof.nextSequence,
+      nextDigest: proof.nextDigest,
+      proof: JSON.stringify(proof),
+    });
+    const receipt = {
+      transitionId: proof.transitionId,
+      status: 'committed' as const,
+      payload: JSON.stringify([
+        'sqlite-witness-reference-model-v1',
+        proof.tenant,
+        proof.transitionId,
+        proof.previousSequence,
+        proof.previousDigest,
+        proof.nextSequence,
+        proof.nextDigest,
+      ]),
+      checkpoint: { sequence: 1, digest: 'digest-1' },
+    };
+
+    journal.recordWitnessCommit(proof.transitionId, receipt);
+    expect(journal.get(proof.transitionId)).toEqual({
+      tenant: proof.tenant,
+      transitionId: proof.transitionId,
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+      proof: JSON.stringify(proof),
+      status: 'COMMITTED',
+      witnessReceipt: JSON.stringify(receipt),
+    });
+    expect(journal.listPending()).toEqual([]);
+    expect(() => journal?.recordWitnessCommit(proof.transitionId, receipt)).not.toThrow();
+
+    journal.close();
+    journal = new SQLitePendingJournal(databasePath);
+    expect(journal.get(proof.transitionId)?.status).toBe('COMMITTED');
+    expect(journal.listPending()).toEqual([]);
+  });
+
+  it('rejects a Witness receipt that does not match the PENDING proof without terminalizing it', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    journal = new SQLitePendingJournal(join(directory, 'journal.sqlite'));
+    const proof = {
+      tenant: 'tenant-a',
+      transitionId: 'tx-terminal-mismatch',
+      previousSequence: 2,
+      previousDigest: 'digest-2',
+      nextSequence: 3,
+      nextDigest: 'digest-3',
+      signature: 'TEST_ONLY:signature',
+    };
+    journal.stage({
+      tenant: proof.tenant,
+      transitionId: proof.transitionId,
+      previousSequence: proof.previousSequence,
+      previousDigest: proof.previousDigest,
+      nextSequence: proof.nextSequence,
+      nextDigest: proof.nextDigest,
+      proof: JSON.stringify(proof),
+    });
+    const wrongReceipt = {
+      transitionId: proof.transitionId,
+      status: 'committed' as const,
+      payload: JSON.stringify([
+        'sqlite-witness-reference-model-v1',
+        proof.tenant,
+        proof.transitionId,
+        proof.previousSequence,
+        proof.previousDigest,
+        proof.nextSequence,
+        'attacker-digest',
+      ]),
+      checkpoint: { sequence: 3, digest: 'attacker-digest' },
+    };
+
+    expect(() => journal?.recordWitnessCommit(proof.transitionId, wrongReceipt)).toThrow(
+      expect.objectContaining({ code: 'WITNESS_RECEIPT_MISMATCH' }),
+    );
+    expect(journal.get(proof.transitionId)?.status).toBe('PENDING');
+    expect(journal.listPending()).toHaveLength(1);
+  });
+
   it('rejects reuse of a transition ID with a different payload without changing the original record', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     journal = new SQLitePendingJournal(join(directory, 'journal.sqlite'));
