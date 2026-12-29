@@ -5,6 +5,8 @@
  * SQLite implementation. Its deterministic proof is a test double used only
  * to exercise protocol ordering, CAS, replay, recovery, and fail-closed rules.
  */
+
+import type { PendingRecord } from './sqlite-pending-journal.js';
 export interface Checkpoint {
   sequence: number;
   digest: string;
