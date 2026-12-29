@@ -163,6 +163,34 @@ describe('SQLite witness protocol reference model', () => {
     expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
   });
 
+  it('rejects null, array, and malformed proof envelopes with a typed error', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const malformedProofs: unknown[] = [
+      null,
+      [],
+      { tenant: 'tenant-a' },
+      {
+        tenant: 'tenant-a',
+        transitionId: 'tx-invalid-sequence',
+        previousSequence: Number.NaN,
+        previousDigest: 'genesis',
+        nextSequence: 1,
+        nextDigest: 'digest',
+        signature: 'TEST_ONLY:invalid',
+      },
+    ];
+
+    for (const proof of malformedProofs) {
+      expect(() => witness.verifyProof(proof as never)).toThrow(
+        expect.objectContaining({ code: 'INVALID_PROOF' }),
+      );
+      expect(() => witness.advanceCheckpoint(proof as never)).toThrow(
+        expect.objectContaining({ code: 'INVALID_PROOF' }),
+      );
+    }
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
   it('rejects a proof whose signed payload is altered after signing', () => {
     const witness = new MonotonicWitness('tenant-a', 'genesis');
     const proof = witness.proofFor({
