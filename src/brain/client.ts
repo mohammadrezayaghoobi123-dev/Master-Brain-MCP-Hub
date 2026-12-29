@@ -9,6 +9,31 @@ import type {
 } from '../types/index.js';
 import { MEMORY_TYPES } from '../types/index.js';
 import { AppError } from '../lib/errors.js';
+
+export interface BrainIdentity {
+  identityVersion: 1;
+  orgId: string;
+  projectId: string;
+  role: 'service';
+}
+
+export type OperationResolution =
+  | { found: false }
+  | { found: true; entry: BrainEntry; status: 200 | 201 };
+
+/** Result of the Backend's atomic operation terminalization endpoint. */
+export type OperationTerminalization =
+  | { operationId: string; found: true; entry: BrainEntry; status: 200 | 201 }
+  | { operationId: string; found: false; terminalized: true; fenceId: string; terminalizedAt: string };
+
+function validateOperationId(operationId: string): void {
+  if (!/^[\x21-\x7E]{1,255}$/.test(operationId)) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'operationId must contain 1-255 printable non-space ASCII characters',
+    );
+  }
+}
 import {
   assertPositiveSafeIntegerMs,
   DEFAULT_BRAIN_TIMEOUT_MS,
@@ -39,9 +64,26 @@ function brainEntryIdempotencyKey(serializedBody: string): string {
     .digest('hex');
 }
 
-// Traverse only the bounded Fetch/Undici error graph. AggregateError.errors is
-// important on current Node releases; checking only .cause misses real socket
-// failures and would leave provably pre-dispatch writes quarantined forever.
+// Only a complete error graph whose every leaf is a known pre-dispatch
+// transport failure may reopen a durable UNKNOWN claim. Mixed AggregateErrors,
+// truncated graphs, and unclassified leaves remain ambiguous and fail closed.
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  'ECONNABORTED',
+  'EADDRNOTAVAIL',
+  'EAI_FAIL',
+  'EAI_NONAME',
+  'EAI_NODATA',
+  'EHOSTDOWN',
+  'EPROTO',
+]);
 const DEFINITELY_PRE_DISPATCH_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
 const MEMORY_SOURCE_TOOLS = new Set([
@@ -88,43 +130,65 @@ function isBrainEntry(value: unknown): value is BrainEntry {
   return true;
 }
 
-function getNetworkCauseCode(error: unknown): string | undefined {
+interface NetworkCauseSummary {
+  codes: string[];
+  complete: boolean;
+}
+
+function getNetworkCauseSummary(error: unknown): NetworkCauseSummary {
   const pending: Array<{ value: unknown; depth: number }> = [{ value: error, depth: 0 }];
   const seen = new Set<object>();
+  const codes: string[] = [];
+  let complete = true;
   let visited = 0;
-  while (pending.length > 0 && visited < 32) {
+
+  while (pending.length > 0) {
+    if (visited >= 32) {
+      complete = false;
+      break;
+    }
     const current = pending.shift()!;
-    if (current.depth > 8 || !isRecord(current.value) || seen.has(current.value)) continue;
+    if (current.depth > 8 || !isRecord(current.value) || seen.has(current.value)) {
+      complete = false;
+      continue;
+    }
     seen.add(current.value);
     visited += 1;
-    if (typeof current.value.code === 'string') return current.value.code;
-    if (current.value.cause !== undefined) {
-      pending.push({ value: current.value.cause, depth: current.depth + 1 });
+
+    const code = current.value.code;
+    const knownCode = typeof code === 'string' && NETWORK_ERROR_CODES.has(code);
+    if (code !== undefined) {
+      if (knownCode) codes.push(code);
+      else complete = false;
     }
-    if (Array.isArray(current.value.errors)) {
-      for (const nested of current.value.errors.slice(0, 16)) {
-        pending.push({ value: nested, depth: current.depth + 1 });
+
+    const children: unknown[] = [];
+    if (current.value.cause !== undefined) children.push(current.value.cause);
+    const nestedErrors = current.value.errors;
+    if (nestedErrors !== undefined) {
+      if (!Array.isArray(nestedErrors)) {
+        complete = false;
+      } else {
+        if (nestedErrors.length > 16) complete = false;
+        children.push(...nestedErrors.slice(0, 16));
       }
     }
+
+    if (children.length > 0) {
+      for (const child of children) {
+        pending.push({ value: child, depth: current.depth + 1 });
+      }
+      continue;
+    }
+
+    if (!knownCode) {
+      // An unclassified leaf could represent an ambiguous transport outcome.
+      complete = false;
+    }
   }
-  return undefined;
+
+  return { codes, complete };
 }
-
-export interface BrainIdentity {
-  identityVersion: 1;
-  orgId: string;
-  projectId: string;
-  role: 'service';
-}
-
-export type OperationResolution =
-  | { found: false }
-  | { found: true; entry: BrainEntry; status: 200 | 201 };
-
-/** Result of the Backend's atomic operation terminalization endpoint. */
-export type OperationTerminalization =
-  | { operationId: string; found: true; entry: BrainEntry; status: 200 | 201 }
-  | { operationId: string; found: false; terminalized: true; fenceId: string; terminalizedAt: string };
 
 function validateOperationId(operationId: string): void {
   if (!/^[\x21-\x7E]{1,255}$/.test(operationId)) {
@@ -155,11 +219,7 @@ export class BrainClient {
     );
   }
 
-  private async request<T>(
-    endpoint: string,
-    options: RequestInit = {},
-    acceptedStatuses?: readonly number[],
-  ): Promise<T> {
+  private async request<T>(endpoint: string, options: RequestInit = {}, acceptedStatuses?: readonly number[]): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -226,7 +286,6 @@ export class BrainClient {
         throw new AppError('BRAIN_HTTP_ERROR', message, {
           status: response.status,
           endpoint,
-          ...(backendCode ? { backendCode } : {}),
         });
       }
 
@@ -264,9 +323,12 @@ export class BrainClient {
           endpoint,
         });
       }
-      const networkCode = getNetworkCauseCode(error);
+      const networkSummary = getNetworkCauseSummary(error);
+      const networkCode = networkSummary.codes[0];
       const definitelyNotDispatched =
-        networkCode !== undefined && DEFINITELY_PRE_DISPATCH_CODES.has(networkCode);
+        networkSummary.complete &&
+        networkSummary.codes.length > 0 &&
+        networkSummary.codes.every((code) => DEFINITELY_PRE_DISPATCH_CODES.has(code));
       throw new AppError(
         'BRAIN_UNREACHABLE',
         error instanceof Error ? error.message : 'Brain unreachable',
@@ -312,7 +374,7 @@ export class BrainClient {
   ): Promise<SearchResult> {
     const params = new URLSearchParams({
       q: query,
-      mode: options?.mode ?? 'keyword',
+      mode: options?.mode ?? 'hybrid',
       limit: String(options?.limit ?? 10),
     });
     if (options?.type) params.set('type', options.type);
@@ -322,93 +384,93 @@ export class BrainClient {
   }
 
   async identity(): Promise<BrainIdentity> {
-    const result = await this.request<unknown>('/api/brain/identity');
-    if (
-      !isRecord(result) ||
-      result.identityVersion !== 1 ||
-      typeof result.orgId !== 'string' || result.orgId.length === 0 ||
-      typeof result.projectId !== 'string' || result.projectId.length === 0 ||
-      result.role !== 'service'
-    ) {
-      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid service identity', {
-        endpoint: '/api/brain/identity',
-      });
+      const result = await this.request<unknown>('/api/brain/identity');
+      if (
+        !isRecord(result) ||
+        result.identityVersion !== 1 ||
+        typeof result.orgId !== 'string' || result.orgId.length === 0 ||
+        typeof result.projectId !== 'string' || result.projectId.length === 0 ||
+        result.role !== 'service'
+      ) {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid service identity', {
+          endpoint: '/api/brain/identity',
+        });
+      }
+      return result as unknown as BrainIdentity;
     }
-    return result as unknown as BrainIdentity;
-  }
-
-  async resolveOperation(operationId: string): Promise<OperationResolution> {
-    validateOperationId(operationId);
-    const result = await this.request<unknown>('/api/brain/operations/resolve', {
-      method: 'POST',
-      body: JSON.stringify({ operationId }),
-    }, [200]);
-    if (!isRecord(result) || typeof result.found !== 'boolean') {
-      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid operation resolution response', {
-        endpoint: '/api/brain/operations/resolve',
-      });
-    }
-    if (result.found === false) return { found: false };
-    if ((result.status !== 200 && result.status !== 201) || !isBrainEntry(result.entry)) {
-      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid verified operation receipt', {
-        endpoint: '/api/brain/operations/resolve',
-      });
-    }
-    return { found: true, entry: result.entry, status: result.status };
-  }
-
-  /**
-   * Atomically fence an operation that has no committed receipt, or return its
-   * verified positive receipt. A bare found:false is never accepted here.
-   */
-  async terminalizeOperation(operationId: string): Promise<OperationTerminalization> {
-    validateOperationId(operationId);
-    const endpoint = '/api/brain/operations/terminalize';
-    const result = await this.request<unknown>(endpoint, {
-      method: 'POST',
-      body: JSON.stringify({ operationId }),
-    }, [200]);
-
-    if (
-      !isRecord(result) ||
-      typeof result.operationId !== 'string' ||
-      result.operationId !== operationId ||
-      typeof result.found !== 'boolean'
-    ) {
-      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned terminalization evidence for a different or invalid operation ID', {
-        endpoint,
-      });
-    }
-
-    if (result.found === true) {
+  
+    async resolveOperation(operationId: string): Promise<OperationResolution> {
+      validateOperationId(operationId);
+      const result = await this.request<unknown>('/api/brain/operations/resolve', {
+        method: 'POST',
+        body: JSON.stringify({ operationId }),
+      }, [200]);
+      if (!isRecord(result) || typeof result.found !== 'boolean') {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid operation resolution response', {
+          endpoint: '/api/brain/operations/resolve',
+        });
+      }
+      if (result.found === false) return { found: false };
       if ((result.status !== 200 && result.status !== 201) || !isBrainEntry(result.entry)) {
         throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid verified operation receipt', {
+          endpoint: '/api/brain/operations/resolve',
+        });
+      }
+      return { found: true, entry: result.entry, status: result.status };
+    }
+  
+    /**
+     * Atomically fence an operation that has no committed receipt, or return its
+     * verified positive receipt. A bare found:false is never accepted here.
+     */
+    async terminalizeOperation(operationId: string): Promise<OperationTerminalization> {
+      validateOperationId(operationId);
+      const endpoint = '/api/brain/operations/terminalize';
+      const result = await this.request<unknown>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ operationId }),
+      }, [200]);
+  
+      if (
+        !isRecord(result) ||
+        typeof result.operationId !== 'string' ||
+        result.operationId !== operationId ||
+        typeof result.found !== 'boolean'
+      ) {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned terminalization evidence for a different or invalid operation ID', {
           endpoint,
         });
       }
-      return { operationId, found: true, entry: result.entry, status: result.status };
+  
+      if (result.found === true) {
+        if ((result.status !== 200 && result.status !== 201) || !isBrainEntry(result.entry)) {
+          throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned an invalid verified operation receipt', {
+            endpoint,
+          });
+        }
+        return { operationId, found: true, entry: result.entry, status: result.status };
+      }
+  
+      if (
+        result.terminalized !== true ||
+        typeof result.fenceId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.fenceId) ||
+        typeof result.terminalizedAt !== 'string' ||
+        !isValidIsoTimestamp(result.terminalizedAt)
+      ) {
+        throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned incomplete or malformed terminalization evidence', {
+          endpoint,
+        });
+      }
+  
+      return {
+        operationId,
+        found: false,
+        terminalized: true,
+        fenceId: result.fenceId,
+        terminalizedAt: result.terminalizedAt,
+      };
     }
-
-    if (
-      result.terminalized !== true ||
-      typeof result.fenceId !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.fenceId) ||
-      typeof result.terminalizedAt !== 'string' ||
-      !isValidIsoTimestamp(result.terminalizedAt)
-    ) {
-      throw new AppError('BRAIN_HTTP_ERROR', 'Brain returned incomplete or malformed terminalization evidence', {
-        endpoint,
-      });
-    }
-
-    return {
-      operationId,
-      found: false,
-      terminalized: true,
-      fenceId: result.fenceId,
-      terminalizedAt: result.terminalizedAt,
-    };
-  }
 
   async stats(): Promise<BrainStats> {
     return this.request<BrainStats>('/api/brain/stats');
