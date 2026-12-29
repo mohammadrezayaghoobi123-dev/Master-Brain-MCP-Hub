@@ -67,6 +67,7 @@ export class AutoMemoryMiddleware {
   private readonly sessionReservations = new Map<string, number>();
   private readonly dedup: DedupStore;
   private dedupIdentityBinding: Promise<void> | null = null;
+  private dedupIdentityBound = false;
   private purgeTimer: ReturnType<typeof setInterval> | null = null;
   private lastUnknownAlertKey: string | null = null;
 
@@ -78,6 +79,8 @@ export class AutoMemoryMiddleware {
     this.dedup = dedup ?? createDedupStore();
 
     this.purgeTimer = setInterval(() => {
+      // Persistent maintenance must not mutate SQLite before authenticated tenant binding.
+      if (this.dedup.backend === 'sqlite' && !this.dedupIdentityBound) return;
       try {
         this.dedup.purgeExpired();
         const unknown = this.dedup.unknownStats();
@@ -132,8 +135,10 @@ export class AutoMemoryMiddleware {
         .identity()
         .then((identity) => {
           this.dedup.bindTenant(identity.orgId, identity.projectId);
+          this.dedupIdentityBound = true;
         })
         .catch((error: unknown) => {
+          this.dedupIdentityBound = false;
           // A failed/mismatched binding is not cached as success; every later
           // interaction retries the identity check and remains fail-closed.
           this.dedupIdentityBinding = null;
@@ -395,17 +400,22 @@ export class AutoMemoryMiddleware {
   getStatus(): {
     config: AutoMemoryConfig;
     sessionCounts: Record<string, number>;
-    dedupSize: number;
     dedupBackend: 'sqlite' | 'memory';
-    unknownClaims: { count: number; oldestAt: number | null };
+    dedupScopeVerified: boolean;
+    dedupSize: number | null;
+    unknownClaims: { count: number; oldestAt: number | null } | null;
     effectiveLeaseMs: number;
   } {
+    // Do not inspect tenant-scoped persistent rows until the configured Backend
+    // identity has been authenticated and matched to the SQLite binding.
+    const dedupScopeVerified = this.dedup.backend !== 'sqlite' || this.dedupIdentityBound;
     return {
       config: { ...this.config },
       sessionCounts: Object.fromEntries(this.sessionEntries),
-      dedupSize: this.dedup.size(),
       dedupBackend: this.dedup.backend,
-      unknownClaims: this.dedup.unknownStats(),
+      dedupScopeVerified,
+      dedupSize: dedupScopeVerified ? this.dedup.size() : null,
+      unknownClaims: dedupScopeVerified ? this.dedup.unknownStats() : null,
       effectiveLeaseMs: deriveEffectiveLeaseMs(
         this.config.claimLeaseMinutes,
         this.config.analysisTimeoutMs,

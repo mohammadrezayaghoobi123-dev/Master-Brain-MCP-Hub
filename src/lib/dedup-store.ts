@@ -356,8 +356,15 @@ class SqliteDedupStore implements DedupStore {
   readonly backend = 'sqlite' as const;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private db: any;
+  private readonly requireTenantBinding: boolean;
+  private tenantBound = false;
 
-  constructor(dbPath: string, loadDriver: () => unknown = () => require('better-sqlite3')) {
+  constructor(
+    dbPath: string,
+    loadDriver: () => unknown = () => require('better-sqlite3'),
+    requireTenantBinding = false
+  ) {
+    this.requireTenantBinding = requireTenantBinding;
     const Database = loadDriver() as new (
       path: string,
       opts?: { readonly?: boolean; timeout?: number }
@@ -530,6 +537,7 @@ class SqliteDedupStore implements DedupStore {
         ).run(orgId, projectId, Date.now());
       }
       this.db.exec('COMMIT');
+      this.tenantBound = true;
     } catch (error) {
       try {
         this.db.exec('ROLLBACK');
@@ -541,10 +549,12 @@ class SqliteDedupStore implements DedupStore {
   }
 
   has(hash: string): boolean {
+    this.assertTenantBound();
     return this.status(hash) !== null;
   }
 
   status(hash: string): DedupState | null {
+    this.assertTenantBound();
     // Status is a read path: do not run a global DELETE here. In particular,
     // a read following a contended claim must not acquire another write lock.
     const row = this.db
@@ -556,6 +566,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   claim(hash: string, leaseMinutes: number): string | null {
+    this.assertTenantBound();
     assertValidLease(leaseMinutes);
     const now = Date.now();
     const owner = randomUUID();
@@ -580,6 +591,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   markUnknown(hash: string, token: string, inFlightBudgetMs?: number): boolean {
+    this.assertTenantBound();
     const now = Date.now();
     const resolveNotBefore = notBefore(now, inFlightBudgetMs); // validate before mutating PENDING
     const result = this.db
@@ -592,6 +604,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   revertUnknown(hash: string, token: string): boolean {
+    this.assertTenantBound();
     // Preserve the database-level UNKNOWN delete guard for legacy clients.
     // The owner-aware recovery path first transitions inside one write transaction;
     // only the transaction-local marker is deletable, and rollback restores UNKNOWN.
@@ -625,6 +638,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   commit(hash: string, token: string, ttlMinutes: number): boolean {
+    this.assertTenantBound();
     const now = Date.now();
     const expiresAt = expiresAtForTtl(ttlMinutes, now);
     const result = this.db
@@ -638,12 +652,14 @@ class SqliteDedupStore implements DedupStore {
   }
 
   release(hash: string, token: string): void {
+    this.assertTenantBound();
     this.db
       .prepare("DELETE FROM content_hashes WHERE hash = ? AND state = 'pending' AND owner = ?")
       .run(hash, token);
   }
 
   add(hash: string, ttlMinutes: number): void {
+    this.assertTenantBound();
     const now = Date.now();
     const expiresAt = expiresAtForTtl(ttlMinutes, now);
     this.db
@@ -663,6 +679,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   unknownStats(): { count: number; oldestAt: number | null } {
+    this.assertTenantBound();
     const row = this.db
       .prepare("SELECT COUNT(*) AS count, MIN(unknown_since) AS oldestAt FROM content_hashes WHERE state = 'unknown'")
       .get() as { count: number; oldestAt: number | null };
@@ -670,6 +687,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   listUnknown(limit = 100): UnknownEntrySummary[] {
+    this.assertTenantBound();
     const rows = this.db
       .prepare(
         "SELECT substr(hash, 1, 12) AS hashPrefix, unknown_since AS unknownSince, owner FROM content_hashes WHERE state = 'unknown' ORDER BY unknown_since ASC LIMIT ?"
@@ -683,6 +701,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   resolveUnknown(hashPrefix: string, options: ResolveUnknownOptions): ResolveUnknownResult {
+    this.assertTenantBound();
     assertResolveOptions(options);
     const prefix = normalizePrefix(hashPrefix);
     if (!prefix) return { ok: false, reason: 'invalid_prefix' };
@@ -755,6 +774,7 @@ class SqliteDedupStore implements DedupStore {
     }
   }
   checkReconcileEligibility(operationId: string, options: ReconcileUnknownOptions): ReconcileEligibilityResult {
+    this.assertTenantBound();
     assertResolveOptions({ ...options, outcome: 'not_stored' });
     if (typeof operationId !== 'string' || !/^auto-memory-[0-9a-f]{64}$/.test(operationId)) {
       throw new TypeError('[DedupStore] invalid Auto-Memory operation ID');
@@ -771,6 +791,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   reconcileUnknown(operationId: string, receipt: ReconcileUnknownReceipt, options: ReconcileUnknownOptions): ResolveUnknownResult {
+    this.assertTenantBound();
     assertReconcileOptions(operationId, receipt, options);
     const now = options.now ?? Date.now();
     const previousBusyTimeout = this.db.pragma('busy_timeout', { simple: true }) as number;
@@ -851,6 +872,7 @@ class SqliteDedupStore implements DedupStore {
     }
   }
   listResolutions(limit = 100): ResolutionRecord[] {
+    this.assertTenantBound();
     const rows = this.db
       .prepare(
         'SELECT at, hash_prefix AS hashPrefix, outcome, operator, note, backend_operation_id AS backendOperationId, backend_fence_id AS backendFenceId, backend_terminalized_at AS backendTerminalizedAt FROM unknown_resolutions ORDER BY id DESC LIMIT ?'
@@ -875,6 +897,7 @@ class SqliteDedupStore implements DedupStore {
   }
 
   purgeExpired(): number {
+    this.assertTenantBound();
     const result = this.db
       .prepare("DELETE FROM content_hashes WHERE state != 'unknown' AND expires_at < ?")
       .run(Date.now());
@@ -882,10 +905,17 @@ class SqliteDedupStore implements DedupStore {
   }
 
   size(): number {
+    this.assertTenantBound();
     const row = this.db.prepare('SELECT COUNT(*) AS c FROM content_hashes').get() as {
       c: number;
     };
     return row.c;
+  }
+
+  private assertTenantBound(): void {
+    if (this.requireTenantBinding && !this.tenantBound) {
+      throw new Error('[DedupStore] authenticated tenant binding is required before SQLite access');
+    }
   }
 
   close(): void {
@@ -1049,6 +1079,11 @@ export function createMemoryDedupStore(): DedupStore {
 
 export interface CreateDedupStoreOptions {
   /**
+   * Require a successful authenticated bindTenant() before any SQLite data access.
+   * Defaults to true in production; available as an explicit test seam elsewhere.
+   */
+  requireTenantBinding?: boolean;
+  /**
    * Fail closed: throw instead of falling back to the in-memory store when SQLite is unavailable.
    * Required in NODE_ENV=production, or when DEDUP_REQUIRE_SQLITE=1|true. Production cannot
    * override this with requireSqlite:false. The in-memory store has no cross-process or restart persistence.
@@ -1079,7 +1114,7 @@ export function createDedupStore(explicitPath?: string, options: CreateDedupStor
   }
 
   try {
-    return new SqliteDedupStore(path, options.loadDriver);
+    return new SqliteDedupStore(path, options.loadDriver, process.env.NODE_ENV === 'production' || options.requireTenantBinding === true);
   } catch (err) {
     if (requireSqlite) {
       throw new Error(

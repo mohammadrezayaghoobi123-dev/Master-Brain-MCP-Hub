@@ -230,6 +230,46 @@ export function runCli(argv: string[], options: CliOptions = {}): number {
 }
 
 /**
+ * Tenant-scoped operator reads must authenticate the configured Backend before exposing
+ * UNKNOWN rows or their resolution audit. The interactive CLI entrypoint uses this wrapper;
+ * runCli remains the synchronous command core for injected-store unit tests.
+ */
+export async function runReadCli(argv: string[], options: CliOptions = {}): Promise<number> {
+  const io: CliIo = options.io ?? { out: (line) => console.log(line), err: (line) => console.error(line) };
+  const command = argv[0];
+  if (command !== 'list' && command !== 'audit') {
+    io.err('Usage: dedup-admin list | audit [--limit N]');
+    return EXIT_USAGE;
+  }
+
+  let store = options.store;
+  const ownsStore = store === undefined;
+  try {
+    if (!store) {
+      store = createDedupStore();
+      if (store.backend !== 'sqlite') {
+        io.err('No persistent SQLite dedup store is configured; refusing tenant-scoped operator reads.');
+        return EXIT_REFUSED;
+      }
+    }
+    if (store.backend === 'sqlite') {
+      try {
+        const identity = await (options.brain ?? getBrainClient()).identity();
+        store.bindTenant(identity.orgId, identity.projectId);
+      } catch (error) {
+        io.err(
+          `Refused: Backend tenant identity could not be verified or did not match the persistent dedup scope; no UNKNOWN or audit rows were exposed (${error instanceof Error ? error.message : String(error)}).`
+        );
+        return EXIT_REFUSED;
+      }
+    }
+    return runCli(argv, { ...options, store });
+  } finally {
+    if (ownsStore && store) store.close();
+  }
+}
+
+/**
  * Manual positive STORED resolution is a persistent state mutation. Verify the configured
  * Backend service identity and bind it to the SQLite scope before runCli can transition an
  * UNKNOWN row. Negative NOT_STORED resolution remains refused pending atomic Backend fencing.
@@ -277,6 +317,13 @@ if (invokedDirectly) {
       process.exitCode = code;
     }).catch((error: unknown) => {
       console.error(`dedup-admin resolve failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = EXIT_REFUSED;
+    });
+  } else if (process.argv[2] === 'list' || process.argv[2] === 'audit') {
+    void runReadCli(process.argv.slice(2)).then((code) => {
+      process.exitCode = code;
+    }).catch((error: unknown) => {
+      console.error(`dedup-admin read failed: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = EXIT_REFUSED;
     });
   } else {
