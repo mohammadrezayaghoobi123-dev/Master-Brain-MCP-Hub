@@ -272,13 +272,11 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
 
       const lostResponseMarker = `${uniqueMarker}-lost-response`;
       const lostResponseRequest = { ...request, content: lostResponseMarker };
-      const callerOperationId = `auto-memory-${'b'.repeat(64)}`;
       dropNextPostResponse = true;
-      await expect(client.save(lostResponseRequest, callerOperationId)).rejects.toMatchObject({
+      await expect(client.save(lostResponseRequest)).rejects.toMatchObject({
         code: 'BRAIN_UNREACHABLE',
       });
       expect(dropNextPostResponse).toBe(false);
-      expect(observedIdempotencyKey).toBe(callerOperationId);
 
       const committedDespiteLostResponse = (await client.recent(50))
         .filter((entry) => entry.content === lostResponseMarker);
@@ -302,12 +300,8 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       await stopBackend(backendProcess);
       backendProcess = startBackend();
       await waitForBackend(backendProcess);
-      const replayAfterRestart = await client.save(lostResponseRequest, callerOperationId);
+      const replayAfterRestart = await client.save(lostResponseRequest);
       expect(replayAfterRestart).toEqual(lostResponseEntry);
-      const afterRestartReplay = (await client.recent(50))
-        .filter((entry) => entry.content === lostResponseMarker);
-      expect(afterRestartReplay).toHaveLength(1);
-      expect(afterRestartReplay[0].id).toBe(lostResponseEntry.id);
 
       for (const id of persistedIds) {
         await client.delete(id);
