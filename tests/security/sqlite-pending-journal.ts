@@ -23,8 +23,10 @@ type PendingRow = {
 };
 
 export class SQLitePendingJournalError extends Error {
-  constructor(public readonly code: 'TRANSITION_ID_CONFLICT') {
-    super('Transition ID was reused with a different PENDING payload');
+  constructor(public readonly code: 'TRANSITION_ID_CONFLICT' | 'INVALID_PENDING_RECORD') {
+    super(code === 'TRANSITION_ID_CONFLICT'
+      ? 'Transition ID was reused with a different PENDING payload'
+      : 'PENDING transition record has an invalid shape or value');
     this.name = 'SQLitePendingJournalError';
   }
 }
@@ -55,17 +57,18 @@ export class SQLitePendingJournal {
   stage(record: Omit<PendingRecord, 'status'>): void {
     this.assertOpen();
     if (
-      !record.tenant ||
-      !record.transitionId ||
-      !record.previousDigest ||
-      !record.nextDigest ||
-      !record.proof ||
+      typeof record !== 'object' || record === null || Array.isArray(record) ||
+      typeof record.tenant !== 'string' || !record.tenant ||
+      typeof record.transitionId !== 'string' || !record.transitionId ||
+      typeof record.previousDigest !== 'string' || !record.previousDigest ||
+      typeof record.nextDigest !== 'string' || !record.nextDigest ||
+      typeof record.proof !== 'string' || !record.proof ||
       !Number.isSafeInteger(record.previousSequence) ||
       !Number.isSafeInteger(record.nextSequence) ||
       record.previousSequence < 0 ||
       record.nextSequence !== record.previousSequence + 1
     ) {
-      throw new TypeError('Invalid PENDING transition record');
+      throw new SQLitePendingJournalError('INVALID_PENDING_RECORD');
     }
 
     const findExisting = this.database.prepare(
