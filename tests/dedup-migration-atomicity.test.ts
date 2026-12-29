@@ -18,20 +18,20 @@ const RealDatabase = require('better-sqlite3') as new (
   close(): void;
 };
 
-function seedLegacyDatabase(dbPath: string): void {
+function seedLegacyDatabase(dbPath: string, expiresAt = 1_700_000_000_000): void {
   const legacy = new RealDatabase(dbPath);
   try {
     legacy.exec('CREATE TABLE content_hashes (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
     legacy.prepare('INSERT INTO content_hashes(hash, expires_at) VALUES(?, ?)').run(
       'legacy-row-preserved',
-      1_700_000_000_000
+      expiresAt
     );
   } finally {
     legacy.close();
   }
 }
 
-function expectLegacyStatePreserved(dbPath: string): void {
+function expectLegacyStatePreserved(dbPath: string, expiresAt = 1_700_000_000_000): void {
   const verify = new RealDatabase(dbPath);
   try {
     const columns = verify.prepare('PRAGMA table_info(content_hashes)').all() as Array<{ name: string }>;
@@ -41,7 +41,7 @@ function expectLegacyStatePreserved(dbPath: string): void {
       hash: string;
       expires_at: number;
     }>;
-    expect(rows).toEqual([{ hash: 'legacy-row-preserved', expires_at: 1_700_000_000_000 }]);
+    expect(rows).toEqual([{ hash: 'legacy-row-preserved', expires_at: expiresAt }]);
 
     const indexes = verify.prepare("PRAGMA index_list('content_hashes')").all() as Array<{ name: string }>;
     expect(indexes.map((index) => index.name)).not.toContain('idx_hashes_expires');
@@ -63,6 +63,30 @@ function expectLegacyStatePreserved(dbPath: string): void {
 }
 
 describe('SQLite schema migration atomicity', () => {
+
+  it('rolls back the complete schema migration when authenticated tenant admission rejects legacy unscoped data', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-tenant-migration-rollback-'));
+    const dbPath = join(dir, 'dedup.sqlite');
+    const activeExpiry = Date.now() + 60_000;
+    seedLegacyDatabase(dbPath, activeExpiry);
+
+    const store = createDedupStore(dbPath, {
+      requireSqlite: true,
+      requireTenantBinding: true,
+    });
+    try {
+      expect(() => store.bindTenant('org-migration', 'project-migration')).toThrow(
+        /legacy persistent state has no tenant binding/
+      );
+    } finally {
+      store.close();
+    }
+
+    // The failed admission must roll back every additive DDL change, not only
+    // the tenant row, while preserving the original legacy content.
+    expectLegacyStatePreserved(dbPath, activeExpiry);
+  });
+
   it('protects UNKNOWN quarantines from the legacy expiry-only UPSERT and unscoped purge SQL', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-legacy-writer-'));
     const dbPath = join(dir, 'dedup.sqlite');

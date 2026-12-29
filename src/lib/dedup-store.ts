@@ -354,169 +354,194 @@ class MemoryDedupStore implements DedupStore {
 
 class SqliteDedupStore implements DedupStore {
   readonly backend = 'sqlite' as const;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private db: any;
   private readonly requireTenantBinding: boolean;
+  private readonly dbPath: string;
+  private readonly Database: new (
+    path: string,
+    opts?: { readonly?: boolean; timeout?: number }
+  ) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private db: any | null = null;
   private tenantBound = false;
+  private schemaInitialized = false;
+  private closed = false;
 
   constructor(
     dbPath: string,
     loadDriver: () => unknown = () => require('better-sqlite3'),
     requireTenantBinding = false
   ) {
+    this.dbPath = dbPath;
     this.requireTenantBinding = requireTenantBinding;
-    const Database = loadDriver() as new (
-      path: string,
-      opts?: { readonly?: boolean; timeout?: number }
-    ) => {
-      exec(sql: string): void;
-      prepare(sql: string): {
-        get(...params: unknown[]): unknown;
-        all(...params: unknown[]): unknown[];
-        run(...params: unknown[]): { changes: number };
-      };
-      close(): void;
-    };
+    // Loading the native driver is side-effect-free with respect to the database path.
+    // Keep this in the constructor so createDedupStore can preserve its existing
+    // fail-closed / in-memory fallback decision when the optional driver is absent.
+    this.Database = loadDriver() as typeof this.Database;
+    // Preserve eager initialization for explicitly unbound/non-production stores.
+    // Production tenant-bound stores defer every filesystem and DDL side effect to bindTenant().
+    if (!this.requireTenantBinding) this.initializeSchema();
+  }
 
-    mkdirSync(dirname(dbPath), { recursive: true });
+  private openDatabase(): void {
+    if (this.closed) {
+      throw new Error('[DedupStore] store is closed');
+    }
+    if (this.db) return;
+    mkdirSync(dirname(this.dbPath), { recursive: true });
     // better-sqlite3 defaults to a 5s synchronous busy wait, which can stall the Node event loop.
     // Bound lock contention to 100ms; callers fail closed on SQLITE_BUSY and may retry at the operation boundary.
-    this.db = new Database(dbPath, { timeout: 100 });
-    try {
-      // Serialize additive schema changes and make the entire migration atomic.
-      this.db.exec('BEGIN IMMEDIATE');
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS content_hashes (
-          hash TEXT PRIMARY KEY,
-          expires_at INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_hashes_expires ON content_hashes(expires_at);
-      `);
-      // Additive, idempotent migration: rows written by older versions become 'committed'.
-      for (const ddl of [
-        "ALTER TABLE content_hashes ADD COLUMN state TEXT NOT NULL DEFAULT 'committed'",
-        'ALTER TABLE content_hashes ADD COLUMN owner TEXT',
-        'ALTER TABLE content_hashes ADD COLUMN unknown_since INTEGER',
-        'ALTER TABLE content_hashes ADD COLUMN resolve_not_before INTEGER',
-      ]) {
-        try {
-          this.db.exec(ddl);
-        } catch (err) {
-          if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
-        }
-      }
-      this.db.exec(
-        'CREATE INDEX IF NOT EXISTS idx_hashes_state_unknown_since ON content_hashes(state, unknown_since)'
+    this.db = new this.Database(this.dbPath, { timeout: 100 });
+  }
+
+  private migrateSchema(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS content_hashes (
+        hash TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL
       );
-      // One persistent dedup database belongs to exactly one authenticated service scope.
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS dedup_scope (
-          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
-          org_id TEXT NOT NULL,
-          project_id TEXT NOT NULL,
-          bound_at INTEGER NOT NULL
-        );
-      `);
-      this.db.exec(`
-        CREATE TRIGGER IF NOT EXISTS protect_dedup_scope_update
-        BEFORE UPDATE ON dedup_scope
-        BEGIN
-          SELECT RAISE(ABORT, 'dedup tenant binding is immutable');
-        END;
-      `);
-      this.db.exec(`
-        CREATE TRIGGER IF NOT EXISTS protect_dedup_scope_delete
-        BEFORE DELETE ON dedup_scope
-        BEGIN
-          SELECT RAISE(ABORT, 'dedup tenant binding is immutable');
-        END;
-      `);
-      // Append-only operator audit trail; additive, so older binaries ignore it.
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS unknown_resolutions (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          at INTEGER NOT NULL,
-          hash_prefix TEXT NOT NULL,
-          outcome TEXT NOT NULL,
-          operator TEXT NOT NULL,
-          note TEXT,
-          backend_operation_id TEXT,
-          backend_fence_id TEXT,
-          backend_terminalized_at TEXT
-        );
-      `);
-      // Additive migration for stores created before terminalization provenance was recorded.
-      for (const ddl of [
-        'ALTER TABLE unknown_resolutions ADD COLUMN backend_operation_id TEXT',
-        'ALTER TABLE unknown_resolutions ADD COLUMN backend_fence_id TEXT',
-        'ALTER TABLE unknown_resolutions ADD COLUMN backend_terminalized_at TEXT',
-      ]) {
-        try {
-          this.db.exec(ddl);
-        } catch (err) {
-          if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
-        }
+      CREATE INDEX IF NOT EXISTS idx_hashes_expires ON content_hashes(expires_at);
+    `);
+    // Additive, idempotent migration: rows written by older versions become 'committed'.
+    for (const ddl of [
+      "ALTER TABLE content_hashes ADD COLUMN state TEXT NOT NULL DEFAULT 'committed'",
+      'ALTER TABLE content_hashes ADD COLUMN owner TEXT',
+      'ALTER TABLE content_hashes ADD COLUMN unknown_since INTEGER',
+      'ALTER TABLE content_hashes ADD COLUMN resolve_not_before INTEGER',
+    ]) {
+      try {
+        this.db.exec(ddl);
+      } catch (err) {
+        if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
       }
-      // Enforce UNKNOWN's non-expiring quarantine at the database boundary too.
-      // Legacy writers only know (hash, expires_at): their expiry-only UPSERT
-      // must not weaken quarantine, and legacy unscoped purges must not erase it.
-      this.db.exec(`
-        CREATE TRIGGER IF NOT EXISTS protect_unknown_expiry_update
-        BEFORE UPDATE OF expires_at ON content_hashes
-        WHEN OLD.state = 'unknown'
-          AND NEW.state = 'unknown'
-          AND NEW.expires_at != OLD.expires_at
-        BEGIN
-          SELECT RAISE(ABORT, 'UNKNOWN quarantine expiry is immutable');
-        END;
-      `);
-      this.db.exec(`
-        CREATE TRIGGER IF NOT EXISTS protect_unknown_delete
-        BEFORE DELETE ON content_hashes
-        WHEN OLD.state = 'unknown'
-        BEGIN
-          SELECT RAISE(ABORT, 'UNKNOWN quarantine cannot be deleted');
-        END;
-      `);
-      // Make the local operator audit append-only for ordinary SQL writers.
-      // This is a database guard, not tamper-proof storage against a privileged actor
-      // who can drop triggers or replace the SQLite file.
-      this.db.exec(`
-        CREATE TRIGGER IF NOT EXISTS protect_unknown_resolutions_update
-        BEFORE UPDATE ON unknown_resolutions
-        BEGIN
-          SELECT RAISE(ABORT, 'operator audit is append-only');
-        END;
-      `);
-      this.db.exec(`
-        CREATE TRIGGER IF NOT EXISTS protect_unknown_resolutions_delete
-        BEFORE DELETE ON unknown_resolutions
-        BEGIN
-          SELECT RAISE(ABORT, 'operator audit is append-only');
-        END;
-      `);
+    }
+    this.db.exec(
+      'CREATE INDEX IF NOT EXISTS idx_hashes_state_unknown_since ON content_hashes(state, unknown_since)'
+    );
+    // One persistent dedup database belongs to exactly one authenticated service scope.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS dedup_scope (
+        singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+        org_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        bound_at INTEGER NOT NULL
+      );
+    `);
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS protect_dedup_scope_update
+      BEFORE UPDATE ON dedup_scope
+      BEGIN
+        SELECT RAISE(ABORT, 'dedup tenant binding is immutable');
+      END;
+    `);
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS protect_dedup_scope_delete
+      BEFORE DELETE ON dedup_scope
+      BEGIN
+        SELECT RAISE(ABORT, 'dedup tenant binding is immutable');
+      END;
+    `);
+    // Append-only operator audit trail; additive, so older binaries ignore it.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS unknown_resolutions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        hash_prefix TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        operator TEXT NOT NULL,
+        note TEXT,
+        backend_operation_id TEXT,
+        backend_fence_id TEXT,
+        backend_terminalized_at TEXT
+      );
+    `);
+    // Additive migration for stores created before terminalization provenance was recorded.
+    for (const ddl of [
+      'ALTER TABLE unknown_resolutions ADD COLUMN backend_operation_id TEXT',
+      'ALTER TABLE unknown_resolutions ADD COLUMN backend_fence_id TEXT',
+      'ALTER TABLE unknown_resolutions ADD COLUMN backend_terminalized_at TEXT',
+    ]) {
+      try {
+        this.db.exec(ddl);
+      } catch (err) {
+        if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      }
+    }
+    // Enforce UNKNOWN's non-expiring quarantine at the database boundary too.
+    // Legacy writers only know (hash, expires_at): their expiry-only UPSERT
+    // must not weaken quarantine, and legacy unscoped purges must not erase it.
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS protect_unknown_expiry_update
+      BEFORE UPDATE OF expires_at ON content_hashes
+      WHEN OLD.state = 'unknown'
+        AND NEW.state = 'unknown'
+        AND NEW.expires_at != OLD.expires_at
+      BEGIN
+        SELECT RAISE(ABORT, 'UNKNOWN quarantine expiry is immutable');
+      END;
+    `);
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS protect_unknown_delete
+      BEFORE DELETE ON content_hashes
+      WHEN OLD.state = 'unknown'
+      BEGIN
+        SELECT RAISE(ABORT, 'UNKNOWN quarantine cannot be deleted');
+      END;
+    `);
+    // Make the local operator audit append-only for ordinary SQL writers.
+    // This is a database guard, not tamper-proof storage against a privileged actor
+    // who can drop triggers or replace the SQLite file.
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS protect_unknown_resolutions_update
+      BEFORE UPDATE ON unknown_resolutions
+      BEGIN
+        SELECT RAISE(ABORT, 'operator audit is append-only');
+      END;
+    `);
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS protect_unknown_resolutions_delete
+      BEFORE DELETE ON unknown_resolutions
+      BEGIN
+        SELECT RAISE(ABORT, 'operator audit is append-only');
+      END;
+    `);
+
+  }
+
+  private initializeSchema(): void {
+    if (this.schemaInitialized) return;
+    this.openDatabase();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.migrateSchema();
       this.db.exec('COMMIT');
+      this.schemaInitialized = true;
     } catch (error) {
-      // If any DDL step fails, restore the pre-migration schema before closing.
       try {
         this.db.exec('ROLLBACK');
       } catch {
-        // BEGIN may have failed; preserve the original error.
+        // Preserve the original migration error.
       }
-      // A partially initialized native SQLite handle must never leak on schema/migration failure.
       try {
         this.db.close();
       } catch {
-        // Preserve the original schema/migration error.
+        // Preserve the original migration error.
       }
+      this.db = null;
       throw error;
     }
   }
 
   bindTenant(orgId: string, projectId: string): void {
     assertTenantIdentity(orgId, projectId);
+    this.openDatabase();
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      // For tenant-bound stores, schema migration and tenant admission are one
+      // transaction. No DDL is committed unless this exact identity is admitted.
+      if (!this.schemaInitialized) this.migrateSchema();
+
       const row = this.db
         .prepare('SELECT org_id AS orgId, project_id AS projectId FROM dedup_scope WHERE singleton = 1')
         .get() as { orgId: string; projectId: string } | undefined;
@@ -537,12 +562,21 @@ class SqliteDedupStore implements DedupStore {
         ).run(orgId, projectId, Date.now());
       }
       this.db.exec('COMMIT');
+      this.schemaInitialized = true;
       this.tenantBound = true;
     } catch (error) {
       try {
         this.db.exec('ROLLBACK');
       } catch {
-        // Preserve the original binding failure.
+        // Preserve the original binding or migration failure.
+      }
+      if (!this.schemaInitialized) {
+        try {
+          this.db.close();
+        } catch {
+          // Preserve the original binding or migration failure.
+        }
+        this.db = null;
       }
       throw error;
     }
@@ -913,13 +947,24 @@ class SqliteDedupStore implements DedupStore {
   }
 
   private assertTenantBound(): void {
+    if (this.closed) {
+      throw new Error('[DedupStore] store is closed');
+    }
     if (this.requireTenantBinding && !this.tenantBound) {
       throw new Error('[DedupStore] authenticated tenant binding is required before SQLite access');
     }
+    // Non-tenant-bound environments retain their prior lazy-use behavior:
+    // initialize schema on first actual data access, never at construction.
+    if (!this.schemaInitialized) this.initializeSchema();
   }
 
   close(): void {
-    this.db.close();
+    if (this.closed) return;
+    this.closed = true;
+    if (this.db) {
+      this.db.close();
+      this.db = null;
+    }
   }
 }
 
