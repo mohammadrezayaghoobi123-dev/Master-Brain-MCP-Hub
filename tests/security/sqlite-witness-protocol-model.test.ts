@@ -314,4 +314,51 @@ describe('SQLite witness protocol reference model', () => {
     )).toThrow(expect.objectContaining({ code: 'INVALID_WITNESS_SNAPSHOT' }));
   });
 
+  it('rejects duplicate transition IDs in a persisted witness snapshot', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = witness.proofFor({
+      transitionId: 'tx-snapshot-duplicate',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+    });
+    witness.advanceCheckpoint(proof);
+    const snapshot = witness.exportSnapshot();
+    snapshot.transitions.push({ ...snapshot.transitions[0] });
+
+    expect(() => new MonotonicWitness('tenant-a', 'genesis', snapshot)).toThrow(
+      expect.objectContaining({ code: 'INVALID_WITNESS_SNAPSHOT' }),
+    );
+  });
+
+  it('rejects a persisted witness snapshot whose transition predecessor digest breaks the chain', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const first = witness.proofFor({
+      transitionId: 'tx-snapshot-chain-1',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+    });
+    witness.advanceCheckpoint(first);
+    const second = witness.proofFor({
+      transitionId: 'tx-snapshot-chain-2',
+      previousSequence: 1,
+      previousDigest: 'digest-1',
+      nextSequence: 2,
+      nextDigest: 'digest-2',
+    });
+    witness.advanceCheckpoint(second);
+
+    const snapshot = witness.exportSnapshot();
+    const payload = JSON.parse(snapshot.transitions[1].payload) as unknown[];
+    payload[4] = 'tampered-predecessor';
+    snapshot.transitions[1].payload = JSON.stringify(payload);
+
+    expect(() => new MonotonicWitness('tenant-a', 'genesis', snapshot)).toThrow(
+      expect.objectContaining({ code: 'INVALID_WITNESS_SNAPSHOT' }),
+    );
+  });
+
 });
