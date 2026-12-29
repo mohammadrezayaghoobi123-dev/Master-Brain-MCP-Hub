@@ -86,7 +86,7 @@ export class SQLitePendingJournal {
     const insert = this.database.prepare(`
       INSERT INTO pending_transitions (
         transition_id, tenant, previous_sequence, previous_digest,
-        next_sequence, next_digest, proof, status
+        next_sequence, next_digest, proof, status, witness_receipt
       ) VALUES (
         @transitionId, @tenant, @previousSequence, @previousDigest,
         @nextSequence, @nextDigest, @proof, 'PENDING', NULL
