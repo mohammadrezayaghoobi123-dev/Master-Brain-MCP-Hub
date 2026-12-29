@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDedupStore, createMemoryDedupStore } from '../src/lib/dedup-store.js';
-import { contentHash } from '../src/lib/hash.js';
+import { autoMemoryOperationId, contentHash } from '../src/lib/hash.js';
 
 const originalFetch = global.fetch;
 
@@ -757,4 +757,47 @@ describe('Auto-Memory producer contract', () => {
       }
     }
   );
+});
+
+
+describe('AutoMemoryMiddleware stable Backend operation identity', () => {
+  it('uses the durable claim identity as the Backend Idempotency-Key', async () => {
+    const dedup = memoryDedup();
+    const mw = new AutoMemoryMiddleware({ enabled: true, minConfidence: 0.5 }, dedup);
+    const analysis = {
+      isImportant: true,
+      type: 'decision' as const,
+      summary: 'A durable decision with stable operation identity',
+      tags: ['decision'],
+      confidence: 0.99,
+    };
+    vi.spyOn(mw as any, 'analyzeImportance').mockResolvedValue(analysis);
+    const claimSpy = vi.spyOn(dedup, 'claim');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: '123e4567-e89b-42d3-a456-426614174000',
+        type: 'decision',
+        content: analysis.summary,
+        tags: analysis.tags,
+        timestamp: new Date().toISOString(),
+        source: { tool: 'manual' },
+      }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    _resetBrainClientForTests();
+
+    try {
+      const result = await mw.processInteraction('stable identity request', 'response', { tool: 'manual' });
+      expect(result.saved).toBe(true);
+      const ownerToken = claimSpy.mock.results[0]?.value as string;
+      expect(ownerToken).toBeTruthy();
+      const requestInit = fetchMock.mock.calls[0][1] as RequestInit;
+      const headers = requestInit.headers as Record<string, string>;
+      expect(headers['Idempotency-Key']).toBe(autoMemoryOperationId(ownerToken));
+    } finally {
+      mw.close();
+    }
+  });
 });
