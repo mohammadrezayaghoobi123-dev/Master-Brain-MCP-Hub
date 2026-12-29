@@ -57,7 +57,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
   it('retains a committed PENDING record after the writer process exits without closing SQLite', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
-    const childScriptPath = join(directory, 'writer.ts');
+    const childScriptPath = join(directory, 'writer.mjs');
     const pending = {
       tenant: 'tenant-process',
       transitionId: 'tx-process-exit-1',
@@ -71,9 +71,9 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       join(process.cwd(), 'tests/security/sqlite-pending-journal.ts'),
     ).href;
     writeFileSync(childScriptPath, [
-      `import { SQLitePendingJournal } from ${JSON.stringify(helperUrl)};`,
-      'const journal = new SQLitePendingJournal(process.argv[2]!);',
-      'journal.stage(JSON.parse(process.argv[3]!));',
+      `const { SQLitePendingJournal } = await import(${JSON.stringify(helperUrl)});`,
+      'const journal = new SQLitePendingJournal(process.argv[2]);',
+      'journal.stage(JSON.parse(process.argv[3]));',
       'process.exit(0);',
     ].join('\n'), 'utf8');
 
