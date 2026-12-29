@@ -35,7 +35,7 @@ describe('SQLite PENDING journal multi-process write races', () => {
       '    journal.stage(JSON.parse(process.argv[3]));',
       "    process.stdout.write('RESULT:OK\\n');",
       '  } catch (error) {',
-      "    process.stdout.write('RESULT:ERR:' + (error?.code ?? 'UNKNOWN') + '\n');",
+      "    process.stdout.write('RESULT:ERR:' + (error?.code ?? 'UNKNOWN') + '\\n');",
       '  } finally {',
       '    journal.close();',
       '  }',
