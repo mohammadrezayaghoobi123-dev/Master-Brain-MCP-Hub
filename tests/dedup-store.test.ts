@@ -123,10 +123,9 @@ describe('SQLiteDedupStore integration', () => {
   it('enforces authenticated tenant binding inside the SQLite store before reads and writes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-store-boundary-'));
     const dbPath = join(dir, 'dedup.sqlite');
-    const store = createDedupStore(dbPath, {
-      requireSqlite: true,
-      requireTenantBinding: true,
-    } as never);
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const store = createDedupStore(dbPath, { requireSqlite: true });
     try {
       expect(store.backend).toBe('sqlite');
       expect(() => store.size()).toThrow(/tenant binding is required/);
@@ -143,6 +142,8 @@ describe('SQLiteDedupStore integration', () => {
       expect(() => store.claim('bound-hash', 5)).not.toThrow();
     } finally {
       store.close();
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
       rmSync(dir, { recursive: true, force: true });
     }
   });
