@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import {
   LocalReplica,
   MonotonicWitness,
@@ -64,7 +65,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     activeJournal.close();
     journal = undefined;
     const restartedJournal = openJournal();
-    const restartedWitness = new MonotonicWitness('tenant-a', 'genesis', persistedWitnessSnapshot);
+    const restartedWitness = new MonotonicWitness('tenant-a', 'genesis');
     const restartedReplica = new LocalReplica(restartedWitness);
     const stored = restartedJournal.get('tx-sqlite-after-witness');
 
@@ -111,14 +112,13 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
 
   it('fails closed on a cross-tenant proof restored from SQLite without advancing the witness', async () => {
     const activeJournal = openJournal();
-    const witness = new MonotonicWitness('tenant-a', 'genesis');
-    stageProof(activeJournal, witness, 'tx-sqlite-cross-tenant', 'digest-for-b', 'tenant-b');
-    const persistedWitnessSnapshot = witness.exportSnapshot();
+    const sourceWitness = new MonotonicWitness('tenant-b', 'genesis');
+    stageProof(activeJournal, sourceWitness, 'tx-sqlite-cross-tenant', 'digest-for-b');
 
     activeJournal.close();
     journal = undefined;
     const restartedJournal = openJournal();
-    const restartedWitness = new MonotonicWitness('tenant-a', 'genesis', persistedWitnessSnapshot);
+    const restartedWitness = new MonotonicWitness('tenant-a', 'genesis');
     const restartedReplica = new LocalReplica(restartedWitness);
     const stored = restartedJournal.get('tx-sqlite-cross-tenant');
 
@@ -139,7 +139,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     const witness = new MonotonicWitness('tenant-a', 'genesis');
     stageProof(activeJournal, witness, 'tx-sqlite-metadata-mismatch', 'digest-expected');
 
-    const database = new (await import('better-sqlite3')).default(
+    const database = new Database(
       join(directory!, 'pending.sqlite'),
     );
     database.prepare(
