@@ -67,6 +67,7 @@ export class AutoMemoryMiddleware {
   private readonly sessionReservations = new Map<string, number>();
   private readonly dedup: DedupStore;
   private dedupIdentityBinding: Promise<void> | null = null;
+  private dedupIdentityBound = false;
   private purgeTimer: ReturnType<typeof setInterval> | null = null;
   private lastUnknownAlertKey: string | null = null;
 
@@ -78,6 +79,8 @@ export class AutoMemoryMiddleware {
     this.dedup = dedup ?? createDedupStore();
 
     this.purgeTimer = setInterval(() => {
+      // Persistent maintenance must not mutate SQLite before authenticated tenant binding.
+      if (this.dedup.backend === 'sqlite' && !this.dedupIdentityBound) return;
       try {
         this.dedup.purgeExpired();
         const unknown = this.dedup.unknownStats();
@@ -132,8 +135,10 @@ export class AutoMemoryMiddleware {
         .identity()
         .then((identity) => {
           this.dedup.bindTenant(identity.orgId, identity.projectId);
+          this.dedupIdentityBound = true;
         })
         .catch((error: unknown) => {
+          this.dedupIdentityBound = false;
           // A failed/mismatched binding is not cached as success; every later
           // interaction retries the identity check and remains fail-closed.
           this.dedupIdentityBinding = null;
