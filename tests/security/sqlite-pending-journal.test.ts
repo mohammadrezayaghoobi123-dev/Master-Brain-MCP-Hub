@@ -202,7 +202,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
 
     writeFileSync(childScriptPath, [
       "import { writeSync } from 'node:fs';",
-      \`const { SQLitePendingJournal } = await import(\${JSON.stringify(helperUrl)});\`,
+      "const { SQLitePendingJournal } = await import(" + JSON.stringify(helperUrl) + ");",
       'const journal = new SQLitePendingJournal(process.argv[2]);',
       'journal.stage(JSON.parse(process.argv[3]));',
       "writeSync(3, 'STAGE_RETURNED\\n');",
@@ -228,7 +228,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
         const timeout = setTimeout(() => {
           if (settled) return;
           settled = true;
-          reject(new Error(\`Writer did not return from stage(). stderr=\${stderr}\`));
+          reject(new Error('Writer did not return from stage(). stderr=' + stderr));
         }, 15_000);
         const finish = (error?: Error) => {
           if (settled) return;
@@ -244,7 +244,10 @@ describe('SQLite PENDING journal durability and replay safety', () => {
         child.once('error', (error) => finish(error));
         child.once('close', (code, signal) => {
           if (!barrierOutput.includes('STAGE_RETURNED\n')) {
-            finish(new Error(\`Writer exited before stage() returned: code=\${code} signal=\${signal} stderr=\${stderr}\`));
+            finish(new Error(
+              'Writer exited before stage() returned: code=' + code +
+              ' signal=' + signal + ' stderr=' + stderr,
+            ));
           }
         });
       });
