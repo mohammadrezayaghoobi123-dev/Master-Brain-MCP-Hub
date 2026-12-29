@@ -56,7 +56,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
 
   it('recovers a SQLite PENDING row when the witness committed before process restart', async () => {
     const activeJournal = openJournal();
-    const witness = new MonotonicWitness('tenant-a', 'genesis', persistedWitnessSnapshot);
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
     const proof = stageProof(activeJournal, witness, 'tx-sqlite-after-witness', 'digest-1');
 
     witness.advanceCheckpoint(proof);
@@ -65,7 +65,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     activeJournal.close();
     journal = undefined;
     const restartedJournal = openJournal();
-    const restartedWitness = new MonotonicWitness('tenant-a', 'genesis');
+    const restartedWitness = new MonotonicWitness('tenant-a', 'genesis', persistedWitnessSnapshot);
     const restartedReplica = new LocalReplica(restartedWitness);
     const stored = restartedJournal.get('tx-sqlite-after-witness');
 
@@ -113,7 +113,7 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
   it('fails closed on a cross-tenant proof restored from SQLite without advancing the witness', async () => {
     const activeJournal = openJournal();
     const sourceWitness = new MonotonicWitness('tenant-b', 'genesis');
-    stageProof(activeJournal, sourceWitness, 'tx-sqlite-cross-tenant', 'digest-for-b');
+    stageProof(activeJournal, sourceWitness, 'tx-sqlite-cross-tenant', 'digest-for-b', 'tenant-b');
 
     activeJournal.close();
     journal = undefined;
