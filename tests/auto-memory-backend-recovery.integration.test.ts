@@ -132,7 +132,7 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
       "const store = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });",
       "try { process.exitCode = await runReconcileCli(['--yes', '--operation-id', operationId], { store, operator: 'ci-auto-memory-e2e', minAgeMs: 0 }); }",
       "finally { store.close(); }",
-    ].join('\\n');
+    ].join('\n');
     const child = spawn(
       process.execPath,
       ['--import', 'tsx', '--input-type=module', '-e', childScript, dbPath, capturedOperationId!],
