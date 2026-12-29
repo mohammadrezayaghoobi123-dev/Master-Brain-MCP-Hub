@@ -182,16 +182,15 @@ export class SQLitePendingJournal {
         proof.nextDigest,
       ]);
       if (
-        row.status === 'PENDING' &&
-        (proof.transitionId !== row.transition_id ||
-          proof.tenant !== row.tenant ||
-          proof.previousSequence !== row.previous_sequence ||
-          proof.previousDigest !== row.previous_digest ||
-          proof.nextSequence !== row.next_sequence ||
-          proof.nextDigest !== row.next_digest ||
-          receipt.payload !== expectedPayload ||
-          receipt.checkpoint.sequence !== row.next_sequence ||
-          receipt.checkpoint.digest !== row.next_digest)
+        proof.transitionId !== row.transition_id ||
+        proof.tenant !== row.tenant ||
+        proof.previousSequence !== row.previous_sequence ||
+        proof.previousDigest !== row.previous_digest ||
+        proof.nextSequence !== row.next_sequence ||
+        proof.nextDigest !== row.next_digest ||
+        receipt.payload !== expectedPayload ||
+        receipt.checkpoint.sequence !== row.next_sequence ||
+        receipt.checkpoint.digest !== row.next_digest
       ) {
         throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
       }

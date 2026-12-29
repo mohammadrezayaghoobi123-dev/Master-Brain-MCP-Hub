@@ -370,4 +370,34 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
       digest: 'genesis',
     });
   });
+
+  it('rejects replay of a committed receipt when SQLite metadata has been tampered with', async () => {
+    const activeJournal = openJournal();
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = stageProof(
+      activeJournal,
+      witness,
+      'tx-committed-metadata-tamper',
+      'digest-committed',
+    );
+    witness.advanceCheckpoint(proof);
+    const witnessed = witness.getTransition(proof.transitionId);
+    expect(witnessed).toBeDefined();
+    const receipt = {
+      transitionId: proof.transitionId,
+      ...witnessed!,
+    };
+    activeJournal.recordWitnessCommit(proof.transitionId, receipt);
+    expect(activeJournal.get(proof.transitionId)?.status).toBe('COMMITTED');
+
+    const database = new Database(join(directory!, 'pending.sqlite'));
+    database.prepare(
+      'UPDATE pending_transitions SET next_digest = ? WHERE transition_id = ?',
+    ).run('digest-tampered-after-commit', proof.transitionId);
+    database.close();
+
+    expect(() => activeJournal.recordWitnessCommit(proof.transitionId, receipt)).toThrow(
+      expect.objectContaining({ code: 'WITNESS_RECEIPT_MISMATCH' }),
+    );
+  });
 });
