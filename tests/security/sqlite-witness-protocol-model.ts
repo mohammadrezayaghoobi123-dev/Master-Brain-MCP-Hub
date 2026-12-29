@@ -53,6 +53,23 @@ interface PendingTransition {
   proof: TransitionProof;
 }
 
+interface TerminalizationAcknowledgement {
+  transitionId: string;
+  status: 'COMMITTED';
+  witnessReceipt: string;
+}
+
+function assertTerminalizationAcknowledgement(value: unknown, transitionId: string, receipt: WitnessSnapshotTransition): void {
+  if (
+    typeof value !== 'object' || value === null || Array.isArray(value) ||
+    (value as Partial<TerminalizationAcknowledgement>).transitionId !== transitionId ||
+    (value as Partial<TerminalizationAcknowledgement>).status !== 'COMMITTED' ||
+    (value as Partial<TerminalizationAcknowledgement>).witnessReceipt !== JSON.stringify(receipt)
+  ) {
+    throw new ProtocolError('TERMINALIZATION_NOT_CONFIRMED', 'Local promotion requires an exact durable journal terminalization acknowledgement');
+  }
+}
+
 export class ProtocolError extends Error {
   constructor(
     public readonly code: string,
@@ -431,7 +448,7 @@ export class LocalReplica {
     terminalize: (
       transitionId: string,
       receipt: WitnessTransition & { transitionId: string },
-    ) => void,
+    ) => unknown,
   ): Promise<Checkpoint> {
     if (!this.pending) {
       const current = this.witness.readCheckpoint();
@@ -469,12 +486,14 @@ export class LocalReplica {
           'The witness checkpoint no longer equals the pending transition receipt; local recovery must remain blocked',
         );
       }
-      terminalize(proof.transitionId, {
+      const receipt = {
         transitionId: proof.transitionId,
         status: recorded.status,
         payload: recorded.payload,
         checkpoint: { ...recorded.checkpoint },
-      });
+      };
+      const acknowledgement = terminalize(proof.transitionId, receipt);
+      assertTerminalizationAcknowledgement(acknowledgement, proof.transitionId, receipt);
       this.promote(proof, recorded.checkpoint);
       return { ...this.committed };
     }
@@ -492,10 +511,9 @@ export class LocalReplica {
     if (!committedReceipt || !sameCheckpoint(committedReceipt.checkpoint, advanced)) {
       throw new ProtocolError('RECOVERY_EVIDENCE_MISMATCH', 'Witness did not return the exact committed transition receipt');
     }
-    terminalize(proof.transitionId, {
-      transitionId: proof.transitionId,
-      ...committedReceipt,
-    });
+    const receipt = { transitionId: proof.transitionId, ...committedReceipt };
+    const acknowledgement = terminalize(proof.transitionId, receipt);
+    assertTerminalizationAcknowledgement(acknowledgement, proof.transitionId, receipt);
     this.promote(proof, advanced);
     return { ...this.committed };
   }

@@ -18,7 +18,7 @@ describe('SQLite witness protocol reference model', () => {
 
     expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
     expect(() => replica.protectedRead()).toThrow(ProtocolError);
-    await replica.recover(() => {});
+    await replica.recover((transitionId, receipt) => ({ transitionId, status: 'COMMITTED' as const, witnessReceipt: JSON.stringify(receipt) }));
     expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-1' });
   });
 
@@ -34,7 +34,7 @@ describe('SQLite witness protocol reference model', () => {
 
     expect(witness.readCheckpoint()).toEqual({ sequence: 1, digest: 'digest-2' });
     expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
-    await replica.recover(() => {});
+    await replica.recover((transitionId, receipt) => ({ transitionId, status: 'COMMITTED' as const, witnessReceipt: JSON.stringify(receipt) }));
     expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-2' });
   });
 
@@ -48,7 +48,7 @@ describe('SQLite witness protocol reference model', () => {
       crashAt: 'ambiguous-after-witness',
     })).rejects.toMatchObject({ code: 'AMBIGUOUS_WITNESS_OUTCOME' });
 
-    await replica.recover(() => {});
+    await replica.recover((transitionId, receipt) => ({ transitionId, status: 'COMMITTED' as const, witnessReceipt: JSON.stringify(receipt) }));
     expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-ambiguous' });
     expect(witness.getTransition('tx-ambiguous')?.status).toBe('committed');
   });
@@ -139,7 +139,7 @@ describe('SQLite witness protocol reference model', () => {
     expect(() => loser.protectedRead()).toThrow(
       expect.objectContaining({ code: 'PENDING_TRANSITION' }),
     );
-    await expect(loser.recover(() => {})).rejects.toMatchObject({
+    await expect(loser.recover((transitionId, receipt) => ({ transitionId, status: 'COMMITTED' as const, witnessReceipt: JSON.stringify(receipt) }))).rejects.toMatchObject({
       code: 'UNRESOLVED_WITNESS_STATE',
     });
     expect(loser.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
@@ -180,11 +180,11 @@ describe('SQLite witness protocol reference model', () => {
     })).rejects.toMatchObject({ code: 'INJECTED_CRASH' });
     witness.setAvailable(false);
 
-    await expect(replica.recover(() => {})).rejects.toThrow(ProtocolError);
+    await expect(replica.recover((transitionId, receipt) => ({ transitionId, status: 'COMMITTED' as const, witnessReceipt: JSON.stringify(receipt) }))).rejects.toThrow(ProtocolError);
     expect(() => replica.protectedRead()).toThrow(ProtocolError);
 
     witness.setAvailable(true);
-    await replica.recover(() => {});
+    await replica.recover((transitionId, receipt) => ({ transitionId, status: 'COMMITTED' as const, witnessReceipt: JSON.stringify(receipt) }));
     expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-offline' });
   });
 
@@ -303,7 +303,7 @@ describe('SQLite witness protocol reference model', () => {
       nextDigest: 'digest-2',
     });
 
-    await expect(interrupted.recover(() => {})).rejects.toMatchObject({
+    await expect(interrupted.recover((transitionId, receipt) => ({ transitionId, status: 'COMMITTED' as const, witnessReceipt: JSON.stringify(receipt) }))).rejects.toMatchObject({
       code: 'WITNESS_AHEAD_OF_PENDING',
     });
     expect(interrupted.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });

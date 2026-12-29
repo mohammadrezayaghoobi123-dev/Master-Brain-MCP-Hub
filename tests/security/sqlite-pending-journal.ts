@@ -1,5 +1,11 @@
 import Database from 'better-sqlite3';
 
+export interface JournalTerminalizationAcknowledgement {
+  transitionId: string;
+  status: 'COMMITTED';
+  witnessReceipt: string;
+}
+
 export interface PendingRecord {
   tenant: string;
   transitionId: string;
@@ -132,7 +138,7 @@ export class SQLitePendingJournal {
       payload: string;
       checkpoint: { sequence: number; digest: string };
     },
-  ): void {
+  ): JournalTerminalizationAcknowledgement {
     this.assertOpen();
     if (
       typeof transitionId !== 'string' || !transitionId ||
@@ -201,8 +207,12 @@ export class SQLitePendingJournal {
         }
         return;
       }
-      update.run({ transitionId, witnessReceipt: serializedReceipt });
+      const result = update.run({ transitionId, witnessReceipt: serializedReceipt });
+      if (result.changes !== 1) {
+        throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
+      }
     })();
+    return { transitionId, status: 'COMMITTED', witnessReceipt: serializedReceipt };
   }
 
   listPending(): PendingRecord[] {

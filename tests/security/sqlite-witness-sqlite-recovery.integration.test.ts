@@ -179,9 +179,9 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     expect(stored?.status).toBe('PENDING');
     restartedReplica.restorePending(stored);
 
-    const recovered = await restartedReplica.recover((transitionId, receipt) => {
-      restartedJournal.recordWitnessCommit(transitionId, receipt);
-    });
+    const recovered = await restartedReplica.recover((transitionId, receipt) =>
+      restartedJournal.recordWitnessCommit(transitionId, receipt),
+    );
     const receipt = restartedWitness.getTransition(proof.transitionId);
     const currentCheckpoint = restartedWitness.readCheckpoint();
     expect(receipt).toBeDefined();
@@ -223,9 +223,9 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     );
     expect(activeJournal.get(proof.transitionId)?.status).toBe('PENDING');
 
-    const recovered = await replica.recover((transitionId, receipt) => {
-      activeJournal.recordWitnessCommit(transitionId, receipt);
-    });
+    const recovered = await replica.recover((transitionId, receipt) =>
+      activeJournal.recordWitnessCommit(transitionId, receipt),
+    );
     expect(recovered).toEqual({ sequence: 1, digest: 'digest-terminalization' });
     expect(activeJournal.get(proof.transitionId)?.status).toBe('COMMITTED');
     expect(replica.protectedRead()).toEqual(recovered);
@@ -250,9 +250,9 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
       status: 'committed';
       payload: string;
       checkpoint: { sequence: number; digest: string };
-    }): void => {
+    }) => {
       terminalizationCalls += 1;
-      activeJournal.recordWitnessCommit(transitionId, receipt);
+      return activeJournal.recordWitnessCommit(transitionId, receipt);
     };
 
     const first = await replica.recover(terminalize);
@@ -399,5 +399,29 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     expect(() => activeJournal.recordWitnessCommit(proof.transitionId, receipt)).toThrow(
       expect.objectContaining({ code: 'WITNESS_RECEIPT_MISMATCH' }),
     );
+  });
+
+  it('does not promote when terminalization returns without an exact durable acknowledgement', async () => {
+    const activeJournal = openJournal();
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = stageProof(activeJournal, witness, 'tx-terminalization-no-ack', 'digest-no-ack');
+    witness.advanceCheckpoint(proof);
+    const replica = new LocalReplica(witness);
+    replica.restorePending(activeJournal.get(proof.transitionId));
+
+    await expect(replica.recover(() => undefined)).rejects.toMatchObject({
+      code: 'TERMINALIZATION_NOT_CONFIRMED',
+    });
+    expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(activeJournal.get(proof.transitionId)?.status).toBe('PENDING');
+    expect(() => replica.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
+
+    await expect(replica.recover((transitionId, receipt) =>
+      activeJournal.recordWitnessCommit(transitionId, receipt),
+    )).resolves.toEqual({ sequence: 1, digest: 'digest-no-ack' });
+    expect(activeJournal.get(proof.transitionId)?.status).toBe('COMMITTED');
+    expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-no-ack' });
   });
 });
