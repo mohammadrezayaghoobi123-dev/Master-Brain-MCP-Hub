@@ -166,7 +166,7 @@ function getNetworkCauseSummary(error: unknown): NetworkCauseSummary {
 }
 
 function validateOperationId(operationId: string): void {
-  if (!/^[\\x21-\\x7E]{1,255}$/.test(operationId)) {
+  if (!/^[\x21-\x7E]{1,255}$/.test(operationId)) {
     throw new AppError(
       'VALIDATION_ERROR',
       'operationId must contain 1-255 printable non-space ASCII characters',
