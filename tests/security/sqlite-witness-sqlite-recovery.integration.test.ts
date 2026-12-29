@@ -401,6 +401,39 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     );
   });
 
+
+  it('rejects a terminalization acknowledgement with a non-identical Witness receipt', async () => {
+    const activeJournal = openJournal();
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const proof = stageProof(activeJournal, witness, 'tx-terminalization-forged-ack', 'digest-forged-ack');
+    witness.advanceCheckpoint(proof);
+    const replica = new LocalReplica(witness, { sequence: 0, digest: 'genesis' });
+    replica.restorePending(activeJournal.get(proof.transitionId));
+
+    await expect(replica.recover((transitionId, receipt) => ({
+      transitionId,
+      status: 'COMMITTED' as const,
+      witnessReceipt: JSON.stringify({
+        ...receipt,
+        payload: `${receipt.payload}:tampered`,
+      }),
+    }))).rejects.toMatchObject({
+      code: 'TERMINALIZATION_NOT_CONFIRMED',
+    });
+
+    expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(activeJournal.get(proof.transitionId)?.status).toBe('PENDING');
+    expect(() => replica.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
+
+    await expect(replica.recover((transitionId, receipt) =>
+      activeJournal.recordWitnessCommit(transitionId, receipt),
+    )).resolves.toEqual({ sequence: 1, digest: 'digest-forged-ack' });
+    expect(activeJournal.get(proof.transitionId)?.status).toBe('COMMITTED');
+    expect(replica.protectedRead()).toEqual({ sequence: 1, digest: 'digest-forged-ack' });
+  });
+
   it('does not promote when terminalization returns without an exact durable acknowledgement', async () => {
     const activeJournal = openJournal();
     const witness = new MonotonicWitness('tenant-a', 'genesis');
