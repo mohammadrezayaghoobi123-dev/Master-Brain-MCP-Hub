@@ -74,7 +74,7 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
     const marker = `auto-memory-lost-ack-${randomUUID()}`;
     const request = `${marker}-request`;
     const responseText = `${marker}-response`;
-    const expectedHash = contentHash(request + '\\n---\\n' + responseText);
+    const expectedHash = contentHash(request + '\n---\n' + responseText);
     const analysis = {
       isImportant: true,
       type: 'decision' as const,
@@ -104,7 +104,7 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
     };
 
     middleware = new AutoMemoryMiddleware({ enabled: true }, store);
-    vi.spyOn(middleware as never, 'analyzeImportance').mockResolvedValue(analysis);
+    vi.spyOn(middleware as unknown as { analyzeImportance: (request: string, response: string) => Promise<typeof analysis> }, 'analyzeImportance').mockResolvedValue(analysis);
 
     await expect(middleware.processInteraction(request, responseText, {
       tool: 'manual',
@@ -148,7 +148,7 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
     // and must not issue a second POST for the same interaction.
     restarted = new AutoMemoryMiddleware({ enabled: true }, recoveredStore);
     recoveredStore = undefined;
-    const analysisSpy = vi.spyOn(restarted as never, 'analyzeImportance');
+    const analysisSpy = vi.spyOn(restarted as unknown as { analyzeImportance: (request: string, response: string) => Promise<typeof analysis> }, 'analyzeImportance');
     await expect(restarted.processInteraction(request, responseText, {
       tool: 'manual',
       project: 'master-brain-auto-memory-e2e',
