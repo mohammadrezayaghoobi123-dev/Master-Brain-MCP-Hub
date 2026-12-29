@@ -5,7 +5,7 @@
 
 **Version:** 1.2.2  
 **Letzte Änderung:** 2026-12-29
-**Change status:** proposed in Draft PR #106; not approved for merge or deployment.  
+**Change status:** proposed in Draft PR #107; not approved for merge or deployment.  
 **Scope:** Memory-Domain und lokale Dedup-Persistenz des MCP Hub. Dieser Vertrag beschreibt NICHT das SQLite-/Backend-Speicherschema des externen Brain-Dienstes.
 
 ---
