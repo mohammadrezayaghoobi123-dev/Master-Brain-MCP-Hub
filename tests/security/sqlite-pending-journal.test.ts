@@ -225,30 +225,39 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => { stderr += chunk; });
 
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const timeout = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        reject(new Error(`Writer did not return from stage(). stderr=${stderr}`));
-      }, 15_000);
-      const finish = (error?: Error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        if (error) reject(error);
-        else resolve();
-      };
-      barrier.on('data', () => {
-        if (barrierOutput.includes('STAGE_RETURNED\\n')) finish();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          reject(new Error(`Writer did not return from stage(). stderr=${stderr}`));
+        }, 15_000);
+        const finish = (error?: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          if (error) reject(error);
+          else resolve();
+        };
+        barrier.on('data', () => {
+          if (barrierOutput.includes('STAGE_RETURNED\\n')) finish();
+        });
+        child.once('error', (error) => finish(error));
+        child.once('close', (code, signal) => {
+          if (!barrierOutput.includes('STAGE_RETURNED\\n')) {
+            finish(new Error(`Writer exited before stage() returned: code=${code} signal=${signal} stderr=${stderr}`));
+          }
+        });
       });
-      child.once('error', (error) => finish(error));
-      child.once('close', (code, signal) => {
-        if (!barrierOutput.includes('STAGE_RETURNED\\n')) {
-          finish(new Error(`Writer exited before stage() returned: code=${code} signal=${signal} stderr=${stderr}`));
-        }
-      });
-    });
+    } catch (error) {
+      if (child.exitCode === null && child.signalCode === null) {
+        const failedChildClosed = once(child, 'close');
+        child.kill('SIGKILL');
+        await failedChildClosed;
+      }
+      throw error;
+    }
 
     const closed = once(child, 'close');
     expect(child.kill('SIGKILL')).toBe(true);
