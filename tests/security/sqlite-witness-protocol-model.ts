@@ -107,14 +107,19 @@ export class MonotonicWitness {
     };
   }
 
-  advanceCheckpoint(proof: TransitionProof): Checkpoint {
+  verifyProof(proof: TransitionProof): void {
     this.assertAvailable();
     const { signature, ...unsigned } = proof;
     const payload = proofPayload(unsigned);
-
     if (proof.tenant !== this.tenant || signature !== `TEST_ONLY:${payload}`) {
       throw new ProtocolError('INVALID_PROOF', 'Witness rejected tenant or signer proof');
     }
+  }
+
+  advanceCheckpoint(proof: TransitionProof): Checkpoint {
+    this.verifyProof(proof);
+    const { ...unsigned } = proof;
+    const payload = proofPayload(unsigned);
     if (!proof.transitionId || proof.nextSequence !== proof.previousSequence + 1) {
       throw new ProtocolError('INVALID_SUCCESSOR', 'Witness requires a contiguous successor sequence');
     }
@@ -248,6 +253,8 @@ export class LocalReplica {
     }
 
     const proof = this.pending.proof;
+    // Re-validate the persisted proof after restart before trusting a prior receipt.
+    this.witness.verifyProof(proof);
     const recorded = this.witness.getTransition(proof.transitionId);
 
     if (recorded) {
