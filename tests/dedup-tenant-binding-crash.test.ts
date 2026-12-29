@@ -23,11 +23,6 @@ const RealDatabase = require('better-sqlite3') as new (
 function expectNoTenantSchema(dbPath: string): void {
   const db = new RealDatabase(dbPath);
   try {
-    expect(db.prepare('PRAGMA integrity_check').get()).toBeUndefined();
-  } catch {
-    // PRAGMA integrity_check returns rows through all(), not get(), in better-sqlite3.
-  }
-  try {
     const integrity = db.prepare('PRAGMA integrity_check').all() as Array<{ integrity_check: string }>;
     expect(integrity).toEqual([{ integrity_check: 'ok' }]);
     const tables = db.prepare(
