@@ -380,6 +380,9 @@ class SqliteDedupStore implements DedupStore {
     // Keep this in the constructor so createDedupStore can preserve its existing
     // fail-closed / in-memory fallback decision when the optional driver is absent.
     this.Database = loadDriver() as typeof this.Database;
+    // Preserve eager initialization for explicitly unbound/non-production stores.
+    // Production tenant-bound stores defer every filesystem and DDL side effect to bindTenant().
+    if (!this.requireTenantBinding) this.initializeSchema();
   }
 
   private openDatabase(): void {
