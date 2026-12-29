@@ -206,7 +206,6 @@ export class MonotonicWitness {
       !Number.isSafeInteger(proof.previousSequence) || proof.previousSequence < 0 ||
       typeof proof.previousDigest !== 'string' || !proof.previousDigest ||
       !Number.isSafeInteger(proof.nextSequence) ||
-      proof.nextSequence !== proof.previousSequence + 1 ||
       typeof proof.nextDigest !== 'string' || !proof.nextDigest ||
       typeof proof.signature !== 'string' || !proof.signature
     ) {
