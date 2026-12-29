@@ -22,6 +22,39 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     directory = undefined;
   });
 
+  it('rejects malformed PENDING records before opening a SQLite transaction', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    journal = new SQLitePendingJournal(databasePath);
+    const valid = {
+      tenant: 'tenant-a',
+      transitionId: 'tx-valid',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+      proof: 'TEST_ONLY:proof',
+    };
+    const malformed: unknown[] = [
+      null,
+      [],
+      { ...valid, tenant: 17 },
+      { ...valid, transitionId: {} },
+      { ...valid, previousDigest: 17 },
+      { ...valid, nextDigest: false },
+      { ...valid, proof: [] },
+      { ...valid, previousSequence: Number.MAX_SAFE_INTEGER },
+      { ...valid, nextSequence: Number.MAX_SAFE_INTEGER },
+    ];
+
+    for (const record of malformed) {
+      expect(() => journal?.stage(record as never)).toThrow(
+        expect.objectContaining({ code: 'INVALID_PENDING_RECORD' }),
+      );
+    }
+    expect(journal.listPending()).toEqual([]);
+  });
+
   it('retains the exact PENDING proof across database close and process-style reopen', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
