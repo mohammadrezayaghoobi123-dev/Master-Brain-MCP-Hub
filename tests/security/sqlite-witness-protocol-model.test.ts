@@ -318,4 +318,34 @@ describe('SQLite witness protocol reference model', () => {
     expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
   });
 
+
+  it('rejects null and array transition envelopes with a typed error before state mutation', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+
+    await expect(replica.transition(null as unknown as import('./sqlite-witness-protocol-model.js').TransitionInput))
+      .rejects.toMatchObject({ code: 'INVALID_TRANSITION_INPUT' });
+    await expect(replica.transition([] as unknown as import('./sqlite-witness-protocol-model.js').TransitionInput))
+      .rejects.toMatchObject({ code: 'INVALID_TRANSITION_INPUT' });
+
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(replica.protectedRead()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
+  it('rejects unknown crash-control values instead of silently committing a transition', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+
+    await expect(replica.transition({
+      transitionId: 'tx-invalid-crash-control',
+      nextDigest: 'digest-valid',
+      crashAt: 'after-production' as unknown as import('./sqlite-witness-protocol-model.js').CrashPoint,
+    })).rejects.toMatchObject({ code: 'INVALID_TRANSITION_INPUT' });
+
+    expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(replica.protectedRead()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
 });
