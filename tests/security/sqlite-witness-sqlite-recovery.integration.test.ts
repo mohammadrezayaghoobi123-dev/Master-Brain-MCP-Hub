@@ -266,7 +266,9 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
         sequence: 1,
         digest: 'digest-writer-a',
       });
-      expect(firstJournal.listPending()).toHaveLength(2);
+      expect(firstJournal.get(firstProof.transitionId)?.status).toBe('COMMITTED');
+      expect(firstJournal.listPending()).toHaveLength(1);
+      expect(firstJournal.listPending()[0]?.transitionId).toBe(secondProof.transitionId);
       expect(secondJournal.get(secondProof.transitionId)).toEqual({
         tenant: 'tenant-a',
         transitionId: 'tx-competing-writer-b',
