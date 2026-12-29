@@ -148,6 +148,60 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.listPending()).toEqual([{ ...pending, status: 'PENDING' }]);
   });
 
+
+  it('rejects an idempotent stage retry when the committed Witness receipt was tampered with', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    journal = new SQLitePendingJournal(databasePath);
+    const proof = {
+      tenant: 'tenant-stage-replay',
+      transitionId: 'tx-stage-replay-tampered-receipt',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-stage-replay',
+      signature: 'TEST_ONLY:signature',
+    };
+    const pending = {
+      tenant: proof.tenant,
+      transitionId: proof.transitionId,
+      previousSequence: proof.previousSequence,
+      previousDigest: proof.previousDigest,
+      nextSequence: proof.nextSequence,
+      nextDigest: proof.nextDigest,
+      proof: JSON.stringify(proof),
+    };
+    journal.stage(pending);
+    const receipt = {
+      transitionId: proof.transitionId,
+      status: 'committed' as const,
+      payload: JSON.stringify([
+        'sqlite-witness-reference-model-v1',
+        proof.tenant,
+        proof.transitionId,
+        proof.previousSequence,
+        proof.previousDigest,
+        proof.nextSequence,
+        proof.nextDigest,
+      ]),
+      checkpoint: { sequence: 1, digest: proof.nextDigest },
+    };
+    journal.recordWitnessCommit(proof.transitionId, receipt);
+
+    const tamper = new Database(databasePath);
+    tamper.prepare(
+      'UPDATE pending_transitions SET witness_receipt = ? WHERE transition_id = ?',
+    ).run(
+      JSON.stringify({ ...receipt, payload: `${receipt.payload}:tampered` }),
+      proof.transitionId,
+    );
+    tamper.close();
+
+    expect(() => journal?.stage(pending)).toThrow(
+      expect.objectContaining({ code: 'WITNESS_RECEIPT_MISMATCH' }),
+    );
+  });
+
   it('atomically records the exact Witness receipt and removes the row from the PENDING set', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
