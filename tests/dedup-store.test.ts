@@ -73,7 +73,7 @@ describe('SQLiteDedupStore integration', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-dedup-unbound-access-'));
     const dbPath = join(dir, 'dedup.sqlite');
     try {
-      const store = createDedupStore(dbPath);
+      const store = createDedupStore(dbPath, { requireTenantBinding: true });
       try {
         expect(store.backend).toBe('sqlite');
         expect(() => store.size()).toThrow(/tenant binding is required/);
