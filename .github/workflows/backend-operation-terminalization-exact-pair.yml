@@ -8,6 +8,7 @@ on:
       - validation/auto-memory-tenant-binding-20261229
       - validation/sqlite-tenant-binding-integration-fix-20261229
       - validation/sqlite-tenant-binding-backend-exact-pair-20261230
+      - validation/auto-memory-lost-ack-recovery-e2e-20261230
   workflow_dispatch:
 
 permissions:
@@ -153,6 +154,18 @@ jobs:
           BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
           BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
         run: npm exec -- vitest run tests/backend-operation-reconciliation.integration.test.ts
+
+
+      - name: Verify Auto-Memory lost-acknowledgement recovery across process restart
+        env:
+          BRAIN_AUTO_MEMORY_E2E_URL: http://127.0.0.1:8080
+          BRAIN_AUTO_MEMORY_E2E_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_AUTO_MEMORY_E2E_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_AUTO_MEMORY_E2E_PROJECT_ID: ci-project-hub-backend-operation-api
+          BRAIN_AUTO_MEMORY_E2E_REQUIRED: "true"
+          BRAIN_API_URL: http://127.0.0.1:8080
+          BRAIN_API_KEY: ci-only-backend-operation-api-token-32chars-minimum
+        run: npm exec -- vitest run tests/auto-memory-backend-recovery.integration.test.ts
 
       - name: Stop Backend
         if: always()
