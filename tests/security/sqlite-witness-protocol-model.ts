@@ -155,8 +155,13 @@ export class LocalReplica {
   private committed: Checkpoint;
   private pending: PendingTransition | null = null;
 
-  constructor(private readonly witness: MonotonicWitness) {
-    this.committed = witness.readCheckpoint();
+  constructor(
+    private readonly witness: MonotonicWitness,
+    initialCheckpoint?: Checkpoint,
+  ) {
+    this.committed = initialCheckpoint
+      ? { ...initialCheckpoint }
+      : witness.readCheckpoint();
   }
 
   localCheckpoint(): Checkpoint {
@@ -165,6 +170,34 @@ export class LocalReplica {
 
   restoreLocalSnapshot(snapshot: Checkpoint): void {
     this.committed = { ...snapshot };
+  }
+
+  /**
+   * Restore a test-only PENDING proof from the durable journal after restart.
+   * The witness receipt is still authoritative; recover() must verify the
+   * exact transition and current checkpoint before any local promotion.
+   */
+  restorePending(value: unknown): void {
+    if (this.pending) {
+      throw new ProtocolError('PENDING_TRANSITION', 'A pending transition is already loaded');
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new ProtocolError('INVALID_PENDING_RECORD', 'Persisted pending proof must be an object');
+    }
+    const candidate = value as Partial<TransitionProof>;
+    if (
+      typeof candidate.tenant !== 'string' || !candidate.tenant ||
+      typeof candidate.transitionId !== 'string' || !candidate.transitionId ||
+      !Number.isSafeInteger(candidate.previousSequence) || candidate.previousSequence! < 0 ||
+      typeof candidate.previousDigest !== 'string' || !candidate.previousDigest ||
+      !Number.isSafeInteger(candidate.nextSequence) ||
+      candidate.nextSequence !== candidate.previousSequence! + 1 ||
+      typeof candidate.nextDigest !== 'string' || !candidate.nextDigest ||
+      typeof candidate.signature !== 'string' || !candidate.signature
+    ) {
+      throw new ProtocolError('INVALID_PENDING_RECORD', 'Persisted pending proof has an invalid shape');
+    }
+    this.pending = { proof: candidate as TransitionProof };
   }
 
   async transition(input: TransitionInput): Promise<Checkpoint> {
