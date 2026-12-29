@@ -62,10 +62,7 @@ describe('SQLite witness recovery after application process restart', () => {
       sequence: 0,
       digest: 'genesis',
     });
-    const restorePending = Reflect.get(restarted, 'restorePending') as
-      ((value: unknown) => void) | undefined;
-    expect(restorePending).toBeTypeOf('function');
-    Reflect.apply(restorePending, restarted, [JSON.parse(durablePending!.proof)]);
+    restarted.restorePending(JSON.parse(durablePending!.proof));
 
     await expect(restarted.recover()).resolves.toEqual({
       sequence: 1,
