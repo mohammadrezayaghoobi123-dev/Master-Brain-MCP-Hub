@@ -75,7 +75,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       'const journal = new SQLitePendingJournal(process.argv[2]!);',
       'journal.stage(JSON.parse(process.argv[3]!));',
       'process.exit(0);',
-    ].join('\\n'), 'utf8');
+    ].join('\n'), 'utf8');
 
     const child = spawnSync(
       process.execPath,
@@ -83,7 +83,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       { cwd: process.cwd(), encoding: 'utf8', timeout: 15_000 },
     );
     expect(child.error, child.stderr).toBeUndefined();
-    expect(child.status, `stdout: ${child.stdout}\\nstderr: ${child.stderr}`).toBe(0);
+    expect(child.status, `stdout: ${child.stdout}\nstderr: ${child.stderr}`).toBe(0);
 
     journal = new SQLitePendingJournal(databasePath);
     expect(journal.get(pending.transitionId)).toEqual({
