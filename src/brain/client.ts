@@ -165,15 +165,6 @@ function getNetworkCauseSummary(error: unknown): NetworkCauseSummary {
   return { codes, complete };
 }
 
-function validateOperationId(operationId: string): void {
-  if (!/^[\x21-\x7E]{1,255}$/.test(operationId)) {
-    throw new AppError(
-      'VALIDATION_ERROR',
-      'operationId must contain 1-255 printable non-space ASCII characters',
-    );
-  }
-}
-
 export interface BrainClientConfig {
   baseUrl: string;
   apiKey?: string;
@@ -317,13 +308,12 @@ export class BrainClient {
     }
   }
 
-  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>, operationId?: string): Promise<BrainEntry> {
+  async save(entry: Omit<BrainEntry, 'id' | 'timestamp'>): Promise<BrainEntry> {
     const body = JSON.stringify(entry);
     if (body === undefined) {
       throw new AppError('VALIDATION_ERROR', 'Brain entry cannot be serialized');
     }
-    if (operationId !== undefined) validateOperationId(operationId);
-    const idempotencyKey = operationId ?? brainEntryIdempotencyKey(body);
+    const idempotencyKey = brainEntryIdempotencyKey(body);
     const result = await this.request<unknown>('/api/brain/entries', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
