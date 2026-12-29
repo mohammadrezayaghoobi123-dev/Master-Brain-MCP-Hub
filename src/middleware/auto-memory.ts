@@ -400,17 +400,22 @@ export class AutoMemoryMiddleware {
   getStatus(): {
     config: AutoMemoryConfig;
     sessionCounts: Record<string, number>;
-    dedupSize: number;
     dedupBackend: 'sqlite' | 'memory';
-    unknownClaims: { count: number; oldestAt: number | null };
+    dedupScopeVerified: boolean;
+    dedupSize: number | null;
+    unknownClaims: { count: number; oldestAt: number | null } | null;
     effectiveLeaseMs: number;
   } {
+    // Do not inspect tenant-scoped persistent rows until the configured Backend
+    // identity has been authenticated and matched to the SQLite binding.
+    const dedupScopeVerified = this.dedup.backend !== 'sqlite' || this.dedupIdentityBound;
     return {
       config: { ...this.config },
       sessionCounts: Object.fromEntries(this.sessionEntries),
-      dedupSize: this.dedup.size(),
       dedupBackend: this.dedup.backend,
-      unknownClaims: this.dedup.unknownStats(),
+      dedupScopeVerified,
+      dedupSize: dedupScopeVerified ? this.dedup.size() : null,
+      unknownClaims: dedupScopeVerified ? this.dedup.unknownStats() : null,
       effectiveLeaseMs: deriveEffectiveLeaseMs(
         this.config.claimLeaseMinutes,
         this.config.analysisTimeoutMs,
