@@ -89,7 +89,12 @@ export class MonotonicWitness {
     genesisDigest: string,
     snapshot?: WitnessSnapshot,
   ) {
-    if (!tenant || !genesisDigest) throw new TypeError('tenant and genesis digest are required');
+    if (
+      typeof tenant !== 'string' || !tenant ||
+      typeof genesisDigest !== 'string' || !genesisDigest
+    ) {
+      throw new TypeError('tenant and genesis digest must be non-empty strings');
+    }
     this.checkpoint = { sequence: 0, digest: genesisDigest };
 
     if (snapshot !== undefined) {
