@@ -208,6 +208,18 @@ export class MonotonicWitness {
 
   verifyProof(proof: TransitionProof): void {
     this.assertAvailable();
+    if (
+      typeof proof !== 'object' || proof === null || Array.isArray(proof) ||
+      typeof proof.tenant !== 'string' || !proof.tenant ||
+      typeof proof.transitionId !== 'string' || !proof.transitionId ||
+      typeof proof.previousSequence !== 'number' ||
+      typeof proof.previousDigest !== 'string' || !proof.previousDigest ||
+      typeof proof.nextSequence !== 'number' ||
+      typeof proof.nextDigest !== 'string' || !proof.nextDigest ||
+      typeof proof.signature !== 'string' || !proof.signature
+    ) {
+      throw new ProtocolError('INVALID_PROOF', 'Witness rejected a malformed proof envelope');
+    }
     const { signature, ...unsigned } = proof;
     const payload = proofPayload(unsigned);
     if (proof.tenant !== this.tenant || signature !== `TEST_ONLY:${payload}`) {
