@@ -232,6 +232,14 @@ export class LocalReplica {
       })) {
         throw new ProtocolError('RECOVERY_EVIDENCE_MISMATCH', 'Witness transition does not match the durable local pending proof');
       }
+      const currentCheckpoint = this.witness.readCheckpoint();
+      if (!sameCheckpoint(currentCheckpoint, recorded.checkpoint)) {
+        const isAhead = currentCheckpoint.sequence > recorded.checkpoint.sequence;
+        throw new ProtocolError(
+          isAhead ? 'WITNESS_AHEAD_OF_PENDING' : 'WITNESS_CHECKPOINT_MISMATCH',
+          'The witness checkpoint no longer equals the pending transition receipt; local recovery must remain blocked',
+        );
+      }
       this.promote(proof, recorded.checkpoint);
       return { ...this.committed };
     }
