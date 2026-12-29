@@ -342,10 +342,15 @@ export class LocalReplica {
 
   async transition(input: TransitionInput): Promise<Checkpoint> {
     if (
+      typeof input !== 'object' || input === null || Array.isArray(input) ||
       typeof input.transitionId !== 'string' || !input.transitionId ||
-      typeof input.nextDigest !== 'string' || !input.nextDigest
+      typeof input.nextDigest !== 'string' || !input.nextDigest ||
+      (input.crashAt !== undefined &&
+        input.crashAt !== 'after-pending' &&
+        input.crashAt !== 'after-witness' &&
+        input.crashAt !== 'ambiguous-after-witness')
     ) {
-      throw new ProtocolError('INVALID_TRANSITION_INPUT', 'Transition ID and next digest must be non-empty strings');
+      throw new ProtocolError('INVALID_TRANSITION_INPUT', 'Transition envelope, identifiers, digest, or crash control are invalid');
     }
     if (this.pending) {
       throw new ProtocolError('PENDING_TRANSITION', 'A previous transition requires recovery');
