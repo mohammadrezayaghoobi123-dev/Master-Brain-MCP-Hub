@@ -22,6 +22,32 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     directory = undefined;
   });
 
+  it('rejects non-string tenant and transition payload fields before SQLite coercion', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    journal = new SQLitePendingJournal(join(directory, 'journal.sqlite'));
+    const valid = {
+      tenant: 'tenant-a',
+      transitionId: 'tx-runtime-types',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+      proof: 'TEST_ONLY:proof-1',
+    };
+    const malformed = [
+      { ...valid, tenant: 17 },
+      { ...valid, transitionId: 23 },
+      { ...valid, previousDigest: 29 },
+      { ...valid, nextDigest: 31 },
+      { ...valid, proof: 37 },
+    ];
+
+    for (const record of malformed) {
+      expect(() => journal?.stage(record as never)).toThrow(TypeError);
+    }
+    expect(journal.listPending()).toEqual([]);
+  });
+
   it('retains the exact PENDING proof across database close and process-style reopen', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
