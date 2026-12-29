@@ -248,7 +248,7 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
       "import { runReconcileCli } from './src/cli/dedup-reconcile.ts';",
       "const [dbPath, operationId] = process.argv.slice(1);",
       "const store = createDedupStore(dbPath, { requireSqlite: true, requireTenantBinding: true });",
-      "const now = Date.now() + 60000;",
+      "const now = Date.now() + 10 * 60 * 1000;",
       "try { process.exitCode = await runReconcileCli(['--yes', '--operation-id', operationId], { store, operator: 'ci-auto-memory-negative-e2e', minAgeMs: 0, now }); }",
       "finally { store.close(); }",
     ].join('\n');
