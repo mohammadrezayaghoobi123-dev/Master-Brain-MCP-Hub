@@ -274,6 +274,29 @@ describe('SQLite witness protocol reference model', () => {
     }
   });
 
+  it('rejects malformed snapshot containers and terminal checkpoints with a typed error', () => {
+    const valid = {
+      tenant: 'tenant-a',
+      checkpoint: { sequence: 0, digest: 'genesis' },
+      transitions: [],
+    };
+    const malformedSnapshots: unknown[] = [
+      { ...valid, transitions: null },
+      { ...valid, checkpoint: null },
+      { ...valid, checkpoint: [] },
+      { ...valid, checkpoint: { sequence: -1, digest: 'genesis' } },
+      { ...valid, checkpoint: { sequence: 0, digest: '' } },
+    ];
+
+    for (const snapshot of malformedSnapshots) {
+      expect(() => new MonotonicWitness(
+        'tenant-a',
+        'genesis',
+        snapshot as import('./sqlite-witness-protocol-model.js').WitnessSnapshot,
+      )).toThrow(expect.objectContaining({ code: 'INVALID_WITNESS_SNAPSHOT' }));
+    }
+  });
+
   it('rejects an explicitly null persisted witness snapshot instead of silently resetting to genesis', () => {
     expect(() => new MonotonicWitness(
       'tenant-a',
