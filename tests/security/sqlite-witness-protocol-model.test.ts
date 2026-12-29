@@ -76,15 +76,34 @@ describe('SQLite witness protocol reference model', () => {
 
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
-    expect(witness.readCheckpoint().sequence).toBe(1);
-    expect([first, second].filter((replica) => {
-      try {
-        replica.protectedRead();
-        return true;
-      } catch {
-        return false;
-      }
-    })).toHaveLength(1);
+
+    const winnerIndex = results.findIndex((result) => result.status === 'fulfilled');
+    const loserIndex = 1 - winnerIndex;
+    const replicas = [first, second];
+    const winner = replicas[winnerIndex];
+    const loser = replicas[loserIndex];
+    const terminal = witness.readCheckpoint();
+
+    expect(terminal.sequence).toBe(1);
+    expect(winner.protectedRead()).toEqual(terminal);
+    expect(results[loserIndex]).toMatchObject({
+      status: 'rejected',
+      reason: { code: 'STALE_PREDECESSOR' },
+    });
+
+    // The losing writer must retain its own PENDING evidence and must not
+    // adopt the winner's transition as if it were its own.
+    expect(loser.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(() => loser.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
+    await expect(loser.recover()).rejects.toMatchObject({
+      code: 'UNRESOLVED_WITNESS_STATE',
+    });
+    expect(loser.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    expect(() => loser.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
   });
 
   it('makes identical transition replay idempotent and rejects ID reuse with a different payload', async () => {
