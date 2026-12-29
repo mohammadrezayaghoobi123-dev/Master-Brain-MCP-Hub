@@ -133,3 +133,15 @@ A separate review of the timer path found that the five-minute constructor-start
 A regression test in PR #109 reproduced the deletion before tenant binding (TDD RED run `52608945311`, test HEAD `a128a97ec47e937166903043b3367c49666706cf`). The isolated fix in PR #109 commit `5ac26ce898be3559895364bd3c2464dca3083220` gates SQLite maintenance on successful completion of authenticated `bindTenant()`; failed or mismatched identity binding leaves maintenance disabled. Exact-head CI run `52609084353` completed successfully across Node 22.14, 24, and 26, with 373 passed and 12 skipped per version.
 
 This is a narrow interim guard, not the async witness integration described by this ADR. The PR remains Draft and unmerged. The broader async maintenance coordinator, protected-read semantics, and independently witnessed state transitions remain proposed/not implemented.
+
+
+## Follow-up evidence: authenticated status and operator read surfaces (2026-12-29)
+
+Two additional persistent-read paths were found and hardened on the isolated PR #109 branch:
+
+1. **MCP status surface:** `AutoMemoryMiddleware.getStatus()` previously called SQLite `size()` and `unknownStats()` even before the middleware had authenticated and bound the configured Backend tenant. The implementation now exposes `dedupScopeVerified: false` and returns `null` for persistent metrics until binding succeeds. A regression test asserts that neither SQLite read method is called before verification. TDD RED run `52610182758`; exact fixed-head CI run `52610267574` succeeded.
+2. **Operator list/audit CLI:** production `dedup-admin list` and `audit` previously reached `listUnknown()` / `listResolutions()` without first verifying Backend identity. A new async `runReadCli()` authenticates and binds the exact SQLite tenant before either command can expose rows. Mismatched identity is refused; matching identity permits the read. TDD RED run `52610698025`; exact fixed-head CI run `52610900168` succeeded.
+
+Latest PR #109 implementation HEAD: `1516b64f14ba13de599db4948bfbaf19f130f557`. Node 22.14, 24, and 26 each completed with 376 passed and 12 skipped; type check, lint, native SQLite smoke, build, Node 24 10,000-row scale benchmark, and npm audit succeeded.
+
+These are caller-level tenant gates, not independent cryptographic witness verification. Direct privileged access to the SQLite file/schema remains outside the protection of these changes. External signer/witness qualification and the async transition coordinator remain blocked/proposed under ADR-002/ADR-003/ADR-004.
