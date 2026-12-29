@@ -206,6 +206,33 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.listPending()).toEqual([]);
   });
 
+  it('fails closed when a persisted pending proof is not a JSON object', () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    journal = new SQLitePendingJournal(join(directory, 'journal.sqlite'));
+    journal.stage({
+      tenant: 'tenant-a',
+      transitionId: 'tx-terminal-malformed-proof',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-1',
+      proof: 'null',
+    });
+    const receipt = {
+      transitionId: 'tx-terminal-malformed-proof',
+      status: 'committed' as const,
+      payload: '[]',
+      checkpoint: { sequence: 1, digest: 'digest-1' },
+    };
+
+    expect(() => journal?.recordWitnessCommit(
+      'tx-terminal-malformed-proof',
+      receipt,
+    )).toThrow(expect.objectContaining({ code: 'WITNESS_RECEIPT_MISMATCH' }));
+    expect(journal.get('tx-terminal-malformed-proof')?.status).toBe('PENDING');
+    expect(journal.listPending()).toHaveLength(1);
+  });
+
   it('rejects a Witness receipt that does not match the PENDING proof without terminalizing it', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     journal = new SQLitePendingJournal(join(directory, 'journal.sqlite'));
