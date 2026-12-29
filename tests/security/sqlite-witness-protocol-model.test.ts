@@ -288,4 +288,18 @@ describe('SQLite witness protocol reference model', () => {
     expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
   });
 
+  it('rejects an unsupported persisted witness snapshot version', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const snapshot = {
+      ...witness.exportSnapshot(),
+      version: 2,
+    };
+
+    expect(() => new MonotonicWitness(
+      'tenant-a',
+      'genesis',
+      snapshot as unknown as import('./sqlite-witness-protocol-model.js').WitnessSnapshot,
+    )).toThrow(expect.objectContaining({ code: 'INVALID_WITNESS_SNAPSHOT' }));
+  });
+
 });
