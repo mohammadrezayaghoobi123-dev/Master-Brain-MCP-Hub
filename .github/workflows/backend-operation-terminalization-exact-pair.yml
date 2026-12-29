@@ -40,20 +40,20 @@ jobs:
       PORT: "8080"
     steps:
       - name: Checkout Hub revision
-        uses: actions/checkout@v4
+        uses: 3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Checkout immutable Master Brain Backend PR #72 candidate
-        uses: actions/checkout@v4
+      - name: Checkout immutable Master Brain Backend PR #73 candidate
+        uses: 3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/Master_Brain
-          ref: efde0a2849762cff6db77144ce2d103c909f3ee4
+          ref: 6e86e3c0a7fa274c58fa5113e45d98eaef7688b4
           path: backend
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: 949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
           cache: npm
@@ -84,6 +84,7 @@ jobs:
           psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/migrations/001_idempotency.sql
           psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/migrations/002_brain_entries_contract.sql
           psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/migrations/003_operation_terminalization.sql
+          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/migrations/004_operation_receipt_tombstones.sql
 
       - name: Start pinned Backend and verify authenticated identity
         shell: bash
@@ -140,6 +141,15 @@ jobs:
           BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
           BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
         run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "serializes a create-versus-terminalize race"
+
+      - name: Verify deleted receipts are tombstoned and cannot be replayed
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "does not disclose or replay a deleted BrainEntry receipt"
 
       - name: Stop Backend
         if: always()

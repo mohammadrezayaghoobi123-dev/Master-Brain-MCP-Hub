@@ -75,6 +75,26 @@ describe.skipIf(!enabled)('Hub BrainClient against the pinned Master Brain Backe
     expect(replay).toEqual(saved);
   });
 
+  it('does not disclose or replay a deleted BrainEntry receipt', async () => {
+    const client = brain!;
+    const id = operationId();
+    const payload = entry(`deleted-receipt-${randomBytes(16).toString('hex')}`);
+
+    const saved = await client.save(payload, id);
+    await client.delete(saved.id);
+
+    const tombstone = {
+      code: 'BRAIN_HTTP_ERROR',
+      details: {
+        status: 409,
+        backendCode: 'IDEMPOTENCY_RESULT_TOMBSTONED',
+      },
+    };
+    await expect(client.resolveOperation(id)).rejects.toMatchObject(tombstone);
+    await expect(client.terminalizeOperation(id)).rejects.toMatchObject(tombstone);
+    await expect(client.save(payload, id)).rejects.toMatchObject(tombstone);
+  });
+
   it('serializes a create-versus-terminalize race into exactly one valid terminal state', async () => {
     const client = brain!;
     const id = operationId();
