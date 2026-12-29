@@ -29,11 +29,11 @@ describe('SQLite PENDING journal multi-process write races', () => {
       "import { writeSync } from 'node:fs';",
       `const { SQLitePendingJournal } = await import(${JSON.stringify(helperUrl)});`,
       'const journal = new SQLitePendingJournal(process.argv[2]);',
-      "writeSync(3, 'READY\n');",
+      "writeSync(3, 'READY\\n');",
       "process.stdin.once('data', () => {",
       '  try {',
       '    journal.stage(JSON.parse(process.argv[3]));',
-      "    process.stdout.write('RESULT:OK\n');",
+      "    process.stdout.write('RESULT:OK\\n');",
       '  } catch (error) {',
       "    process.stdout.write('RESULT:ERR:' + (error?.code ?? 'UNKNOWN') + '\n');",
       '  } finally {',
@@ -73,7 +73,7 @@ describe('SQLite PENDING journal multi-process write races', () => {
         const timeout = setTimeout(() => reject(new Error('Child readiness timed out')), 15_000);
         barrier.on('data', (chunk: string) => {
           barrierText += chunk;
-          if (barrierText.includes('READY\n')) {
+          if (barrierText.includes('READY\\n')) {
             clearTimeout(timeout);
             resolve();
           }
@@ -83,7 +83,7 @@ describe('SQLite PENDING journal multi-process write races', () => {
           reject(error);
         });
         child.once('close', (code, signal) => {
-          if (!barrierText.includes('READY\n')) {
+          if (!barrierText.includes('READY\\n')) {
             clearTimeout(timeout);
             reject(new Error(`Child exited before readiness: code=${code} signal=${signal} stderr=${stderr}`));
           }
