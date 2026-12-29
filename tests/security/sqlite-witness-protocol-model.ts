@@ -20,6 +20,7 @@ export interface WitnessSnapshotTransition {
 }
 
 export interface WitnessSnapshot {
+  version: 1;
   tenant: string;
   checkpoint: Checkpoint;
   transitions: WitnessSnapshotTransition[];
@@ -100,6 +101,7 @@ export class MonotonicWitness {
     if (snapshot !== undefined) {
       if (
         typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot) ||
+        snapshot.version !== 1 ||
         snapshot.tenant !== tenant ||
         !Array.isArray(snapshot.transitions) ||
         !Number.isSafeInteger(snapshot.checkpoint?.sequence) ||
@@ -156,6 +158,7 @@ export class MonotonicWitness {
 
   exportSnapshot(): WitnessSnapshot {
     return {
+      version: 1,
       tenant: this.tenant,
       checkpoint: { ...this.checkpoint },
       transitions: Array.from(this.transitions, ([transitionId, transition]) => ({
