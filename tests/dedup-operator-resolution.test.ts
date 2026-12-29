@@ -1741,4 +1741,59 @@ describe('tenant-bound operator read commands', () => {
       verify.close();
     }
   });
+  it('lists UNKNOWN rows only after the configured Backend tenant is verified', async () => {
+    const path = join(dir, 'dedup-matching-tenant.sqlite');
+    const hash = 'e'.repeat(64);
+    const seed = createDedupStore(path, { requireSqlite: true });
+    seed.bindTenant('org-matching', 'project-matching');
+    quarantine(seed, hash);
+    seed.close();
+
+    let identityCalls = 0;
+    server = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        if (req.method === 'GET' && req.url === '/api/brain/identity') {
+          identityCalls += 1;
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({
+            identityVersion: 1,
+            orgId: 'org-matching',
+            projectId: 'project-matching',
+            role: 'service',
+          }));
+          return;
+        }
+        res.writeHead(404);
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as AddressInfo;
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli/dedup-admin.ts', 'list'], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        DEDUP_REQUIRE_SQLITE: '1',
+        DEDUP_DB_PATH: path,
+        BRAIN_API_URL: `http://127.0.0.1:${address.port}`,
+        BRAIN_API_KEY: 'test-key',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+    const exitCode = await new Promise<number>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code) => resolve(code ?? -1));
+    });
+
+    expect(exitCode, stderr + stdout).toBe(EXIT_OK);
+    expect(identityCalls).toBe(1);
+    expect(stdout).toContain(hash.slice(0, 12));
+  });
+
 });
