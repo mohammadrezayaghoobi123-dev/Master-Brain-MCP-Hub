@@ -208,7 +208,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       "writeSync(3, 'STAGE_RETURNED\\n');",
       'const wait = new Int32Array(new SharedArrayBuffer(4));',
       'while (true) Atomics.wait(wait, 0, 0, 1000);',
-    ].join('\\n'), 'utf8');
+    ].join('\n'), 'utf8');
 
     const child = spawn(
       process.execPath,
