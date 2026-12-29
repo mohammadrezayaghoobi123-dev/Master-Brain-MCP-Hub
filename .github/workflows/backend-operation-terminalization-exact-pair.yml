@@ -40,12 +40,12 @@ jobs:
       PORT: "8080"
     steps:
       - name: Checkout Hub revision
-        uses: 3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Checkout immutable Master Brain Backend PR #73 candidate
-        uses: 3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/Master_Brain
           ref: 6e86e3c0a7fa274c58fa5113e45d98eaef7688b4
@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: 949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
           cache: npm
