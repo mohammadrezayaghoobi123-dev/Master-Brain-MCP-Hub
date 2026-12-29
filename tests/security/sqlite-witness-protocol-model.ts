@@ -112,6 +112,15 @@ export class MonotonicWitness {
 
       let expected: Checkpoint = { sequence: 0, digest: genesisDigest };
       for (const transition of snapshot.transitions) {
+        if (
+          typeof transition !== 'object' || transition === null || Array.isArray(transition) ||
+          typeof transition.payload !== 'string' || !transition.payload ||
+          typeof transition.checkpoint !== 'object' || transition.checkpoint === null ||
+          Array.isArray(transition.checkpoint)
+        ) {
+          throw new ProtocolError('INVALID_WITNESS_SNAPSHOT', 'Persisted witness transition entry has an invalid shape');
+        }
+
         let payload: unknown;
         try {
           payload = JSON.parse(transition.payload);
