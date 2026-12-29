@@ -210,8 +210,15 @@ export class MonotonicWitness {
     this.verifyProof(proof);
     const { ...unsigned } = proof;
     const payload = proofPayload(unsigned);
-    if (!proof.transitionId || proof.nextSequence !== proof.previousSequence + 1) {
-      throw new ProtocolError('INVALID_SUCCESSOR', 'Witness requires a contiguous successor sequence');
+    if (
+      typeof proof.transitionId !== 'string' || !proof.transitionId ||
+      !Number.isSafeInteger(proof.previousSequence) || proof.previousSequence < 0 ||
+      !Number.isSafeInteger(proof.nextSequence) ||
+      proof.nextSequence !== proof.previousSequence + 1 ||
+      typeof proof.previousDigest !== 'string' || !proof.previousDigest ||
+      typeof proof.nextDigest !== 'string' || !proof.nextDigest
+    ) {
+      throw new ProtocolError('INVALID_SUCCESSOR', 'Witness requires valid identifiers, digests, and a safe contiguous successor sequence');
     }
 
     const prior = this.transitions.get(proof.transitionId);
@@ -334,6 +341,12 @@ export class LocalReplica {
   }
 
   async transition(input: TransitionInput): Promise<Checkpoint> {
+    if (
+      typeof input.transitionId !== 'string' || !input.transitionId ||
+      typeof input.nextDigest !== 'string' || !input.nextDigest
+    ) {
+      throw new ProtocolError('INVALID_TRANSITION_INPUT', 'Transition ID and next digest must be non-empty strings');
+    }
     if (this.pending) {
       throw new ProtocolError('PENDING_TRANSITION', 'A previous transition requires recovery');
     }
