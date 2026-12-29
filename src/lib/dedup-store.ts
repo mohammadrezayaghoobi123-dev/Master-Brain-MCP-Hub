@@ -360,7 +360,9 @@ class SqliteDedupStore implements DedupStore {
   private readonly Database: new (
     path: string,
     opts?: { readonly?: boolean; timeout?: number }
-  ) => any;
+  ) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private db: any | null = null;
   private tenantBound = false;
@@ -377,10 +379,7 @@ class SqliteDedupStore implements DedupStore {
     // Loading the native driver is side-effect-free with respect to the database path.
     // Keep this in the constructor so createDedupStore can preserve its existing
     // fail-closed / in-memory fallback decision when the optional driver is absent.
-    this.Database = loadDriver() as new (
-      path: string,
-      opts?: { readonly?: boolean; timeout?: number }
-    ) => any;
+    this.Database = loadDriver() as typeof this.Database;
   }
 
   private openDatabase(): void {
