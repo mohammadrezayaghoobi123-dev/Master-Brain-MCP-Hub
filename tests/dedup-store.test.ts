@@ -57,11 +57,13 @@ describe('SQLiteDedupStore integration', () => {
     const previousRequire = process.env.DEDUP_REQUIRE_SQLITE;
     process.env.NODE_ENV = 'production';
     process.env.DEDUP_REQUIRE_SQLITE = '0';
+    let store: ReturnType<typeof createDedupStore> | undefined;
     try {
-      expect(() => createDedupStore(join(blocker, 'blocked.sqlite'), { requireSqlite: false })).toThrow(
-        /SQLite is required/
-      );
+      store = createDedupStore(join(blocker, 'blocked.sqlite'), { requireSqlite: false });
+      expect(store.backend).toBe('sqlite');
+      expect(() => store!.bindTenant('org-production', 'project-production')).toThrow();
     } finally {
+      store?.close();
       if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = previousNodeEnv;
       if (previousRequire === undefined) delete process.env.DEDUP_REQUIRE_SQLITE;
