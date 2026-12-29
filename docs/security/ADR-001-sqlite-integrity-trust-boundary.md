@@ -98,6 +98,27 @@ Runtime implementation is **BLOCKED** until all of the following are known and a
 
 No remote witness or KMS capability is assumed to exist. No secret name, API, key source, or external service is invented by this ADR.
 
+## Deployment inventory evidence (2026-12-29)
+
+A read-only inventory was performed before selecting a runtime trust provider or witness. Only resource metadata and secret binding names were inspected; no secret values were read.
+
+- The connected Cloudflare identity exposes one account for this project.
+- Cloudflare Secrets Store has zero stores. The account has no D1 databases. R2 is not enabled for this account (the list request returned Cloudflare error 10042 requesting R2 enablement).
+- The account has existing Durable Object namespaces for `ReplayRegistry`, `AgentBudget`, `AgentSession`, and `WriteControl`. They are all in the same Cloudflare account as the application Workers and therefore do not, by themselves, establish an independent administrative or rollback boundary.
+- The deployed `master-brain-cloud-agent-replay-staging` Worker has a `REPLAY_REGISTRY` Durable Object binding and no Worker secret bindings. It is a staging replay registry, not evidence of an independently administered monotonic integrity witness.
+- The `master-brain-cloud-agent` Worker exposes an `AGENT_AUTH_TOKEN` secret binding. Its name and binding metadata do not establish that it is an integrity-signing key, nor that it is isolated from the application process. It must not be repurposed by assumption.
+- SentinelX reports one active Free-plan host, `DESKTOP-28HGRFT`, with no spare host slot and zero saved integrations. RemoteArc reports the same physical desktop as its only linked computer. These are execution paths to the same host, not an independent witness.
+- No second host, external KMS/signing service, or separately administered monotonic witness was verified in the connected inventory.
+
+### Inventory disposition
+
+- Secret-provider contract: **NOT FOUND / BLOCKED**.
+- Independent signer or monotonic witness: **NOT FOUND / BLOCKED**.
+- Existing ReplayRegistry: **CANDIDATE FOR FUTURE REVIEW ONLY**; not accepted as a trust root because it shares the Cloudflare account/control plane and its current staging binding does not prove independent monotonicity or signer authorization.
+- Runtime implementation: **REMAINS BLOCKED**. Do not bind the SQLite integrity design to `AGENT_AUTH_TOKEN`, the existing ReplayRegistry, or the local desktop without a separately verified isolation and authorization contract.
+
+This inventory changed no Cloudflare resources, secrets, Worker settings, host configuration, or Production state.
+
 ## Consequences
 
 - The current implementation remains protected against the ordinary SQL cases covered by its tests, but privileged SQLite tamper resistance remains **NOT PROVEN**.
