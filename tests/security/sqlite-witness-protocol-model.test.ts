@@ -64,6 +64,48 @@ describe('SQLite witness protocol reference model', () => {
     );
   });
 
+  it('rejects malformed local snapshot restores atomically with a typed error', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const replica = new LocalReplica(witness);
+    const malformed: unknown[] = [
+      null,
+      [],
+      { sequence: -1, digest: 'bad' },
+      { sequence: Number.NaN, digest: 'bad' },
+      { sequence: Number.MAX_SAFE_INTEGER + 1, digest: 'bad' },
+      { sequence: 0, digest: '' },
+      { sequence: 0, digest: 17 },
+    ];
+
+    for (const snapshot of malformed) {
+      expect(() => replica.restoreLocalSnapshot(snapshot as never)).toThrow(
+        expect.objectContaining({ code: 'INVALID_LOCAL_SNAPSHOT' }),
+      );
+      expect(replica.localCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    }
+    expect(replica.protectedRead()).toEqual({ sequence: 0, digest: 'genesis' });
+  });
+
+  it('rejects malformed constructor checkpoints instead of adopting untrusted local state', () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const malformed: unknown[] = [
+      null,
+      [],
+      { sequence: -1, digest: 'bad' },
+      { sequence: Number.NaN, digest: 'bad' },
+      { sequence: Number.MAX_SAFE_INTEGER + 1, digest: 'bad' },
+      { sequence: 0, digest: '' },
+      { sequence: 0, digest: 17 },
+    ];
+
+    for (const checkpoint of malformed) {
+      expect(() => new LocalReplica(witness, checkpoint as never)).toThrow(
+        expect.objectContaining({ code: 'INVALID_LOCAL_CHECKPOINT' }),
+      );
+      expect(witness.readCheckpoint()).toEqual({ sequence: 0, digest: 'genesis' });
+    }
+  });
+
   it('allows exactly one of two concurrent writers from the same predecessor', async () => {
     const witness = new MonotonicWitness('tenant-a', 'genesis');
     const first = new LocalReplica(witness);
