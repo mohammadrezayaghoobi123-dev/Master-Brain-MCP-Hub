@@ -110,6 +110,48 @@ describe('SQLite PENDING journal and witness recovery integration (test-only mod
     });
   });
 
+  it('serializes asynchronous competing transitions from two replicas at the witness checkpoint', async () => {
+    const witness = new MonotonicWitness('tenant-a', 'genesis');
+    const firstReplica = new LocalReplica(witness);
+    const secondReplica = new LocalReplica(witness);
+
+    const results = await Promise.allSettled([
+      firstReplica.transition({
+        transitionId: 'tx-concurrent-replica-a',
+        nextDigest: 'digest-concurrent-a',
+      }),
+      secondReplica.transition({
+        transitionId: 'tx-concurrent-replica-b',
+        nextDigest: 'digest-concurrent-b',
+      }),
+    ]);
+
+    const fulfilled = results.filter(
+      (result): result is PromiseFulfilledResult<{ sequence: number; digest: string }> =>
+        result.status === 'fulfilled',
+    );
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    );
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toMatchObject({ code: 'STALE_PREDECESSOR' });
+
+    const winner = fulfilled[0].value;
+    expect(witness.readCheckpoint()).toEqual(winner);
+    const loser = winner.digest === 'digest-concurrent-a' ? secondReplica : firstReplica;
+    expect(() => loser.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
+    await expect(loser.recover()).rejects.toMatchObject({
+      code: 'UNRESOLVED_WITNESS_STATE',
+    });
+    expect(() => loser.protectedRead()).toThrow(
+      expect.objectContaining({ code: 'PENDING_TRANSITION' }),
+    );
+  });
+
   it('fails closed when two writers stage competing successors from the same witness predecessor', async () => {
     const firstJournal = openJournal();
     const secondJournal = new SQLitePendingJournal(join(directory!, 'pending.sqlite'));
