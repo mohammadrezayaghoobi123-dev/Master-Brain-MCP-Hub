@@ -199,7 +199,7 @@ describe.skipIf(!enabled)('Auto-Memory to Backend lost-acknowledgement recovery'
     const marker = `auto-memory-negative-fence-${randomUUID()}`;
     const request = `${marker}-request`;
     const responseText = `${marker}-response`;
-    const expectedHash = contentHash(request + '\\n---\\n' + responseText);
+    const expectedHash = contentHash(request + '\n---\n' + responseText);
     const analysis = {
       isImportant: true,
       type: 'decision' as const,
