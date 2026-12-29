@@ -124,3 +124,12 @@ The async boundary must be propagated through all callers; a partial refactor is
 - Runtime integrity enforcement: **NOT IMPLEMENTED / NOT PROVEN**.
 
 This ADR is documentation-only. It changes no runtime source, public API, database schema, secret, CI workflow, cloud resource, Main branch, or Production system. It does not authorize merge or deployment.
+
+
+## Follow-up evidence: pre-binding maintenance gate (2026-12-29)
+
+A separate review of the timer path found that the five-minute constructor-started maintenance callback invoked `purgeExpired()` and `unknownStats()` before `bindPersistentDedupToIdentity()` had necessarily completed. The SQLite implementation of `purgeExpired()` performs a persistent DELETE and does not itself enforce tenant binding.
+
+A regression test in PR #109 reproduced the deletion before tenant binding (TDD RED run `52608945311`, test HEAD `a128a97ec47e937166903043b3367c49666706cf`). The isolated fix in PR #109 commit `5ac26ce898be3559895364bd3c2464dca3083220` gates SQLite maintenance on successful completion of authenticated `bindTenant()`; failed or mismatched identity binding leaves maintenance disabled. Exact-head CI run `52609084353` completed successfully across Node 22.14, 24, and 26, with 373 passed and 12 skipped per version.
+
+This is a narrow interim guard, not the async witness integration described by this ADR. The PR remains Draft and unmerged. The broader async maintenance coordinator, protected-read semantics, and independently witnessed state transitions remain proposed/not implemented.
