@@ -145,6 +145,12 @@ jobs:
         run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "serializes a create-versus-terminalize race"
 
       - name: Verify real SQLite UNKNOWN reconciliation against Backend
+        env:
+          BRAIN_TERMINALIZATION_URL: http://127.0.0.1:8080
+          BRAIN_TERMINALIZATION_TOKEN: ci-only-backend-operation-api-token-32chars-minimum
+          BRAIN_TERMINALIZATION_REQUIRED: "true"
+          BRAIN_TERMINALIZATION_ORG_ID: ci-org-hub-backend-operation-api
+          BRAIN_TERMINALIZATION_PROJECT_ID: ci-project-hub-backend-operation-api
         run: npm exec -- vitest run tests/backend-operation-reconciliation.integration.test.ts
 
       - name: Stop Backend
