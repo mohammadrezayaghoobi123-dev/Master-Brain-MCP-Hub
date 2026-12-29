@@ -22,6 +22,13 @@ type PendingRow = {
   status: 'PENDING';
 };
 
+export class SQLitePendingJournalError extends Error {
+  constructor(public readonly code: 'TRANSITION_ID_CONFLICT') {
+    super('Transition ID was reused with a different PENDING payload');
+    this.name = 'SQLitePendingJournalError';
+  }
+}
+
 export class SQLitePendingJournal {
   private readonly database: InstanceType<typeof Database>;
   private closed = false;
@@ -61,6 +68,9 @@ export class SQLitePendingJournal {
       throw new TypeError('Invalid PENDING transition record');
     }
 
+    const findExisting = this.database.prepare(
+      'SELECT * FROM pending_transitions WHERE transition_id = ?',
+    );
     const insert = this.database.prepare(`
       INSERT INTO pending_transitions (
         transition_id, tenant, previous_sequence, previous_digest,
@@ -70,7 +80,21 @@ export class SQLitePendingJournal {
         @nextSequence, @nextDigest, @proof, 'PENDING'
       )
     `);
+
     this.database.transaction((value: Omit<PendingRecord, 'status'>) => {
+      const existing = findExisting.get(value.transitionId) as PendingRow | undefined;
+      if (existing) {
+        const identical =
+          existing.tenant === value.tenant &&
+          existing.previous_sequence === value.previousSequence &&
+          existing.previous_digest === value.previousDigest &&
+          existing.next_sequence === value.nextSequence &&
+          existing.next_digest === value.nextDigest &&
+          existing.proof === value.proof &&
+          existing.status === 'PENDING';
+        if (identical) return;
+        throw new SQLitePendingJournalError('TRANSITION_ID_CONFLICT');
+      }
       insert.run(value);
     })(record);
   }
