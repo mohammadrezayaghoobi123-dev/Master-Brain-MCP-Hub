@@ -250,4 +250,25 @@ describe('Auto-Memory persistent dedup tenant binding', () => {
     }
   });
 
+  it('does not expose persistent dedup metrics before authenticated tenant binding', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-auto-memory-unverified-status-'));
+    const store = createDedupStore(join(dir, 'dedup.sqlite'), { requireSqlite: true });
+    const size = vi.spyOn(store, 'size');
+    const unknownStats = vi.spyOn(store, 'unknownStats');
+    const middleware = new AutoMemoryMiddleware({ enabled: true }, store);
+
+    try {
+      const status = middleware.getStatus();
+      expect(status.dedupScopeVerified).toBe(false);
+      expect(status.dedupSize).toBeNull();
+      expect(status.unknownClaims).toBeNull();
+      expect(size).not.toHaveBeenCalled();
+      expect(unknownStats).not.toHaveBeenCalled();
+    } finally {
+      middleware.close();
+      vi.restoreAllMocks();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });
