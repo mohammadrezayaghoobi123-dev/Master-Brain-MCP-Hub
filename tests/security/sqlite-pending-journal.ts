@@ -55,11 +55,11 @@ export class SQLitePendingJournal {
   stage(record: Omit<PendingRecord, 'status'>): void {
     this.assertOpen();
     if (
-      !record.tenant ||
-      !record.transitionId ||
-      !record.previousDigest ||
-      !record.nextDigest ||
-      !record.proof ||
+      typeof record.tenant !== 'string' || !record.tenant ||
+      typeof record.transitionId !== 'string' || !record.transitionId ||
+      typeof record.previousDigest !== 'string' || !record.previousDigest ||
+      typeof record.nextDigest !== 'string' || !record.nextDigest ||
+      typeof record.proof !== 'string' || !record.proof ||
       !Number.isSafeInteger(record.previousSequence) ||
       !Number.isSafeInteger(record.nextSequence) ||
       record.previousSequence < 0 ||
