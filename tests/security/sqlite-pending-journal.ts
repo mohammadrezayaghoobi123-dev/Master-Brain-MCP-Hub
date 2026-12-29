@@ -110,7 +110,12 @@ export class SQLitePendingJournal {
           existing.next_digest === value.nextDigest &&
           existing.proof === value.proof &&
           (existing.status === 'PENDING' || existing.status === 'COMMITTED');
-        if (identical) return;
+        if (identical) {
+          if (existing.status === 'COMMITTED') {
+            this.assertCommittedRowIntegrity(existing);
+          }
+          return;
+        }
         throw new SQLitePendingJournalError('TRANSITION_ID_CONFLICT');
       }
       insert.run(value);
@@ -227,6 +232,57 @@ export class SQLitePendingJournal {
     if (!this.closed) {
       this.database.close();
       this.closed = true;
+    }
+  }
+
+  private assertCommittedRowIntegrity(row: PendingRow): void {
+    if (row.status !== 'COMMITTED' || typeof row.witness_receipt !== 'string') {
+      throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
+    }
+
+    let proof: Record<string, unknown>;
+    let receipt: Record<string, unknown>;
+    try {
+      const parsedProof: unknown = JSON.parse(row.proof);
+      const parsedReceipt: unknown = JSON.parse(row.witness_receipt);
+      if (
+        typeof parsedProof !== 'object' || parsedProof === null || Array.isArray(parsedProof) ||
+        typeof parsedReceipt !== 'object' || parsedReceipt === null || Array.isArray(parsedReceipt)
+      ) {
+        throw new Error('Committed proof and receipt must be JSON objects');
+      }
+      proof = parsedProof as Record<string, unknown>;
+      receipt = parsedReceipt as Record<string, unknown>;
+    } catch {
+      throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
+    }
+
+    const checkpoint = receipt.checkpoint;
+    const expectedPayload = JSON.stringify([
+      'sqlite-witness-reference-model-v1',
+      proof.tenant,
+      proof.transitionId,
+      proof.previousSequence,
+      proof.previousDigest,
+      proof.nextSequence,
+      proof.nextDigest,
+    ]);
+    if (
+      proof.transitionId !== row.transition_id ||
+      proof.tenant !== row.tenant ||
+      proof.previousSequence !== row.previous_sequence ||
+      proof.previousDigest !== row.previous_digest ||
+      proof.nextSequence !== row.next_sequence ||
+      proof.nextDigest !== row.next_digest ||
+      receipt.transitionId !== row.transition_id ||
+      receipt.status !== 'committed' ||
+      receipt.payload !== expectedPayload ||
+      typeof checkpoint !== 'object' || checkpoint === null || Array.isArray(checkpoint) ||
+      (checkpoint as Record<string, unknown>).sequence !== row.next_sequence ||
+      (checkpoint as Record<string, unknown>).digest !== row.next_digest ||
+      JSON.stringify(receipt) !== row.witness_receipt
+    ) {
+      throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
     }
   }
 
