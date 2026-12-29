@@ -172,3 +172,24 @@ Thus production always enforces the storage-level binding requirement; the optio
 
 - TDD RED run `52613233068`, exact test commit `170c4b97256511a1e2200e6183a92d600acf8c6a`: Node 22.14, 24, and 26 all reproduced the override.
 - Exact fixed implementation HEAD `9c45154f06d6d0c251bbe2ec8abf5c63f6329db5`; exact-head CI run `52613356035` completed successfully with 377 passed / 12 skipped on all three Node versions. Type check, lint, native SQLite smoke, build, Node 24 10,000-row benchmark, and npm audit succeeded.
+
+
+## Follow-up evidence: defer Production SQLite lifecycle until tenant admission (2026-12-29)
+
+The previous storage-level guard still allowed a constructor-time side effect: `SqliteDedupStore` created the parent directory, opened/created the SQLite file, and applied additive DDL before the authenticated Backend identity was bound. Caller-level middleware gating did not cover this lifecycle boundary.
+
+The isolated implementation in [PR #114](https://github.com/mohammadrezayaghoobi123-dev/Master-Brain-MCP-Hub/pull/114) changes the lifecycle:
+
+- For tenant-bound Production stores, construction loads the native driver but does not create directories, open/create the database, or apply schema DDL.
+- `bindTenant(orgId, projectId)` opens the database and performs schema migration, legacy-state checks, immutable tenant-scope verification/creation, and admission in one `BEGIN IMMEDIATE` transaction.
+- The schema-initialized and tenant-bound flags are set only after successful COMMIT. Failed first admission/migration rolls back DDL and closes the native handle.
+- Non-tenant-bound/non-Production stores preserve their previous eager initialization semantics for compatibility. Production's tenant-binding requirement remains non-overridable.
+
+Evidence:
+- TDD RED run `52615104557`, exact test commit `07d2826daba2ddfa55b33df097c13329c375f4ce`: the filesystem test observed the parent directory had been created before `bindTenant()` on Node 22.14, 24, and 26.
+- Added real-filesystem test for no pre-bind directory/file and successful post-bind initialization.
+- Added migration rollback test: an active legacy unscoped row rejects tenant admission; all attempted DDL is rolled back and the original legacy schema/data remain intact.
+- Exact implementation HEAD `744067920fe6717eae679d0a3584c8406aa2ae5d`; exact-head CI run `52616322649` completed successfully: 379 passed / 12 skipped on Node 22.14, 24, and 26; Type Check, Lint, Native SQLite smoke, Build, Node 24 10k-row benchmark, and npm audit succeeded.
+- Backend/integration contract checks, DNS classification, and P1 integration release gate remained skipped.
+
+This closes the pre-authentication local filesystem/DDL side-effect gap for the tenant-bound Production store path. It does not provide protection against a privileged local actor who can replace/edit the SQLite file, and it does not implement the independent cryptographic signer/witness or rollback authority. Those remain separate, unproven boundaries.
