@@ -70,6 +70,15 @@ jobs:
           npm ci --no-audit --no-fund
           npm ci --prefix backend/infra --no-audit --no-fund
 
+      - name: Verify Hub TypeScript and lint
+        run: |
+          npm run typecheck
+          npm run lint
+
+      - name: Run Hub unit suite
+        run: npm run test:run
+
+
       - name: Initialize isolated PostgreSQL schema
         env:
           PGPASSWORD: brain_test_password
@@ -97,8 +106,17 @@ jobs:
           cat "$RUNNER_TEMP/master-brain-operation-api.log"
           exit 1
 
-      - name: Run real Hub-to-Backend operation API tests
-        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts
+      - name: Verify authenticated identity and read-only resolution against Backend
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "reads the authenticated deployment identity"
+
+      - name: Verify atomic negative terminalization against Backend
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "atomically fences an absent operation"
+
+      - name: Verify positive receipt and idempotent replay against Backend
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "returns the exact committed receipt"
+
+      - name: Verify create-versus-terminalize race against Backend
+        run: npm exec -- vitest run tests/backend-operation-api.integration.test.ts -t "serializes a create-versus-terminalize race"
 
       - name: Stop Backend
         if: always()
