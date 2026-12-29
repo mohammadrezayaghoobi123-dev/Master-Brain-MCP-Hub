@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,10 +8,13 @@ import { SQLitePendingJournal } from './sqlite-pending-journal.js';
 describe('SQLite PENDING journal durability and replay safety', () => {
   let directory: string | undefined;
   let journal: SQLitePendingJournal | undefined;
+  let secondaryJournal: SQLitePendingJournal | undefined;
 
   afterEach(() => {
     journal?.close();
     journal = undefined;
+    secondaryJournal?.close();
+    secondaryJournal = undefined;
     if (directory) rmSync(directory, { recursive: true, force: true });
     directory = undefined;
   });
@@ -89,7 +93,8 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
     const first = new SQLitePendingJournal(databasePath);
-    const second = new SQLitePendingJournal(databasePath);
+    secondaryJournal = new SQLitePendingJournal(databasePath);
+    const second = secondaryJournal;
     journal = first;
 
     const firstPayload = {
@@ -128,6 +133,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(second.get(firstPayload.transitionId)).toEqual(stored);
     expect(first.listPending()).toHaveLength(1);
     second.close();
+    secondaryJournal = undefined;
   });
 
   it('leaves no partial PENDING row when SQLite aborts the insert transaction', () => {
