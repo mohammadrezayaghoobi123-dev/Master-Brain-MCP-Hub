@@ -44,7 +44,7 @@ describe('SQLite witness protocol process restart', () => {
       'const temporaryPath = process.argv[3] + ".tmp";',
       'writeFileSync(temporaryPath, JSON.stringify(snapshot), { mode: 0o600 });',
       'renameSync(temporaryPath, process.argv[3]);',
-      "writeSync(3, 'WITNESS_COMMITTED\n');",
+      "writeSync(3, 'WITNESS_COMMITTED\\n');",
       'const wait = new Int32Array(new SharedArrayBuffer(4));',
       'while (true) Atomics.wait(wait, 0, 0, 1000);',
     ].join('\n'), 'utf8');
