@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BrainClient } from '../src/brain/client.js';
 import { AppError } from '../src/lib/errors.js';
+import { searchSchema } from '../src/tools/search.js';
 
 describe('BrainClient', () => {
   it('strips trailing slash from baseUrl', () => {
@@ -16,6 +17,14 @@ describe('BrainClient', () => {
     });
     const result = await client.health();
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('Backend v1.2 search capability boundary', () => {
+  it('defaults to keyword and rejects unimplemented semantic and hybrid modes', () => {
+    expect(searchSchema.parse({ query: 'architecture' }).mode).toBe('keyword');
+    expect(() => searchSchema.parse({ query: 'architecture', mode: 'semantic' })).toThrow();
+    expect(() => searchSchema.parse({ query: 'architecture', mode: 'hybrid' })).toThrow();
   });
 });
 
