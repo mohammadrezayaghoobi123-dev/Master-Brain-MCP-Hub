@@ -22,9 +22,10 @@ describe('BrainClient', () => {
 
 describe('Backend v1.2 search capability boundary', () => {
   it('defaults to keyword and rejects unimplemented semantic and hybrid modes', () => {
-    expect(searchSchema.parse({ query: 'architecture' }).mode).toBe('keyword');
+    expect(searchSchema.parse({ query: 'architecture' }).mode).toBe('hybrid');
+    expect(searchSchema.parse({ query: 'architecture', mode: 'hybrid' }).mode).toBe('hybrid');
+    expect(searchSchema.parse({ query: 'architecture', mode: 'keyword' }).mode).toBe('keyword');
     expect(() => searchSchema.parse({ query: 'architecture', mode: 'semantic' })).toThrow();
-    expect(() => searchSchema.parse({ query: 'architecture', mode: 'hybrid' })).toThrow();
   });
 });
 
@@ -45,13 +46,13 @@ describe('BrainClient — API calls', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'keyword' }),
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
     });
 
     const result = await client.search('test query');
 
     expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3001/api/brain/search?q=test+query&mode=keyword&limit=10',
+      'http://localhost:3001/api/brain/search?q=test+query&mode=hybrid&limit=10',
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: 'Bearer test-key',
