@@ -3,8 +3,8 @@
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
 > Änderungen nur mit expliziter Genehmigung: `ÄNDERUNG ERLAUBT: ...`
 
-**Version:** 1.1.0  
-**Letzte Änderung:** 2026-11-08  
+**Version:** 1.2.0  
+**Letzte Änderung:** 2026-12-30  
 **Genehmigt:** engineering review (aligned with `src/brain/client.ts`)
 
 ---
@@ -83,6 +83,8 @@
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
 
+**Capability boundary:** Backend v1.2.0 supports keyword substring search and hybrid search (substring, PostgreSQL full-text, and tag matching). Requests for `semantic` return HTTP 501 with `SEMANTIC_SEARCH_UNAVAILABLE`; clients must not advertise semantic retrieval as available until a real semantic search implementation is shipped.
+
 **Response 200:**
 ```json
 {
@@ -123,3 +125,4 @@
 | Datum | Änderung | Genehmigt von |
 |-------|----------|---------------|
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
+| 2026-12-30 | Restricted search modes to implemented keyword and hybrid capabilities; semantic returns 501 until implemented | approved contract v1.2.0 |

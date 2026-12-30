@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BrainClient } from '../src/brain/client.js';
 import { AppError } from '../src/lib/errors.js';
+import { searchSchema } from '../src/tools/search.js';
 
 describe('BrainClient', () => {
   it('strips trailing slash from baseUrl', () => {
@@ -16,6 +17,15 @@ describe('BrainClient', () => {
     });
     const result = await client.health();
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('Backend v1.2 search capability boundary', () => {
+  it('defaults to supported hybrid and rejects unimplemented semantic mode', () => {
+    expect(searchSchema.parse({ query: 'architecture' }).mode).toBe('hybrid');
+    expect(searchSchema.parse({ query: 'architecture', mode: 'hybrid' }).mode).toBe('hybrid');
+    expect(searchSchema.parse({ query: 'architecture', mode: 'keyword' }).mode).toBe('keyword');
+    expect(() => searchSchema.parse({ query: 'architecture', mode: 'semantic' })).toThrow();
   });
 });
 
@@ -42,7 +52,7 @@ describe('BrainClient — API calls', () => {
     const result = await client.search('test query');
 
     expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/brain/search'),
+      'http://localhost:3001/api/brain/search?q=test+query&mode=hybrid&limit=10',
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: 'Bearer test-key',
