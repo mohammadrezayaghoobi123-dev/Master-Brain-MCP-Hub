@@ -8,9 +8,9 @@ import { toStructuredError } from '../lib/errors.js';
 export const searchSchema = z.object({
   query: z.string().min(1).describe('Suchbegriff oder Frage'),
   mode: z
-    .enum(['keyword'])
+    .enum(['keyword', 'hybrid'])
     .optional()
-    .default('keyword')
+    .default('hybrid')
     .describe('Suchmodus'),
   type: z.enum(MEMORY_TYPES).optional().describe('Filtern nach Typ'),
   tags: z.array(z.string()).optional().describe('Filtern nach Tags'),
@@ -53,15 +53,15 @@ export async function brainSearch(input: SearchInput): Promise<MCPToolResult> {
 export const searchToolDefinition = {
   name: 'brain_search',
   description:
-    'Durchsucht das Master Brain mit der aktuell implementierten Keyword-Suche.',
+    'Durchsucht das Master Brain mit Keyword- oder Hybrid-Suche; semantische Suche ist derzeit nicht verfügbar.',
   inputSchema: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'Suchbegriff oder Frage' },
       mode: {
         type: 'string',
-        enum: ['keyword'],
-        default: 'keyword',
+        enum: ['keyword', 'hybrid'],
+        default: 'hybrid',
         description: 'Suchmodus',
       },
       type: {
