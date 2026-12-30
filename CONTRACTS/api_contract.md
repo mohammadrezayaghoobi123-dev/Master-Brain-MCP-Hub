@@ -3,8 +3,8 @@
 > **REGEL:** Client (dieses MCP Hub) darf NUR das verwenden, was hier steht.
 > Änderungen nur mit expliziter Genehmigung: `ÄNDERUNG ERLAUBT: ...`
 
-**Version:** 1.1.0  
-**Letzte Änderung:** 2026-11-08  
+**Version:** 1.2.0  
+**Letzte Änderung:** 2026-12-30  
 **Genehmigt:** engineering review (aligned with `src/brain/client.ts`)
 
 ---
@@ -83,13 +83,15 @@
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
 
+**Capability boundary:** Backend v1.2.0 implements keyword search only. Requests for `semantic` or `hybrid` return HTTP 501 with `UNSUPPORTED_SEARCH_MODE`; clients must not advertise or send these modes until a real search implementation is shipped.
+
 **Response 200:**
 ```json
 {
   "entries": [/* BrainEntry */],
   "total": 0,
   "query": "…",
-  "mode": "hybrid"
+  "mode": "keyword"
 }
 ```
 
@@ -123,3 +125,4 @@
 | Datum | Änderung | Genehmigt von |
 |-------|----------|---------------|
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
+| 2026-12-30 | Restricted search mode to implemented keyword capability; semantic/hybrid return 501 until implemented | approved contract v1.2.0 |
