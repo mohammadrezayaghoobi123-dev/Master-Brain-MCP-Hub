@@ -253,7 +253,7 @@ export class BrainClient {
   async search(
     query: string,
     options?: {
-      mode?: 'keyword';
+      mode?: 'keyword' | 'hybrid';
       type?: MemoryType;
       tags?: string[];
       limit?: number;
@@ -261,7 +261,7 @@ export class BrainClient {
   ): Promise<SearchResult> {
     const params = new URLSearchParams({
       q: query,
-      mode: options?.mode ?? 'keyword',
+      mode: options?.mode ?? 'hybrid',
       limit: String(options?.limit ?? 10),
     });
     if (options?.type) params.set('type', options.type);
