@@ -21,7 +21,7 @@ describe('BrainClient', () => {
 });
 
 describe('Backend v1.2 search capability boundary', () => {
-  it('defaults to keyword and rejects unimplemented semantic and hybrid modes', () => {
+  it('defaults to supported hybrid and rejects unimplemented semantic mode', () => {
     expect(searchSchema.parse({ query: 'architecture' }).mode).toBe('hybrid');
     expect(searchSchema.parse({ query: 'architecture', mode: 'hybrid' }).mode).toBe('hybrid');
     expect(searchSchema.parse({ query: 'architecture', mode: 'keyword' }).mode).toBe('keyword');
