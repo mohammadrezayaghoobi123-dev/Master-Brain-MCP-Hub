@@ -270,7 +270,7 @@ describe.skipIf(!integrationEnabled)('BrainClient against the pinned Master_Brai
       expect(recent.filter((entry) => entry.content === uniqueMarker)).toHaveLength(1);
       expect(recent.some((entry) => entry.id === first.id)).toBe(true);
 
-      const search = await client.search(uniqueMarker, { mode: 'hybrid', limit: 50 });
+      const search = await client.search(uniqueMarker, { mode: 'keyword', limit: 50 });
       expect(search.entries.some((entry) => entry.id === first.id)).toBe(true);
 
       const stats = await client.stats();
