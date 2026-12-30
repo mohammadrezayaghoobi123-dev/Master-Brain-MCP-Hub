@@ -83,7 +83,7 @@
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
 
-**Capability boundary:** Backend v1.2.0 implements keyword search only. Requests for `semantic` return HTTP 501 with `SEMANTIC_SEARCH_UNAVAILABLE`; clients must not advertise semantic retrieval as available until a real semantic search implementation is shipped. Keyword and hybrid modes are supported.
+**Capability boundary:** Backend v1.2.0 supports keyword substring search and hybrid search (substring, PostgreSQL full-text, and tag matching). Requests for `semantic` return HTTP 501 with `SEMANTIC_SEARCH_UNAVAILABLE`; clients must not advertise semantic retrieval as available until a real semantic search implementation is shipped.
 
 **Response 200:**
 ```json
