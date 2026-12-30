@@ -49,7 +49,7 @@ export interface SearchResult {
   entries: BrainEntry[];
   total: number;
   query: string;
-  mode: 'keyword';
+  mode: 'keyword' | 'hybrid';
 }
 
 export interface BrainStats {
