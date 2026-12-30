@@ -253,7 +253,7 @@ export class BrainClient {
   async search(
     query: string,
     options?: {
-      mode?: 'semantic' | 'keyword' | 'hybrid';
+      mode?: 'keyword' | 'hybrid';
       type?: MemoryType;
       tags?: string[];
       limit?: number;
