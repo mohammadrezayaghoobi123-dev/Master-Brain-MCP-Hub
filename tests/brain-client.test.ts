@@ -36,13 +36,13 @@ describe('BrainClient — API calls', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'hybrid' }),
+      json: async () => ({ entries: [], total: 0, query: 'test', mode: 'keyword' }),
     });
 
     const result = await client.search('test query');
 
     expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/brain/search'),
+      'http://localhost:3001/api/brain/search?q=test+query&mode=keyword&limit=10',
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: 'Bearer test-key',
