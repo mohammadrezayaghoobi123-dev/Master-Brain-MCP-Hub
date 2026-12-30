@@ -83,7 +83,7 @@
 | tags | comma-separated | — | optional filter |
 | limit | int 1–50 | 10 | |
 
-**Capability boundary:** Backend v1.2.0 implements keyword search only. Requests for `semantic` or `hybrid` return HTTP 501 with `UNSUPPORTED_SEARCH_MODE`; clients must not advertise or send these modes until a real search implementation is shipped.
+**Capability boundary:** Backend v1.2.0 implements keyword search only. Requests for `semantic` return HTTP 501 with `SEMANTIC_SEARCH_UNAVAILABLE`; clients must not advertise semantic retrieval as available until a real semantic search implementation is shipped. Keyword and hybrid modes are supported.
 
 **Response 200:**
 ```json
@@ -91,7 +91,7 @@
   "entries": [/* BrainEntry */],
   "total": 0,
   "query": "…",
-  "mode": "keyword"
+  "mode": "hybrid"
 }
 ```
 
@@ -125,4 +125,4 @@
 | Datum | Änderung | Genehmigt von |
 |-------|----------|---------------|
 | 2026-11-08 | Aligned endpoints with BrainClient; removed placeholders | engineering |
-| 2026-12-30 | Restricted search mode to implemented keyword capability; semantic/hybrid return 501 until implemented | approved contract v1.2.0 |
+| 2026-12-30 | Restricted search modes to implemented keyword and hybrid capabilities; semantic returns 501 until implemented | approved contract v1.2.0 |
