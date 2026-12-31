@@ -739,3 +739,78 @@ describe('AsyncIntegrityCoordinatorV1 competing transition admission', () => {
     }
   });
 });
+
+
+describe('AsyncIntegrityCoordinatorV1 cross-connection identity collision', () => {
+  it('rejects same transition ID with a different canonical envelope before any authority call', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-coordinator-identity-collision-'));
+    const path = join(dir, 'integrity.sqlite');
+    const transitionId = 'sqlite-cross-connection-id-collision-001';
+    const originalIntent = { ...envelope, transitionId };
+    const conflictingIntent = {
+      ...originalIntent,
+      transitionType: 'CLAIM_RELEASED' as const,
+      next: { sequence: 1, digest: 'conflicting-next-digest' },
+      payloadDigest: 'c'.repeat(64),
+    };
+    let first: ReturnType<typeof openBoundStore> | null = null;
+    let second: ReturnType<typeof openBoundStore> | null = null;
+
+    try {
+      first = openBoundStore(path);
+      second = openBoundStore(path);
+      const firstSigner: IntegritySignerV1 = {
+        authorize: vi.fn(async () => unknown('simulated signer timeout')),
+      };
+      const firstWitness = witness(confirmedWitness);
+      const firstCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: first.store,
+        signer: firstSigner,
+        witness: firstWitness,
+      });
+      const initial = await firstCoordinator.execute(originalIntent);
+      expect(initial).toMatchObject({
+        outcome: 'UNKNOWN',
+        phase: 'SIGNER',
+        transitionId,
+      });
+      expect(first.store.readUnresolvedTransition()?.envelope).toEqual(originalIntent);
+
+      const conflictingSigner: IntegritySignerV1 = {
+        authorize: vi.fn(async (value) => ({
+          outcome: 'CONFIRMED' as const,
+          value: proofForRealStore(value),
+        })),
+      };
+      const conflictingWitness = {
+        commit: vi.fn(async (value: IntegrityTransitionEnvelopeV1) => ({
+          outcome: 'CONFIRMED' as const,
+          value: receiptForRealStore(value),
+        })),
+      };
+      const secondCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: second.store,
+        signer: conflictingSigner,
+        witness: conflictingWitness,
+      });
+
+      await expect(secondCoordinator.execute(conflictingIntent)).rejects.toThrow(
+        'transition ID reused with a different canonical envelope'
+      );
+      expect(conflictingSigner.authorize).not.toHaveBeenCalled();
+      expect(conflictingWitness.commit).not.toHaveBeenCalled();
+      expect(second.store.readUnresolvedTransition()?.envelope).toEqual(originalIntent);
+      expect(first.store.readCommittedSnapshot().checkpoint).toEqual(originalIntent.previous);
+    } finally {
+      if (first) {
+        first.store.close();
+        first.db.close();
+      }
+      if (second) {
+        second.store.close();
+        second.db.close();
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
