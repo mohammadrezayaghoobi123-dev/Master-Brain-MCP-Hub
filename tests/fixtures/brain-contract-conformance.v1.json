@@ -1,6 +1,6 @@
 {
   "contractId": "master-brain-http-contract",
-  "contractVersion": "1.0.0",
+  "contractVersion": "1.1.0",
   "identity": {
     "endpoint": "GET /api/brain/identity",
     "identityVersion": 1,
@@ -35,6 +35,20 @@
     "resolveCode": "IDEMPOTENCY_RESULT_TOMBSTONED",
     "mustNotReplayDeletedEntry": true
   },
+  "databaseIsolation": {
+    "scopeModel": "deployment",
+    "scopeColumns": ["org_id", "project_id"],
+    "tables": [
+      "memory",
+      "memory_idempotency",
+      "brain_entries",
+      "brain_entry_idempotency",
+      "brain_operation_registry"
+    ],
+    "rowLevelSecurity": "FORCE ROW LEVEL SECURITY",
+    "transactionContext": "transaction-local",
+    "sharedProcessMultiTenant": false
+  },
   "implementations": {
     "the-brain": {
       "scopeModel": "org-project",
@@ -42,7 +56,7 @@
     },
     "master-brain-infra": {
       "scopeModel": "deployment",
-      "isolation": "single configured service identity per deployment; current schema is not a multi-tenant record-level store"
+      "isolation": "record-level org/project scope enforced by PostgreSQL FORCE RLS, with one configured service identity per deployment; not shared-process multi-tenancy"
     },
     "master-brain-mcp-hub": {
       "scopeModel": "client-local-dedup",
