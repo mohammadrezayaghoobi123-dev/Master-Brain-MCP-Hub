@@ -37,7 +37,7 @@ jobs:
       BACKEND_API_TOKEN_B: ci-only-backend-scope-b-token-32chars-minimum
       MASTER_BRAIN_API_TOKEN: ci-only-master-brain-deployment-token-32chars
       BACKEND_SQLITE_PATH: ${{ github.workspace }}/backend/data/brain.sqlite
-      MASTER_BRAIN_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/brain
+      MASTER_BRAIN_DATABASE_URL: postgres://brain_app:brain_app_test_password@127.0.0.1:5432/brain
       BRAIN_CONFORMANCE_REQUIRED: "true"
       BRAIN_CONFORMANCE_TARGETS: >-
         [{"name":"the-brain-org-a","implementation":"the-brain","baseUrl":"http://127.0.0.1:7071","token":"ci-only-backend-scope-a-token-32chars-minimum","orgId":"ci-org-a","projectId":"ci-project-a","scopeModel":"org-project"},{"name":"the-brain-org-b","implementation":"the-brain","baseUrl":"http://127.0.0.1:7073","token":"ci-only-backend-scope-b-token-32chars-minimum","orgId":"ci-org-b","projectId":"ci-project-b","scopeModel":"org-project"},{"name":"master-brain-infra","implementation":"master-brain-infra","baseUrl":"http://127.0.0.1:7072","token":"ci-only-master-brain-deployment-token-32chars","orgId":"ci-org-master-brain","projectId":"ci-project-master-brain","scopeModel":"deployment"}]
@@ -55,11 +55,11 @@ jobs:
           path: backend
           persist-credentials: false
 
-      - name: Checkout pinned Master_Brain PR #78 candidate
+      - name: Checkout pinned Master_Brain PR #84 candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/Master_Brain
-          ref: 9f161ef1344c2b8ac32922844881cef60f98d664
+          ref: ef0f0c9f4841edf38bd7bb47496b617d9fcabdfc
           path: master-brain
           persist-credentials: false
 
@@ -84,8 +84,20 @@ jobs:
           API_TOKEN="$BACKEND_API_TOKEN_A" BRAIN_API_ORG_ID=ci-org-a BRAIN_API_ORG_NAME="CI Org A" BRAIN_API_USER_ID=ci-service-a BRAIN_API_USER_EMAIL=service-a@example.invalid BRAIN_API_PROJECT_ID=ci-project-a BRAIN_API_PROJECT_NAME="CI Project A" npm run provision:service --prefix backend
           API_TOKEN="$BACKEND_API_TOKEN_B" BRAIN_API_ORG_ID=ci-org-b BRAIN_API_ORG_NAME="CI Org B" BRAIN_API_USER_ID=ci-service-b BRAIN_API_USER_EMAIL=service-b@example.invalid BRAIN_API_PROJECT_ID=ci-project-b BRAIN_API_PROJECT_NAME="CI Project B" npm run provision:service --prefix backend
 
-      - name: Initialize isolated Master_Brain PostgreSQL schema
-        run: docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U postgres -d brain < master-brain/infra/init.sql
+      - name: Prepare isolated Master_Brain PostgreSQL roles and schema
+        run: |
+          container_id="${{ job.services.postgres.id }}"
+          docker exec "$container_id" mkdir -p /tmp/master-brain-infra
+          docker cp master-brain/infra/. "$container_id:/tmp/master-brain-infra/"
+          docker exec -e PGPASSWORD=postgres "$container_id" psql -v ON_ERROR_STOP=1 -U postgres -d brain \
+            -v database_name=brain \
+            -v app_password=brain_app_test_password \
+            -v migrator_password=brain_migrator_test_password \
+            -f /tmp/master-brain-infra/scripts/prepare-tenant-roles.sql
+          docker exec -e PGPASSWORD=postgres "$container_id" psql -v ON_ERROR_STOP=1 -U postgres -d brain \
+            -v org_id=ci-org-master-brain \
+            -v project_id=ci-project-master-brain \
+            -f /tmp/master-brain-infra/scripts/bootstrap-schema.sql
 
       - name: Start pinned backend services
         shell: bash
