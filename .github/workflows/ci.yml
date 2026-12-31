@@ -88,7 +88,7 @@ jobs:
 
   integration-contract:
     name: integration-contract-runtime-consistency
-    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229'
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'feat/cross-repository-conformance-master-brain-pr84-20270101'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -109,9 +109,15 @@ jobs:
           node --check scripts/check-integration-contracts.mjs
           node scripts/check-integration-contracts.mjs
 
+      - name: Test project-owner contract approval guard
+        run: node --test scripts/check-contract-approval.test.mjs
+
+      - name: Require explicit project-owner approval for changed contracts
+        run: node scripts/check-contract-approval.mjs
+
   integration-backend-contract:
     name: integration-backend-contract
-    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229'
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'feat/cross-repository-conformance-master-brain-pr84-20270101'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -129,13 +135,15 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      BACKEND_COMMIT: ${{ (github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229') && '6e86e3c0a7fa274c58fa5113e45d98eaef7688b4' || ((github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211') && '1e693fca2824b90e64d470b5190321a45710c058' || '489d086d38f46165084c7b6c5bf918be83f9fa0a') }}
+      BACKEND_COMMIT: ${{ (github.head_ref == 'feat/cross-repository-conformance-master-brain-pr84-20270101' || github.ref == 'refs/heads/feat/cross-repository-conformance-master-brain-pr84-20270101') && '7a513895f1127012ff80b530ac5180e64a086690' || ((github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229') && '6e86e3c0a7fa274c58fa5113e45d98eaef7688b4' || ((github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211') && '1e693fca2824b90e64d470b5190321a45710c058' || '489d086d38f46165084c7b6c5bf918be83f9fa0a')) }}
       DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
       BRAIN_INTEGRATION_URL: http://127.0.0.1:8080
       BRAIN_INTEGRATION_TOKEN: ci-hub-backend-integration-token-only
       CORS_ORIGIN: https://app.example,https://admin.example
       BRAIN_BACKEND_DIR: ${{ github.workspace }}/backend/infra
-      BRAIN_BACKEND_DATABASE_URL: postgres://brain:brain_test_password@127.0.0.1:5432/brain_test
+      BRAIN_BACKEND_DATABASE_URL: postgres://brain_app:brain_app_test_password@127.0.0.1:5432/brain_test
+      BRAIN_API_ORG_ID: ci-hub-contract-org
+      BRAIN_API_PROJECT_ID: ci-hub-contract-project
       BRAIN_INTEGRATION_REQUIRED: "true"
     steps:
       - name: Checkout Hub revision
@@ -160,8 +168,36 @@ jobs:
           node-version: "26"
           package-manager-cache: false
 
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Install locked Hub and Backend dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend/infra --no-audit --no-fund
+
+      - name: Prepare isolated PostgreSQL roles and tenant schema
+        run: |
+          container_id="${{ job.services.postgres.id }}"
+          docker exec "$container_id" mkdir -p /tmp/master-brain-infra
+          docker cp backend/infra/. "$container_id:/tmp/master-brain-infra/"
+          docker exec -e PGPASSWORD=brain_test_password "$container_id" psql -v ON_ERROR_STOP=1 -U brain -d brain_test \
+            -v database_name=brain_test \
+            -v app_password=brain_app_test_password \
+            -v migrator_password=brain_migrator_test_password \
+            -f /tmp/master-brain-infra/scripts/prepare-tenant-roles.sql
+          docker exec -e PGPASSWORD=brain_test_password "$container_id" psql -v ON_ERROR_STOP=1 -U brain -d brain_test \
+            -v org_id=ci-hub-contract-org \
+            -v project_id=ci-hub-contract-project \
+            -f /tmp/master-brain-infra/scripts/bootstrap-schema.sql
+
+      - name: Run real Hub integration including Backend process restart
+        run: npm exec -- vitest run tests/brain-backend.integration.test.ts
+
       - name: Verify Hub and pinned Backend API contract versions
-        if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229'
+        if: always() && (github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'feat/cross-repository-conformance-master-brain-pr84-20270101')
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
@@ -181,28 +217,10 @@ jobs:
           console.log('Hub and pinned Backend API contracts both use version ' + hubVersion + '.');
           NODE
 
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
-
-      - name: Install locked Hub and Backend dependencies
-        run: |
-          npm ci --no-audit --no-fund
-          npm ci --prefix backend/infra --no-audit --no-fund
-
-      - name: Initialize isolated PostgreSQL schema
-        env:
-          PGPASSWORD: brain_test_password
-        run: |
-          psql -h 127.0.0.1 -U brain -d brain_test -v ON_ERROR_STOP=1 -f backend/infra/init.sql
-
-      - name: Run real Hub integration including Backend process restart
-        run: npm exec -- vitest run tests/brain-backend.integration.test.ts
 
   eai-again-dns-integration:
     name: real-eai-again-dns-fetch-classification
-    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229'
+    if: github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'feat/cross-repository-conformance-master-brain-pr84-20270101'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -227,7 +245,7 @@ jobs:
 
   p1-release-gate:
     name: p1-integration-release-gate
-    if: always() && (github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229')
+    if: always() && (github.ref == 'refs/heads/integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.base_ref == 'integration/pr1-pr2-pr3-pr4-aligned-2026-11-13' || github.head_ref == 'ci/p1-integration-release-gate-eai-20261211' || github.head_ref == 'fix/backend-stats-nullability-contract-20261211' || github.ref == 'refs/heads/validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.ref == 'refs/heads/validation/auto-memory-tenant-binding-20261229' || github.head_ref == 'validation/auto-memory-tenant-binding-20261229' || github.base_ref == 'validation/auto-memory-idempotency-stack-20261229' || github.head_ref == 'feat/cross-repository-conformance-master-brain-pr84-20270101')
     needs:
       - quality
       - dependency-audit
