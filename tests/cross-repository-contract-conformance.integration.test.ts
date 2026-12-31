@@ -143,8 +143,15 @@ for (const target of targets) {
       const id = operationId();
       const payload = entry(`positive-terminalization-${randomBytes(8).toString('hex')}`);
       const saved = await brain.save(payload, id);
-      await expect(brain.terminalizeOperation(id)).resolves.toMatchObject({
+      const first = await brain.terminalizeOperation(id);
+      expect(first).toMatchObject({
         operationId: id,
+        found: true,
+        status: 201,
+        entry: saved,
+      });
+      await expect(brain.terminalizeOperation(id)).resolves.toEqual(first);
+      await expect(brain.resolveOperation(id)).resolves.toMatchObject({
         found: true,
         status: 201,
         entry: saved,
@@ -162,6 +169,36 @@ for (const target of targets) {
       });
       await expect(brain.save(entry('must not resurrect a tombstoned operation'), id))
         .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR', details: { status: 409 } });
+    });
+
+    it('serializes deletion against same-key replay and keeps the tombstone authoritative', async () => {
+      const id = operationId();
+      const payload = entry(`delete-replay-race-${randomBytes(8).toString('hex')}`);
+      const saved = await brain.save(payload, id);
+
+      const [replayResult, deleteResult] = await Promise.allSettled([
+        brain.save(payload, id),
+        brain.delete(saved.id),
+      ]);
+
+      expect(deleteResult.status).toBe('fulfilled');
+      if (replayResult.status === 'fulfilled') {
+        expect(replayResult.value).toEqual(saved);
+      } else {
+        expect(replayResult.reason).toMatchObject({
+          code: 'BRAIN_HTTP_ERROR',
+          details: { status: 409, backendCode: fixture.tombstone.resolveCode },
+        });
+      }
+
+      await expect(brain.resolveOperation(id)).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 409, backendCode: fixture.tombstone.resolveCode },
+      });
+      await expect(brain.save(payload, id)).rejects.toMatchObject({
+        code: 'BRAIN_HTTP_ERROR',
+        details: { status: 409, backendCode: fixture.tombstone.resolveCode },
+      });
     });
 
     it('serializes a create-versus-terminalize race into one durable terminal state', async () => {
