@@ -1,3 +1,4 @@
+import { integrityPayloadDigestV1 } from './integrity-canonical-v1.js';
 import type {
   DefinitiveRejectionV1,
   IntegrityLocalStoreV1,
@@ -71,6 +72,43 @@ export interface AsyncIntegrityCoordinatorV1 {
 function safeReason(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message;
   return 'authority operation failed without a usable diagnostic';
+}
+
+function isBoundSignerProof(
+  proof: SignerProofV1,
+  transition: IntegrityLocalTransitionRecordV1
+): boolean {
+  return proof?.protocol === 'master-brain-integrity-v1'
+    && proof.transitionId === transition.envelope.transitionId
+    && proof.envelopeDigest === transition.envelopeDigest
+    && proof.envelopeDigest === integrityPayloadDigestV1(transition.envelope)
+    && proof.payloadDigest === transition.envelope.payloadDigest
+    && typeof proof.signerKeyId === 'string' && proof.signerKeyId.trim().length > 0
+    && typeof proof.algorithm === 'string' && proof.algorithm.trim().length > 0
+    && typeof proof.signature === 'string' && proof.signature.trim().length > 0
+    && typeof proof.issuedAt === 'string' && proof.issuedAt.trim().length > 0;
+}
+
+function isBoundWitnessReceipt(
+  receipt: WitnessReceiptV1,
+  transition: IntegrityLocalTransitionRecordV1
+): boolean {
+  const envelope = transition.envelope;
+  return receipt?.protocol === 'master-brain-integrity-v1'
+    && receipt.tenant?.orgId === envelope.tenant.orgId
+    && receipt.tenant?.projectId === envelope.tenant.projectId
+    && receipt.transitionId === envelope.transitionId
+    && receipt.envelopeDigest === transition.envelopeDigest
+    && receipt.envelopeDigest === integrityPayloadDigestV1(envelope)
+    && receipt.payloadDigest === envelope.payloadDigest
+    && receipt.previous?.sequence === envelope.previous.sequence
+    && receipt.previous?.digest === envelope.previous.digest
+    && receipt.next?.sequence === envelope.next.sequence
+    && receipt.next?.digest === envelope.next.digest
+    && receipt.outcome === 'COMMITTED'
+    && typeof receipt.witnessId === 'string' && receipt.witnessId.trim().length > 0
+    && typeof receipt.committedAt === 'string' && receipt.committedAt.trim().length > 0
+    && typeof receipt.authentication === 'string' && receipt.authentication.trim().length > 0;
 }
 
 function isBoundRejection(
@@ -185,6 +223,15 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
         }
       }
 
+      if (!isBoundSignerProof(signerResult.value, transition)) {
+        return {
+          outcome: 'UNKNOWN',
+          phase: 'SIGNER',
+          transitionId,
+          reason: 'confirmed signer proof is malformed or not bound to the exact canonical envelope',
+        };
+      }
+
       try {
         transition = this.store.stageAuthorizedTransition(transition.envelope, signerResult.value);
       } catch (error) {
@@ -242,6 +289,15 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
       } catch (error) {
         return { outcome: 'UNKNOWN', phase: 'WITNESS', transitionId, reason: safeReason(error) };
       }
+    }
+
+    if (!isBoundWitnessReceipt(witnessResult.value, transition)) {
+      return {
+        outcome: 'UNKNOWN',
+        phase: 'WITNESS',
+        transitionId,
+        reason: 'confirmed witness receipt is malformed or not bound to the exact tenant checkpoint transition',
+      };
     }
 
     try {
