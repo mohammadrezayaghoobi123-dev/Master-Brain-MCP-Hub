@@ -130,13 +130,16 @@ describe('SQLite IntegrityLocalStoreV1', () => {
       firstDb.close();
 
       const reopenedDb = new Database(path);
-      databases.push(reopenedDb);
       const reopened = createSqliteIntegrityLocalStoreV1(reopenedDb, tenant, genesis);
-      stores.push(reopened);
-      expect(reopened.readUnresolvedTransition()).toEqual(prepared);
-      expect(reopened.prepareTransition(intent)).toEqual(prepared);
-      expect(() => reopened.prepareTransition(envelope({ payloadDigest: 'c'.repeat(64) })))
-        .toThrow(/transition ID.*different|different.*transition ID/i);
+      try {
+        expect(reopened.readUnresolvedTransition()).toEqual(prepared);
+        expect(reopened.prepareTransition(intent)).toEqual(prepared);
+        expect(() => reopened.prepareTransition(envelope({ payloadDigest: 'c'.repeat(64) })))
+          .toThrow(/transition ID.*different|different.*transition ID/i);
+      } finally {
+        reopened.close();
+        reopenedDb.close();
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -145,8 +148,12 @@ describe('SQLite IntegrityLocalStoreV1', () => {
   it('enforces the unresolved-transition fence across independent SQLite connections', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-integrity-race-'));
     const path = join(dir, 'integrity.sqlite');
+    let firstDb: TestDatabase | null = null;
+    let secondDb: TestDatabase | null = null;
+    let first: ReturnType<typeof createSqliteIntegrityLocalStoreV1> | null = null;
+    let second: ReturnType<typeof createSqliteIntegrityLocalStoreV1> | null = null;
     try {
-      const firstDb = new Database(path);
+      firstDb = new Database(path);
       firstDb.exec(`
         CREATE TABLE dedup_scope (
           singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -158,11 +165,9 @@ describe('SQLite IntegrityLocalStoreV1', () => {
       firstDb.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
         tenant.orgId, tenant.projectId, Date.now()
       );
-      const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
-      const secondDb = new Database(path);
-      databases.push(secondDb);
-      const second = createSqliteIntegrityLocalStoreV1(secondDb, tenant, genesis);
-      stores.push(first, second);
+      first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
+      secondDb = new Database(path);
+      second = createSqliteIntegrityLocalStoreV1(secondDb, tenant, genesis);
 
       first.prepareTransition(envelope());
       expect(() => second.prepareTransition(envelope({
@@ -170,6 +175,10 @@ describe('SQLite IntegrityLocalStoreV1', () => {
         next: { sequence: 1, digest: 'other-next' },
       }))).toThrow(/unresolved transition/i);
     } finally {
+      first?.close();
+      second?.close();
+      firstDb?.close();
+      secondDb?.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -247,10 +256,13 @@ describe('SQLite IntegrityLocalStoreV1', () => {
       firstDb.close();
 
       const reopenedDb = new Database(path);
-      databases.push(reopenedDb);
       const reopened = createSqliteIntegrityLocalStoreV1(reopenedDb, tenant, genesis);
-      stores.push(reopened);
-      expect(reopened.readPendingTransition()).toEqual(pending);
+      try {
+        expect(reopened.readPendingTransition()).toEqual(pending);
+      } finally {
+        reopened.close();
+        reopenedDb.close();
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -335,12 +347,15 @@ describe('SQLite IntegrityLocalStoreV1', () => {
       firstDb.close();
 
       const otherDb = new Database(path);
-      databases.push(otherDb);
-      expect(() => createSqliteIntegrityLocalStoreV1(
-        otherDb,
-        { orgId: 'org-other', projectId: tenant.projectId },
-        genesis
-      )).toThrow(/tenant identity mismatch/i);
+      try {
+        expect(() => createSqliteIntegrityLocalStoreV1(
+          otherDb,
+          { orgId: 'org-other', projectId: tenant.projectId },
+          genesis
+        )).toThrow(/tenant identity mismatch/i);
+      } finally {
+        otherDb.close();
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
