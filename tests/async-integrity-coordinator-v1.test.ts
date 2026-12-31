@@ -864,7 +864,7 @@ describe('AsyncIntegrityCoordinatorV1 unavailable dispatch disposition', () => {
     const coordinator = createAsyncIntegrityCoordinatorV1({
       store,
       signer: signer(confirmedSigner),
-      witness: { commit: vi.fn(async () => ambiguousUnavailable) },
+      witness: { getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })), commit: vi.fn(async () => ambiguousUnavailable) },
     });
 
     const result = await coordinator.execute(envelope);
