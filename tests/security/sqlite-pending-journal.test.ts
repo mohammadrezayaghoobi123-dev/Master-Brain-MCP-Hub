@@ -626,7 +626,15 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       nextDigest: 'digest-concurrent-stage',
       signature: 'TEST_ONLY:concurrent-stage-proof',
     };
-    const pending = { ...proof, proof: JSON.stringify(proof) };
+    const pending = {
+      tenant: proof.tenant,
+      transitionId: proof.transitionId,
+      previousSequence: proof.previousSequence,
+      previousDigest: proof.previousDigest,
+      nextSequence: proof.nextSequence,
+      nextDigest: proof.nextDigest,
+      proof: JSON.stringify(proof),
+    };
     const receipt = {
       transitionId: proof.transitionId,
       status: 'committed' as const,
