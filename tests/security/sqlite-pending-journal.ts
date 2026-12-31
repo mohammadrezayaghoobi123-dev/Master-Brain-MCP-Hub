@@ -99,7 +99,7 @@ export class SQLitePendingJournal {
       )
     `);
 
-    this.database.transaction((value: Omit<PendingRecord, 'status'>) => {
+    const stageTransaction = this.database.transaction((value: Omit<PendingRecord, 'status'>) => {
       const existing = findExisting.get(value.transitionId) as PendingRow | undefined;
       if (existing) {
         const identical =
@@ -119,7 +119,8 @@ export class SQLitePendingJournal {
         throw new SQLitePendingJournalError('TRANSITION_ID_CONFLICT');
       }
       insert.run(value);
-    })(record);
+    });
+    stageTransaction.immediate(record);
   }
 
   get(transitionId: string): PendingRecord | undefined {
@@ -169,7 +170,7 @@ export class SQLitePendingJournal {
     `);
     const serializedReceipt = JSON.stringify(receipt);
 
-    this.database.transaction(() => {
+    const commitTransaction = this.database.transaction(() => {
       const row = find.get(transitionId) as PendingRow | undefined;
       if (!row) throw new SQLitePendingJournalError('PENDING_RECORD_NOT_FOUND');
 
@@ -216,7 +217,8 @@ export class SQLitePendingJournal {
       if (result.changes !== 1) {
         throw new SQLitePendingJournalError('WITNESS_RECEIPT_MISMATCH');
       }
-    })();
+    });
+    commitTransaction.immediate();
     return { transitionId, status: 'COMMITTED', witnessReceipt: serializedReceipt };
   }
 

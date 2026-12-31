@@ -722,8 +722,8 @@ describe('SQLite PENDING journal durability and replay safety', () => {
         once(first.child, 'close'),
         once(second.child, 'close'),
       ]);
-      expect(firstExit[0], first.stderr).toBe(0);
-      expect(secondExit[0], second.stderr).toBe(0);
+      expect(firstExit[0], 'first stdout=' + first.stdout + ' stderr=' + first.stderr).toBe(0);
+      expect(secondExit[0], 'second stdout=' + second.stdout + ' stderr=' + second.stderr).toBe(0);
       expect(first.stdout).toContain('STAGE_OK\n');
       expect(second.stdout).toContain('STAGE_OK\n');
     } finally {
