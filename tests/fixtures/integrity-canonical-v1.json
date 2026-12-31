@@ -1,0 +1,59 @@
+{
+  "profile": "master-brain-integrity-canonical-v1",
+  "encoding": "UTF-8",
+  "whitespace": "none",
+  "objectKeyOrder": "UTF-16 code units, ascending",
+  "arrayOrder": "preserved",
+  "numbers": "safe integers only; negative zero is zero",
+  "strings": "JSON string escaping; reject unpaired UTF-16 surrogates",
+  "digest": "SHA-256 lowercase hexadecimal over exact UTF-8 canonical bytes",
+  "vectors": [
+    {
+      "name": "transition-envelope-ascii",
+      "input": {
+        "protocol": "master-brain-integrity-v1",
+        "tenant": {
+          "projectId": "project-a",
+          "orgId": "org-a"
+        },
+        "transitionId": "transition-0001",
+        "transitionType": "CLAIM_RESERVED",
+        "previous": {
+          "sequence": 0,
+          "digest": "genesis"
+        },
+        "next": {
+          "sequence": 1,
+          "digest": "sha256:abc"
+        },
+        "payload": {
+          "contentHash": "abc",
+          "leaseMs": 120000,
+          "active": true,
+          "nullable": null
+        }
+      },
+      "canonical": "{\"next\":{\"digest\":\"sha256:abc\",\"sequence\":1},\"payload\":{\"active\":true,\"contentHash\":\"abc\",\"leaseMs\":120000,\"nullable\":null},\"previous\":{\"digest\":\"genesis\",\"sequence\":0},\"protocol\":\"master-brain-integrity-v1\",\"tenant\":{\"orgId\":\"org-a\",\"projectId\":\"project-a\"},\"transitionId\":\"transition-0001\",\"transitionType\":\"CLAIM_RESERVED\"}",
+      "sha256": "6ea6f746739c67c9358ee7201c1f4d62f900256844c9148ebbec345c1c96a8a3"
+    },
+    {
+      "name": "unicode-arrays-and-escapes",
+      "input": {
+        "z": "last",
+        "a": "café",
+        "items": [
+          {
+            "b": 2,
+            "a": 1
+          },
+          "x\nline",
+          false,
+          null
+        ],
+        "sequence": 2
+      },
+      "canonical": "{\"a\":\"café\",\"items\":[{\"a\":1,\"b\":2},\"x\\nline\",false,null],\"sequence\":2,\"z\":\"last\"}",
+      "sha256": "491c3ed0b3fa98ba06d691de98bc8d7dc85d1789f3cdaaab379ac7291ca1ddd0"
+    }
+  ]
+}
