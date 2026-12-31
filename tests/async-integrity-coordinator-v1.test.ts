@@ -385,10 +385,13 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
 
       reopened = openBoundStore(path);
       const recoveredWitness: IntegrityWitnessV1 = {
-        commit: vi.fn(async (value, persistedProof) => ({
-          outcome: 'CONFIRMED' as const,
-          value: receiptForRealStore(value),
-        })),
+        commit: vi.fn(async (value, persistedProof) => {
+          expect(persistedProof).toEqual(proofForRealStore(value));
+          return {
+            outcome: 'CONFIRMED' as const,
+            value: receiptForRealStore(value),
+          };
+        }),
       };
       const recoveredSigner: IntegritySignerV1 = {
         authorize: vi.fn(async () => confirmedSigner),
