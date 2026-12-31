@@ -671,3 +671,71 @@ describe('AsyncIntegrityCoordinatorV1 independent coordinator concurrency', () =
     }
   });
 });
+
+
+describe('AsyncIntegrityCoordinatorV1 competing transition admission', () => {
+  it('fails closed when independent coordinators attempt different transitions from the same tenant checkpoint', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-coordinator-competing-'));
+    const path = join(dir, 'integrity.sqlite');
+    const firstIntent = { ...envelope, transitionId: 'sqlite-competing-transition-001' };
+    const secondIntent = { ...envelope, transitionId: 'sqlite-competing-transition-002' };
+    let first: ReturnType<typeof openBoundStore> | null = null;
+    let second: ReturnType<typeof openBoundStore> | null = null;
+
+    try {
+      first = openBoundStore(path);
+      second = openBoundStore(path);
+      const sharedSigner: IntegritySignerV1 = {
+        authorize: vi.fn(async (value) => ({
+          outcome: 'CONFIRMED' as const,
+          value: proofForRealStore(value),
+        })),
+      };
+      const sharedWitness: IntegrityWitnessV1 = {
+        commit: vi.fn(async () => ({
+          outcome: 'UNKNOWN' as const,
+          reason: 'witness response is ambiguous',
+        })),
+      };
+      const firstCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: first.store,
+        signer: sharedSigner,
+        witness: sharedWitness,
+      });
+      const secondCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: second.store,
+        signer: sharedSigner,
+        witness: sharedWitness,
+      });
+
+      const firstResult = await firstCoordinator.execute(firstIntent);
+      expect(firstResult).toMatchObject({
+        outcome: 'UNKNOWN',
+        phase: 'WITNESS',
+        transitionId: firstIntent.transitionId,
+      });
+      await expect(secondCoordinator.execute(secondIntent)).rejects.toThrow(
+        'unresolved transition already exists for tenant checkpoint'
+      );
+
+      expect(sharedSigner.authorize).toHaveBeenCalledTimes(1);
+      expect(sharedWitness.commit).toHaveBeenCalledTimes(1);
+      expect(first.store.readPendingTransition()?.envelope.transitionId).toBe(firstIntent.transitionId);
+      expect(second.store.readUnresolvedTransition()?.envelope.transitionId).toBe(firstIntent.transitionId);
+      expect(first.db.prepare(
+        "SELECT COUNT(*) AS count FROM integrity_local_transitions WHERE state IN ('PREPARED', 'PENDING')"
+      ).get()).toEqual({ count: 1 });
+      expect(first.store.readCommittedSnapshot().checkpoint).toEqual(firstIntent.previous);
+    } finally {
+      if (first) {
+        first.store.close();
+        first.db.close();
+      }
+      if (second) {
+        second.store.close();
+        second.db.close();
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
