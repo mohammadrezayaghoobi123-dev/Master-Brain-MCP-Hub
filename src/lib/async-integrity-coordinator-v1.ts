@@ -4,6 +4,7 @@ import type {
   IntegrityLocalStoreV1,
   IntegrityLocalTransitionRecordV1,
   IntegrityTransitionEnvelopeV1,
+  IntegrityTransitionLookupV1,
   SignerProofV1,
   WitnessReceiptV1,
 } from './integrity-local-store-v1.js';
@@ -23,6 +24,11 @@ export interface IntegritySignerV1 {
 }
 
 export interface IntegrityWitnessV1 {
+  /** Read-only lookup. Implementations must authenticate the returned transition evidence. */
+  getTransition(
+    tenant: IntegrityTransitionEnvelopeV1['tenant'],
+    transitionId: string
+  ): Promise<IntegrityAuthorityResultV1<IntegrityTransitionLookupV1>>;
   /**
    * Must be idempotent for the same transition ID, envelope, and signer proof.
    * Implementations must authenticate returned receipts/rejections before reporting them.
@@ -267,6 +273,94 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
         transitionId,
         reason: 'local transition is not a recoverable PENDING state with signer proof',
       };
+    }
+
+    // Resolve an earlier possibly-dispatched witness request before attempting another CAS.
+    // A failed read-only lookup never resolves the durable PENDING transition.
+    let lookupResult: IntegrityAuthorityResultV1<IntegrityTransitionLookupV1>;
+    try {
+      lookupResult = await this.witness.getTransition(transition.envelope.tenant, transitionId);
+    } catch (error) {
+      return {
+        outcome: 'UNKNOWN',
+        phase: 'WITNESS',
+        transitionId,
+        reason: safeReason(error),
+      };
+    }
+
+    if (lookupResult.outcome === 'UNKNOWN' || lookupResult.outcome === 'UNAVAILABLE') {
+      return {
+        outcome: 'UNKNOWN',
+        phase: 'WITNESS',
+        transitionId,
+        reason: lookupResult.reason,
+      };
+    }
+    if (lookupResult.outcome === 'REJECTED') {
+      if (!isBoundRejection(lookupResult.rejection, 'WITNESS', transition)) {
+        return {
+          outcome: 'UNKNOWN',
+          phase: 'WITNESS',
+          transitionId,
+          reason: 'witness lookup rejection was not bound to this exact transition',
+        };
+      }
+      try {
+        transition = this.store.recordDefinitiveRejection(transitionId, lookupResult.rejection);
+        return { outcome: 'REJECTED', transition, rejection: lookupResult.rejection };
+      } catch (error) {
+        return { outcome: 'UNKNOWN', phase: 'WITNESS', transitionId, reason: safeReason(error) };
+      }
+    }
+
+    if (lookupResult.value.state === 'COMMITTED') {
+      if (!isBoundWitnessReceipt(lookupResult.value.receipt, transition)) {
+        return {
+          outcome: 'UNKNOWN',
+          phase: 'WITNESS',
+          transitionId,
+          reason: 'witness lookup returned a committed receipt not bound to the exact pending transition',
+        };
+      }
+      try {
+        transition = this.store.promotePendingTransition(transitionId, lookupResult.value.receipt);
+        if (transition.state !== 'COMMITTED') {
+          return {
+            outcome: 'LOCAL_PROMOTION_UNKNOWN',
+            phase: 'LOCAL_PROMOTION',
+            transitionId,
+            receipt: lookupResult.value.receipt,
+            reason: 'witness lookup confirmed commit but local store did not expose COMMITTED',
+          };
+        }
+        return { outcome: 'COMMITTED', transition };
+      } catch (error) {
+        return {
+          outcome: 'LOCAL_PROMOTION_UNKNOWN',
+          phase: 'LOCAL_PROMOTION',
+          transitionId,
+          receipt: lookupResult.value.receipt,
+          reason: safeReason(error),
+        };
+      }
+    }
+
+    if (lookupResult.value.state === 'REJECTED') {
+      if (!isBoundRejection(lookupResult.value.rejection, 'WITNESS', transition)) {
+        return {
+          outcome: 'UNKNOWN',
+          phase: 'WITNESS',
+          transitionId,
+          reason: 'witness lookup returned a rejection not bound to the exact pending transition',
+        };
+      }
+      try {
+        transition = this.store.recordDefinitiveRejection(transitionId, lookupResult.value.rejection);
+        return { outcome: 'REJECTED', transition, rejection: lookupResult.value.rejection };
+      } catch (error) {
+        return { outcome: 'UNKNOWN', phase: 'WITNESS', transitionId, reason: safeReason(error) };
+      }
     }
 
     let witnessResult: IntegrityAuthorityResultV1<WitnessReceiptV1>;
