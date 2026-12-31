@@ -26,6 +26,20 @@ export type IntegrityTransitionTypeV1 =
   | 'OPERATOR_STORED_RESOLUTION'
   | 'SCHEMA_UPGRADED';
 
+const INTEGRITY_TRANSITION_TYPES_V1 = new Set<IntegrityTransitionTypeV1>([
+  'TENANT_ADMITTED',
+  'CLAIM_RESERVED',
+  'UNKNOWN_QUARANTINED',
+  'CLAIM_RELEASED',
+  'UNKNOWN_REVERTED',
+  'ENTRY_COMMITTED',
+  'UNKNOWN_RECONCILED_NOT_STORED',
+  'UNKNOWN_RECONCILED_STORED',
+  'EXPIRED_BATCH_PURGED',
+  'OPERATOR_STORED_RESOLUTION',
+  'SCHEMA_UPGRADED',
+]);
+
 export interface IntegrityTransitionEnvelopeV1 {
   protocol: 'master-brain-integrity-v1';
   tenant: TenantScopeV1;
@@ -110,14 +124,17 @@ export interface IntegritySqliteDatabaseV1 {
 export interface IntegrityLocalStoreV1 {
   readCommittedSnapshot(): IntegrityLocalSnapshotV1;
   prepareTransition(envelope: IntegrityTransitionEnvelopeV1): IntegrityLocalTransitionRecordV1;
+  /** Caller must cryptographically authenticate the signer proof before staging it. */
   stageAuthorizedTransition(
     envelope: IntegrityTransitionEnvelopeV1,
     proof: SignerProofV1
   ): IntegrityLocalTransitionRecordV1;
+  /** Caller must authenticate the witness receipt before local promotion. */
   promotePendingTransition(
     transitionId: string,
     receipt: WitnessReceiptV1
   ): IntegrityLocalTransitionRecordV1;
+  /** Caller must authenticate that the authority's rejection is definitive and proves no advance. */
   recordDefinitiveRejection(
     transitionId: string,
     rejection: DefinitiveRejectionV1
@@ -252,6 +269,19 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
         );
       `);
 
+      const bindingTable = this.db.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'dedup_scope'"
+      ).get();
+      if (!bindingTable) {
+        throw new Error('[IntegrityLocalStoreV1] authenticated dedup_scope binding is required before integrity initialization');
+      }
+      const binding = this.db.prepare(
+        'SELECT org_id, project_id FROM dedup_scope WHERE singleton = 1'
+      ).get() as { org_id: string; project_id: string } | undefined;
+      if (!binding || binding.org_id !== this.tenant.orgId || binding.project_id !== this.tenant.projectId) {
+        throw new Error('[IntegrityLocalStoreV1] authenticated dedup_scope tenant identity mismatch');
+      }
+
       const existing = this.db.prepare(
         'SELECT org_id, project_id, committed_sequence, committed_digest FROM integrity_local_scope WHERE singleton = 1'
       ).get() as ScopeRow | undefined;
@@ -288,6 +318,9 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
     }
     requireString(envelope.transitionId, 'transitionId');
     requireString(envelope.transitionType, 'transitionType');
+    if (!INTEGRITY_TRANSITION_TYPES_V1.has(envelope.transitionType)) {
+      throw new TypeError('[IntegrityLocalStoreV1] unsupported transition type');
+    }
     validateCheckpoint(envelope.previous, 'previous');
     validateCheckpoint(envelope.next, 'next');
     requireString(envelope.payloadDigest, 'payloadDigest');
