@@ -36,6 +36,17 @@ afterEach(() => {
 
 function createStore(path = ':memory:') {
   const db = new Database(path);
+  db.exec(`
+    CREATE TABLE dedup_scope (
+      singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+      org_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      bound_at INTEGER NOT NULL
+    );
+  `);
+  db.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
+    tenant.orgId, tenant.projectId, Date.now()
+  );
   databases.push(db);
   const store = createSqliteIntegrityLocalStoreV1(db, tenant, genesis);
   stores.push(store);
@@ -100,6 +111,17 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     const path = join(dir, 'integrity.sqlite');
     try {
       const firstDb = new Database(path);
+      firstDb.exec(`
+        CREATE TABLE dedup_scope (
+          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          bound_at INTEGER NOT NULL
+        );
+      `);
+      firstDb.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
+        tenant.orgId, tenant.projectId, Date.now()
+      );
       const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
       const intent = envelope();
       const prepared = first.prepareTransition(intent);
@@ -211,11 +233,36 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     expect(store.readCommittedSnapshot().checkpoint).toEqual(genesis);
   });
 
+  it('refuses integrity initialization before authenticated DedupStore tenant binding', () => {
+    const db = new Database(':memory:');
+    databases.push(db);
+    expect(() => createSqliteIntegrityLocalStoreV1(db, tenant, genesis))
+      .toThrow(/authenticated dedup_scope binding is required/i);
+  });
+
+  it('rejects transition types outside the closed v1 taxonomy', () => {
+    const { store } = createStore();
+    expect(() => store.prepareTransition(envelope({
+      transitionType: 'UNSUPPORTED_TRANSITION' as IntegrityTransitionEnvelopeV1['transitionType'],
+    }))).toThrow(/unsupported transition type/i);
+  });
+
   it('refuses a different tenant when reopening the same local database', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-integrity-tenant-'));
     const path = join(dir, 'integrity.sqlite');
     try {
       const firstDb = new Database(path);
+      firstDb.exec(`
+        CREATE TABLE dedup_scope (
+          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          bound_at INTEGER NOT NULL
+        );
+      `);
+      firstDb.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
+        tenant.orgId, tenant.projectId, Date.now()
+      );
       const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
       first.close();
       firstDb.close();
