@@ -1,5 +1,6 @@
 import { integrityPayloadDigestV1 } from './integrity-canonical-v1.js';
 import type {
+  CheckpointV1,
   DefinitiveRejectionV1,
   IntegrityLocalStoreV1,
   IntegrityLocalTransitionRecordV1,
@@ -24,6 +25,10 @@ export interface IntegritySignerV1 {
 }
 
 export interface IntegrityWitnessV1 {
+  /** Read-only checkpoint read. Implementations must authenticate the returned checkpoint. */
+  readCheckpoint(
+    tenant: IntegrityTransitionEnvelopeV1['tenant']
+  ): Promise<IntegrityAuthorityResultV1<CheckpointV1>>;
   /** Read-only lookup. Implementations must authenticate the returned transition evidence. */
   getTransition(
     tenant: IntegrityTransitionEnvelopeV1['tenant'],
@@ -73,6 +78,17 @@ export interface AsyncIntegrityCoordinatorV1 {
   execute(envelope: IntegrityTransitionEnvelopeV1): Promise<AsyncIntegrityCoordinatorResultV1>;
   /** Resume exactly the persisted unresolved phase; returns null when there is no work. */
   recover(): Promise<AsyncIntegrityCoordinatorResultV1 | null>;
+}
+
+function isValidCheckpoint(value: CheckpointV1): boolean {
+  return Number.isSafeInteger(value?.sequence)
+    && value.sequence >= 0
+    && typeof value.digest === 'string'
+    && value.digest.trim().length > 0;
+}
+
+function sameCheckpoint(left: CheckpointV1, right: CheckpointV1): boolean {
+  return left.sequence === right.sequence && left.digest === right.digest;
 }
 
 function safeReason(error: unknown): string {
@@ -192,6 +208,47 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
     }
 
     if (transition.state === 'PREPARED') {
+      let checkpointResult: IntegrityAuthorityResultV1<CheckpointV1>;
+      try {
+        checkpointResult = await this.witness.readCheckpoint(transition.envelope.tenant);
+      } catch (error) {
+        return {
+          outcome: 'UNAVAILABLE',
+          phase: 'WITNESS',
+          transitionId,
+          reason: safeReason(error),
+        };
+      }
+      if (checkpointResult.outcome !== 'CONFIRMED') {
+        return {
+          outcome: checkpointResult.outcome === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'UNKNOWN',
+          phase: 'WITNESS',
+          transitionId,
+          reason: checkpointResult.reason,
+        };
+      }
+      let localCheckpoint: CheckpointV1;
+      try {
+        localCheckpoint = this.store.readCommittedSnapshot().checkpoint;
+      } catch (error) {
+        return {
+          outcome: 'UNKNOWN',
+          phase: 'WITNESS',
+          transitionId,
+          reason: safeReason(error),
+        };
+      }
+      if (!isValidCheckpoint(checkpointResult.value)
+        || !sameCheckpoint(checkpointResult.value, localCheckpoint)
+        || !sameCheckpoint(checkpointResult.value, transition.envelope.previous)) {
+        return {
+          outcome: 'UNKNOWN',
+          phase: 'WITNESS',
+          transitionId,
+          reason: 'authenticated witness checkpoint does not match the local and envelope predecessor checkpoints',
+        };
+      }
+
       let signerResult: IntegrityAuthorityResultV1<SignerProofV1>;
       try {
         signerResult = await this.signer.authorize(transition.envelope);
@@ -361,6 +418,28 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
       } catch (error) {
         return { outcome: 'UNKNOWN', phase: 'WITNESS', transitionId, reason: safeReason(error) };
       }
+    }
+
+    let checkpointAfterLookup: IntegrityAuthorityResultV1<CheckpointV1>;
+    try {
+      checkpointAfterLookup = await this.witness.readCheckpoint(transition.envelope.tenant);
+    } catch (error) {
+      return {
+        outcome: 'UNKNOWN',
+        phase: 'WITNESS',
+        transitionId,
+        reason: safeReason(error),
+      };
+    }
+    if (checkpointAfterLookup.outcome !== 'CONFIRMED'
+      || !isValidCheckpoint(checkpointAfterLookup.value)
+      || !sameCheckpoint(checkpointAfterLookup.value, transition.envelope.previous)) {
+      return {
+        outcome: 'UNKNOWN',
+        phase: 'WITNESS',
+        transitionId,
+        reason: 'witness checkpoint is unavailable or no longer matches the pending transition predecessor',
+      };
     }
 
     let witnessResult: IntegrityAuthorityResultV1<WitnessReceiptV1>;
