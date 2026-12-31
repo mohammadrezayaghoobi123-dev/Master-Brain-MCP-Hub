@@ -1,0 +1,234 @@
+import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { integrityPayloadDigestV1 } from '../src/lib/integrity-canonical-v1.js';
+import {
+  createSqliteIntegrityLocalStoreV1,
+  type IntegrityTransitionEnvelopeV1,
+  type SignerProofV1,
+  type WitnessReceiptV1,
+} from '../src/lib/integrity-local-store-v1.js';
+
+interface TestStatement {
+  get(...params: unknown[]): unknown;
+  run(...params: unknown[]): { changes: number };
+}
+
+interface TestDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): TestStatement;
+  close(): void;
+}
+
+const require = createRequire(import.meta.url);
+const Database = require('better-sqlite3') as new (path: string) => TestDatabase;
+const tenant = { orgId: 'org-local-test', projectId: 'project-local-test' };
+const genesis = { sequence: 0, digest: 'genesis' };
+const databases: TestDatabase[] = [];
+const stores: Array<{ close(): void }> = [];
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  for (const db of databases.splice(0)) db.close();
+});
+
+function createStore(path = ':memory:') {
+  const db = new Database(path);
+  databases.push(db);
+  const store = createSqliteIntegrityLocalStoreV1(db, tenant, genesis);
+  stores.push(store);
+  return { db, store };
+}
+
+function envelope(overrides: Partial<IntegrityTransitionEnvelopeV1> = {}): IntegrityTransitionEnvelopeV1 {
+  return {
+    protocol: 'master-brain-integrity-v1',
+    tenant,
+    transitionId: 'transition-0001',
+    transitionType: 'CLAIM_RESERVED',
+    previous: genesis,
+    next: { sequence: 1, digest: 'next-checkpoint' },
+    payloadDigest: 'a'.repeat(64),
+    evidenceDigest: 'b'.repeat(64),
+    ...overrides,
+  };
+}
+
+function proofFor(value: IntegrityTransitionEnvelopeV1): SignerProofV1 {
+  return {
+    protocol: 'master-brain-integrity-v1',
+    transitionId: value.transitionId,
+    envelopeDigest: integrityPayloadDigestV1(value),
+    payloadDigest: value.payloadDigest,
+    signerKeyId: 'test-key-1',
+    algorithm: 'Ed25519',
+    signature: 'test-signature',
+    issuedAt: '2026-12-31T00:00:00.000Z',
+  };
+}
+
+function receiptFor(value: IntegrityTransitionEnvelopeV1): WitnessReceiptV1 {
+  return {
+    protocol: 'master-brain-integrity-v1',
+    tenant: value.tenant,
+    transitionId: value.transitionId,
+    envelopeDigest: integrityPayloadDigestV1(value),
+    payloadDigest: value.payloadDigest,
+    previous: value.previous,
+    next: value.next,
+    outcome: 'COMMITTED',
+    witnessId: 'hostile-test-witness',
+    committedAt: '2026-12-31T00:00:01.000Z',
+    authentication: 'test-authentication',
+  };
+}
+
+describe('SQLite IntegrityLocalStoreV1', () => {
+  it('initializes a local-only tenant checkpoint without claiming external verification', () => {
+    const { store } = createStore();
+    expect(store.readCommittedSnapshot()).toEqual({
+      integrityMode: 'LOCAL_ONLY',
+      tenant,
+      checkpoint: genesis,
+    });
+  });
+
+  it('persists PREPARED intent across reopen and makes same-ID replay idempotent', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-integrity-local-'));
+    const path = join(dir, 'integrity.sqlite');
+    try {
+      const firstDb = new Database(path);
+      const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
+      const intent = envelope();
+      const prepared = first.prepareTransition(intent);
+      expect(prepared.state).toBe('PREPARED');
+      first.close();
+      firstDb.close();
+
+      const reopenedDb = new Database(path);
+      databases.push(reopenedDb);
+      const reopened = createSqliteIntegrityLocalStoreV1(reopenedDb, tenant, genesis);
+      stores.push(reopened);
+      expect(reopened.readUnresolvedTransition()).toEqual(prepared);
+      expect(reopened.prepareTransition(intent)).toEqual(prepared);
+      expect(() => reopened.prepareTransition(envelope({ payloadDigest: 'c'.repeat(64) })))
+        .toThrow(/transition ID.*different|different.*transition ID/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('allows at most one unresolved transition for a tenant checkpoint', () => {
+    const { store } = createStore();
+    store.prepareTransition(envelope());
+    expect(() => store.prepareTransition(envelope({
+      transitionId: 'transition-0002',
+      next: { sequence: 1, digest: 'other-next' },
+    }))).toThrow(/unresolved transition/i);
+  });
+
+  it('rejects stale predecessors and non-consecutive checkpoints', () => {
+    const { store } = createStore();
+    expect(() => store.prepareTransition(envelope({
+      previous: { sequence: 9, digest: 'stale' },
+      next: { sequence: 10, digest: 'future' },
+    }))).toThrow(/predecessor checkpoint/i);
+    expect(() => store.prepareTransition(envelope({
+      next: { sequence: 2, digest: 'gap' },
+    }))).toThrow(/next sequence/i);
+  });
+
+  it('stages only a signer proof bound to the exact prepared envelope', () => {
+    const { store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+    const mismatched = { ...proofFor(intent), envelopeDigest: 'f'.repeat(64) };
+    expect(() => store.stageAuthorizedTransition(intent, mismatched)).toThrow(/proof.*envelope|envelope.*proof/i);
+    expect(store.readUnresolvedTransition()?.state).toBe('PREPARED');
+
+    const staged = store.stageAuthorizedTransition(intent, proofFor(intent));
+    expect(staged.state).toBe('PENDING');
+    expect(staged.signerProof).toEqual(proofFor(intent));
+    expect(store.readPendingTransition()).toEqual(staged);
+  });
+
+  it('promotes only an exact witness receipt and advances the checkpoint atomically', () => {
+    const { store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+    store.stageAuthorizedTransition(intent, proofFor(intent));
+    const committed = store.promotePendingTransition(intent.transitionId, receiptFor(intent));
+
+    expect(committed.state).toBe('COMMITTED');
+    expect(store.readCommittedSnapshot().checkpoint).toEqual(intent.next);
+    expect(store.readPendingTransition()).toBeNull();
+    expect(store.promotePendingTransition(intent.transitionId, receiptFor(intent))).toEqual(committed);
+  });
+
+  it('retains PENDING and the prior checkpoint when a receipt does not match', () => {
+    const { store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+    store.stageAuthorizedTransition(intent, proofFor(intent));
+    const badReceipt = { ...receiptFor(intent), payloadDigest: 'd'.repeat(64) };
+
+    expect(() => store.promotePendingTransition(intent.transitionId, badReceipt)).toThrow(/receipt/i);
+    expect(store.readPendingTransition()?.state).toBe('PENDING');
+    expect(store.readCommittedSnapshot().checkpoint).toEqual(genesis);
+  });
+
+  it('rolls back event, checkpoint, and state promotion together on local failure', () => {
+    const { db, store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+    store.stageAuthorizedTransition(intent, proofFor(intent));
+    db.exec(`CREATE TRIGGER reject_integrity_event BEFORE INSERT ON integrity_local_events
+      BEGIN SELECT RAISE(ABORT, 'injected event failure'); END;`);
+
+    expect(() => store.promotePendingTransition(intent.transitionId, receiptFor(intent)))
+      .toThrow(/injected event failure/);
+    expect(store.readPendingTransition()?.state).toBe('PENDING');
+    expect(store.readCommittedSnapshot().checkpoint).toEqual(genesis);
+  });
+
+  it('records definitive rejection without moving the committed checkpoint', () => {
+    const { store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+    const rejected = store.recordDefinitiveRejection(intent.transitionId, {
+      authority: 'SIGNER',
+      transitionId: intent.transitionId,
+      envelopeDigest: integrityPayloadDigestV1(intent),
+      payloadDigest: intent.payloadDigest,
+      code: 'POLICY_DENIED',
+      definitive: true,
+    });
+
+    expect(rejected.state).toBe('REJECTED');
+    expect(store.readUnresolvedTransition()).toBeNull();
+    expect(store.readCommittedSnapshot().checkpoint).toEqual(genesis);
+  });
+
+  it('refuses a different tenant when reopening the same local database', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-integrity-tenant-'));
+    const path = join(dir, 'integrity.sqlite');
+    try {
+      const firstDb = new Database(path);
+      const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
+      first.close();
+      firstDb.close();
+
+      const otherDb = new Database(path);
+      databases.push(otherDb);
+      expect(() => createSqliteIntegrityLocalStoreV1(
+        otherDb,
+        { orgId: 'org-other', projectId: tenant.projectId },
+        genesis
+      )).toThrow(/tenant identity mismatch/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
