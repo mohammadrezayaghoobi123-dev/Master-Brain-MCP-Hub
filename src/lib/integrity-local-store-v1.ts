@@ -592,6 +592,12 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
       if (row.state !== 'PREPARED' && row.state !== 'PENDING') {
         throw new Error('[IntegrityLocalStoreV1] only unresolved transitions can be rejected');
       }
+      if (row.state === 'PREPARED' && rejection.authority !== 'SIGNER') {
+        throw new Error('[IntegrityLocalStoreV1] PREPARED transitions require a definitive signer rejection');
+      }
+      if (row.state === 'PENDING' && rejection.authority !== 'WITNESS') {
+        throw new Error('[IntegrityLocalStoreV1] PENDING transitions require a definitive witness no-advance rejection');
+      }
       this.db.prepare(
         "UPDATE integrity_local_transitions SET state = 'REJECTED', rejection_json = ?, updated_at = ? WHERE transition_id = ? AND state IN ('PREPARED', 'PENDING')"
       ).run(rejectionJson, Date.now(), transitionId);
