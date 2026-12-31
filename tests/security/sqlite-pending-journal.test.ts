@@ -612,4 +612,142 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.get(pending.transitionId)).toBeUndefined();
     expect(journal.listPending()).toEqual([]);
   });
+
+  it('serializes concurrent identical stage retries across independent processes', async () => {
+    directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
+    const databasePath = join(directory, 'journal.sqlite');
+    const childScriptPath = join(directory, 'concurrent-stage.mjs');
+    const pending = {
+      tenant: 'tenant-concurrent-stage',
+      transitionId: 'tx-concurrent-identical-stage',
+      previousSequence: 0,
+      previousDigest: 'genesis',
+      nextSequence: 1,
+      nextDigest: 'digest-concurrent-stage',
+      proof: 'TEST_ONLY:concurrent-stage-proof',
+    };
+
+    journal = new SQLitePendingJournal(databasePath);
+    journal.close();
+    journal = undefined;
+
+    const helperUrl = pathToFileURL(
+      join(process.cwd(), 'tests/security/sqlite-pending-journal.ts'),
+    ).href;
+    writeFileSync(childScriptPath, [
+      "import { writeSync } from 'node:fs';",
+      `const { SQLitePendingJournal } = await import(${JSON.stringify(helperUrl)});`,
+      'const journal = new SQLitePendingJournal(process.argv[2]);',
+      'const record = JSON.parse(process.argv[3]);',
+      "const hold = process.argv[4] === 'hold';",
+      'const database = journal.database;',
+      'database.function(\'hold_before_insert\', () => {',
+      "  if (hold) {",
+      "    writeSync(1, 'INSERT_LOCKED\\n');",
+      '    const wait = new Int32Array(new SharedArrayBuffer(4));',
+      '    Atomics.wait(wait, 0, 0, 1500);',
+      '  }',
+      '});',
+      "if (hold) database.exec('CREATE TRIGGER hold_stage_insert BEFORE INSERT ON pending_transitions BEGIN SELECT hold_before_insert(); END;');",
+      "writeSync(1, 'READY\\n');",
+      "process.stdin.setEncoding('utf8');",
+      "process.stdin.once('data', () => {",
+      '  try {',
+      '    journal.stage(record);',
+      "    writeSync(1, 'STAGE_OK\\n');",
+      '    journal.close();',
+      '    process.exit(0);',
+      '  } catch (error) {',
+      "    writeSync(1, 'STAGE_ERROR:' + (error?.message ?? String(error)) + '\\n');",
+      '    process.exit(1);',
+      '  }',
+      '});',
+    ].join('\\n'), 'utf8');
+
+    const spawnWriter = (mode: string) => {
+      const child = spawn(
+        process.execPath,
+        ['--import', 'tsx', childScriptPath, databasePath, JSON.stringify(pending), mode],
+        { cwd: process.cwd(), stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+      let stdout = '';
+      let stderr = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => { stdout += chunk; });
+      child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+      return { child, get stdout() { return stdout; }, get stderr() { return stderr; } };
+    };
+    const waitForMarker = async (
+      writer: ReturnType<typeof spawnWriter>,
+      marker: string,
+    ): Promise<void> => {
+      if (writer.stdout.includes(marker)) return;
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(
+          new Error('Writer did not emit ' + marker + '. stdout=' + writer.stdout + ' stderr=' + writer.stderr),
+        ), 10_000);
+        const check = () => {
+          if (!writer.stdout.includes(marker)) return;
+          clearTimeout(timeout);
+          resolve();
+        };
+        writer.child.stdout.on('data', check);
+        writer.child.once('error', (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        });
+        writer.child.once('close', (code, signal) => {
+          if (!writer.stdout.includes(marker)) {
+            clearTimeout(timeout);
+            reject(new Error(
+              'Writer closed before ' + marker + ': code=' + code + ' signal=' + signal +
+              ' stderr=' + writer.stderr,
+            ));
+          }
+        });
+        check();
+      });
+    };
+
+    const first = spawnWriter('hold');
+    const second = spawnWriter('normal');
+    try {
+      await Promise.all([waitForMarker(first, 'READY\\n'), waitForMarker(second, 'READY\\n')]);
+      first.child.stdin.write('GO\\n');
+      await waitForMarker(first, 'INSERT_LOCKED\\n');
+      second.child.stdin.write('GO\\n');
+
+      const [firstExit, secondExit] = await Promise.all([
+        once(first.child, 'close'),
+        once(second.child, 'close'),
+      ]);
+      expect(firstExit[0], first.stderr).toBe(0);
+      expect(secondExit[0], second.stderr).toBe(0);
+      expect(first.stdout).toContain('STAGE_OK\\n');
+      expect(second.stdout).toContain('STAGE_OK\\n');
+    } finally {
+      for (const writer of [first, second]) {
+        if (writer.child.exitCode === null && writer.child.signalCode === null) {
+          const closed = once(writer.child, 'close');
+          writer.child.kill('SIGKILL');
+          await closed;
+        }
+      }
+    }
+
+    const cleanup = new Database(databasePath);
+    cleanup.exec('DROP TRIGGER IF EXISTS hold_stage_insert');
+    cleanup.close();
+    journal = new SQLitePendingJournal(databasePath);
+    expect(journal.get(pending.transitionId)).toEqual({
+      ...pending,
+      status: 'PENDING',
+    });
+    expect(journal.listPending()).toEqual([{
+      ...pending,
+      status: 'PENDING',
+    }]);
+  }, 20_000);
+
 });
