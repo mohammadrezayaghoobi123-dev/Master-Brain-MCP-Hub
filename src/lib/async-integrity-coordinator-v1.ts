@@ -12,7 +12,7 @@ export type IntegrityAuthorityResultV1<T> =
   | { outcome: 'CONFIRMED'; value: T }
   | { outcome: 'REJECTED'; rejection: DefinitiveRejectionV1 }
   | { outcome: 'UNKNOWN'; reason: string }
-  | { outcome: 'UNAVAILABLE'; reason: string };
+  | { outcome: 'UNAVAILABLE'; reason: string; requestDisposition: 'NOT_DISPATCHED' };
 
 export interface IntegritySignerV1 {
   /**
@@ -198,9 +198,25 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
         };
       }
 
-      if (signerResult.outcome === 'UNKNOWN' || signerResult.outcome === 'UNAVAILABLE') {
+      if (signerResult.outcome === 'UNKNOWN') {
         return {
-          outcome: signerResult.outcome,
+          outcome: 'UNKNOWN',
+          phase: 'SIGNER',
+          transitionId,
+          reason: signerResult.reason,
+        };
+      }
+      if (signerResult.outcome === 'UNAVAILABLE') {
+        if (signerResult.requestDisposition !== 'NOT_DISPATCHED') {
+          return {
+            outcome: 'UNKNOWN',
+            phase: 'SIGNER',
+            transitionId,
+            reason: 'signer reported unavailability after possible dispatch; outcome remains unresolved',
+          };
+        }
+        return {
+          outcome: 'UNAVAILABLE',
           phase: 'SIGNER',
           transitionId,
           reason: signerResult.reason,
@@ -265,9 +281,25 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
       };
     }
 
-    if (witnessResult.outcome === 'UNKNOWN' || witnessResult.outcome === 'UNAVAILABLE') {
+    if (witnessResult.outcome === 'UNKNOWN') {
       return {
-        outcome: witnessResult.outcome,
+        outcome: 'UNKNOWN',
+        phase: 'WITNESS',
+        transitionId,
+        reason: witnessResult.reason,
+      };
+    }
+    if (witnessResult.outcome === 'UNAVAILABLE') {
+      if (witnessResult.requestDisposition !== 'NOT_DISPATCHED') {
+        return {
+          outcome: 'UNKNOWN',
+          phase: 'WITNESS',
+          transitionId,
+          reason: 'witness reported unavailability after possible dispatch; outcome remains unresolved',
+        };
+      }
+      return {
+        outcome: 'UNAVAILABLE',
         phase: 'WITNESS',
         transitionId,
         reason: witnessResult.reason,
