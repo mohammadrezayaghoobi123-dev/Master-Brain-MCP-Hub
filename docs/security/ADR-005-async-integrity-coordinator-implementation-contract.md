@@ -60,19 +60,82 @@ The Backend remains authoritative for Brain operation outcomes. Positive receipt
 
 ### 4.1 Canonical transition envelope
 
-Every state-changing operation is represented by one immutable envelope:
+Every state-changing operation is represented by one immutable envelope. The following types are conceptual v1 shapes to freeze in the shared fixture before implementation:
 
 ```ts
+interface TenantScopeV1 {
+  orgId: string;
+  projectId: string;
+}
+
+interface CheckpointV1 {
+  sequence: number;
+  digest: string;
+}
+
+type IntegrityTransitionTypeV1 =
+  | 'TENANT_ADMITTED'
+  | 'CLAIM_RESERVED'
+  | 'UNKNOWN_QUARANTINED'
+  | 'CLAIM_RELEASED'
+  | 'UNKNOWN_REVERTED'
+  | 'ENTRY_COMMITTED'
+  | 'UNKNOWN_RECONCILED_NOT_STORED'
+  | 'UNKNOWN_RECONCILED_STORED'
+  | 'EXPIRED_BATCH_PURGED'
+  | 'OPERATOR_STORED_RESOLUTION'
+  | 'SCHEMA_UPGRADED';
+
+interface AuthorizationEvidenceV1 {
+  evidenceType:
+    | 'OWNER_PROOF'
+    | 'BACKEND_POSITIVE_RECEIPT'
+    | 'BACKEND_TERMINALIZATION_FENCE'
+    | 'OPERATOR_APPROVAL'
+    | 'MAINTENANCE_BATCH'
+    | 'SCHEMA_MIGRATION';
+  evidenceDigest: string;
+  backendOperationId?: string;
+}
+
 interface IntegrityTransitionEnvelopeV1 {
   protocol: 'master-brain-integrity-v1';
-  tenant: { orgId: string; projectId: string };
+  tenant: TenantScopeV1;
   transitionId: string;
   transitionType: IntegrityTransitionTypeV1;
-  previous: { sequence: number; digest: string };
-  next: { sequence: number; digest: string };
+  previous: CheckpointV1;
+  next: CheckpointV1;
   payloadDigest: string;
   evidenceDigest: string;
 }
+
+interface SignerProofV1 {
+  protocol: 'master-brain-integrity-v1';
+  transitionId: string;
+  payloadDigest: string;
+  signerKeyId: string;
+  algorithm: string;
+  signature: string;
+  issuedAt: string;
+}
+
+interface WitnessReceiptV1 {
+  protocol: 'master-brain-integrity-v1';
+  tenant: TenantScopeV1;
+  transitionId: string;
+  payloadDigest: string;
+  previous: CheckpointV1;
+  next: CheckpointV1;
+  outcome: 'COMMITTED';
+  witnessId: string;
+  committedAt: string;
+  authentication: string;
+}
+
+type TransitionLookupV1 =
+  | { state: 'ABSENT' }
+  | { state: 'COMMITTED'; receipt: WitnessReceiptV1 }
+  | { state: 'REJECTED'; code: string };
 ```
 
 The canonical byte representation, digest domain, field ordering, string/number constraints, and versioning rules must be frozen in a shared fixture before provider-specific code is written. Hashing ordinary `JSON.stringify` output without a frozen canonicalization profile is not acceptable.
@@ -119,21 +182,30 @@ type AuthorityOutcome<T> =
       kind: 'UNKNOWN';
       transitionId: string;
       payloadDigest: string;
-      phase: 'SIGNER' | 'WITNESS_ADVANCE' | 'LOCAL_PROMOTION';
-      recovery: 'QUERY_SAME_TRANSITION';
+      phase: 'SIGNER_AUTHORIZE' | 'WITNESS_ADVANCE' | 'WITNESS_LOOKUP';
+      recovery: 'QUERY_OR_RETRY_SAME_TRANSITION';
     }
   | {
       kind: 'UNAVAILABLE';
       authority: 'SIGNER' | 'WITNESS';
-      requestDisposition: 'NOT_DISPATCHED' | 'READ_ONLY' | 'POSSIBLY_DISPATCHED';
+      requestDisposition: 'NOT_DISPATCHED' | 'READ_ONLY';
     };
+
+interface LocalPromotionUnknownV1 {
+  kind: 'UNKNOWN';
+  transitionId: string;
+  payloadDigest: string;
+  phase: 'LOCAL_PROMOTION';
+  recovery: 'REPLAY_EXACT_WITNESS_RECEIPT';
+}
 ```
 
 Rules:
 
 - `REJECTED` is allowed only when the authority provides a definitive authenticated response proving that the witness did not advance.
-- A write request that may have reached the witness but has no definitive response is `UNKNOWN`, never `UNAVAILABLE` or `REJECTED`.
-- `UNAVAILABLE` on a read-only checkpoint request blocks the protected operation. For a write request, `POSSIBLY_DISPATCHED` maps to `UNKNOWN`.
+- A write request that may have reached the signer or witness but has no definitive response is `UNKNOWN`, never `UNAVAILABLE` or `REJECTED`.
+- `UNAVAILABLE` is reserved for a request known not to have been dispatched, or for a failed read-only operation. If a write may have been dispatched, the result is `UNKNOWN`.
+- A local promotion failure after a confirmed witness advance is represented by `LocalPromotionUnknownV1`; the exact witness receipt must be replayed locally. It is not an authority rejection.
 - A reused transition ID with a different payload digest is a definitive conflict and must not advance the checkpoint.
 - `CONFIRMED` is accepted only after exact tenant, transition ID, payload digest, predecessor, successor, signer proof, and witness receipt validation.
 
@@ -159,7 +231,7 @@ interface IntegrityAuthorityV1 {
 }
 ```
 
-These names are interface requirements, not existing provider APIs. The adapter must validate response authentication and schema before returning `CONFIRMED`.
+These names are interface requirements, not existing provider APIs. The adapter must validate response authentication and schema before returning `CONFIRMED`. `authorizeTransition` and `advanceCheckpoint` must be idempotent for the same transition ID and byte-identical envelope; the same ID with a different payload digest is a conflict. `getTransition` is read-only and returns only ABSENT, COMMITTED with the exact receipt, or a definitive REJECTED outcome.
 
 ## 5. Local persistence contract
 
