@@ -350,6 +350,44 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     }))).toThrow(/unsupported transition type/i);
   });
 
+  it('prevents direct mutation of immutable transition envelope fields', () => {
+    const { db, store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+
+    expect(() => db.prepare(
+      'UPDATE integrity_local_transitions SET canonical_envelope = ? WHERE transition_id = ?'
+    ).run('{}', intent.transitionId)).toThrow(/immutable/i);
+  });
+
+  it('prevents deletion of transition journal records', () => {
+    const { db, store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+
+    expect(() => db.prepare(
+      'DELETE FROM integrity_local_transitions WHERE transition_id = ?'
+    ).run(intent.transitionId)).toThrow(/append-only/i);
+  });
+
+  it('rejects illegal direct state transitions that bypass signer and witness phases', () => {
+    const { db, store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+
+    expect(() => db.prepare(
+      "UPDATE integrity_local_transitions SET state = 'COMMITTED' WHERE transition_id = ?"
+    ).run(intent.transitionId)).toThrow(/invalid integrity transition state change/i);
+  });
+
+  it('rejects checkpoint advancement without a matching pending transition and event', () => {
+    const { db } = createStore();
+
+    expect(() => db.prepare(
+      'UPDATE integrity_local_scope SET committed_sequence = ?, committed_digest = ?, updated_at = ? WHERE singleton = 1'
+    ).run(1, 'forged-checkpoint', Date.now())).toThrow(/checkpoint advancement requires a matching pending event/i);
+  });
+
   it('refuses a different tenant when reopening the same local database', () => {
     const dir = mkdtempSync(join(tmpdir(), 'master-brain-integrity-tenant-'));
     const path = join(dir, 'integrity.sqlite');
