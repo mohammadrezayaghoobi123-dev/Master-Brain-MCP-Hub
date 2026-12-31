@@ -1,4 +1,10 @@
+import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { integrityPayloadDigestV1 } from '../src/lib/integrity-canonical-v1.js';
+import { createSqliteIntegrityLocalStoreV1 } from '../src/lib/integrity-local-store-v1.js';
 import {
   createAsyncIntegrityCoordinatorV1,
   type IntegrityAuthorityResultV1,
@@ -280,5 +286,195 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
     });
 
     expect(await coordinator.recover()).toBeNull();
+  });
+});
+
+
+interface IntegrationStatement {
+  get(...params: unknown[]): unknown;
+  run(...params: unknown[]): { changes: number };
+}
+interface IntegrationDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): IntegrationStatement;
+  close(): void;
+}
+const require = createRequire(import.meta.url);
+const Database = require('better-sqlite3') as new (path: string) => IntegrationDatabase;
+
+function openBoundStore(path: string) {
+  const db = new Database(path);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS dedup_scope (
+      singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+      org_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      bound_at INTEGER NOT NULL
+    );
+  `);
+  const binding = db.prepare('SELECT singleton FROM dedup_scope WHERE singleton = 1').get();
+  if (!binding) {
+    db.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
+      tenant.orgId, tenant.projectId, Date.now()
+    );
+  }
+  return { db, store: createSqliteIntegrityLocalStoreV1(db, tenant, envelope.previous) };
+}
+
+function proofForRealStore(value: IntegrityTransitionEnvelopeV1): SignerProofV1 {
+  return {
+    protocol: 'master-brain-integrity-v1',
+    transitionId: value.transitionId,
+    envelopeDigest: integrityPayloadDigestV1(value),
+    payloadDigest: value.payloadDigest,
+    signerKeyId: 'integration-test-signer',
+    algorithm: 'Ed25519',
+    signature: 'test-only-signature',
+    issuedAt: '2026-12-31T00:00:00.000Z',
+  };
+}
+
+function receiptForRealStore(value: IntegrityTransitionEnvelopeV1): WitnessReceiptV1 {
+  return {
+    protocol: 'master-brain-integrity-v1',
+    tenant: value.tenant,
+    transitionId: value.transitionId,
+    envelopeDigest: integrityPayloadDigestV1(value),
+    payloadDigest: value.payloadDigest,
+    previous: value.previous,
+    next: value.next,
+    outcome: 'COMMITTED',
+    witnessId: 'integration-test-witness',
+    committedAt: '2026-12-31T00:00:01.000Z',
+    authentication: 'test-only-authentication',
+  };
+}
+
+describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
+  it('recovers a PENDING witness timeout after closing and reopening the SQLite database', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-coordinator-recovery-'));
+    const path = join(dir, 'integrity.sqlite');
+    const intent = { ...envelope, transitionId: 'sqlite-recovery-pending-001' };
+    let first: ReturnType<typeof openBoundStore> | null = null;
+    let reopened: ReturnType<typeof openBoundStore> | null = null;
+
+    try {
+      first = openBoundStore(path);
+      const signing: IntegritySignerV1 = {
+        authorize: vi.fn(async (value) => ({
+          outcome: 'CONFIRMED' as const,
+          value: proofForRealStore(value),
+        })),
+      };
+      const witnessing: IntegrityWitnessV1 = {
+        commit: vi.fn(async () => unknown('simulated lost witness response')),
+      };
+      const firstCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: first.store,
+        signer: signing,
+        witness: witnessing,
+      });
+
+      const interrupted = await firstCoordinator.execute(intent);
+      expect(interrupted.outcome).toBe('UNKNOWN');
+      expect(first.store.readPendingTransition()?.state).toBe('PENDING');
+      expect(first.store.readCommittedSnapshot().checkpoint).toEqual(intent.previous);
+      first.store.close();
+      first.db.close();
+      first = null;
+
+      reopened = openBoundStore(path);
+      const recoveredWitness: IntegrityWitnessV1 = {
+        commit: vi.fn(async (value, persistedProof) => ({
+          outcome: 'CONFIRMED' as const,
+          value: receiptForRealStore(value),
+        })),
+      };
+      const recoveredSigner: IntegritySignerV1 = {
+        authorize: vi.fn(async () => confirmedSigner),
+      };
+      const recoveryCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: reopened.store,
+        signer: recoveredSigner,
+        witness: recoveredWitness,
+      });
+
+      const recovered = await recoveryCoordinator.recover();
+      expect(recovered?.outcome).toBe('COMMITTED');
+      expect(recoveredSigner.authorize).not.toHaveBeenCalled();
+      expect(recoveredWitness.commit).toHaveBeenCalledOnce();
+      expect(recoveredWitness.commit.mock.calls[0]?.[0]).toEqual(intent);
+      expect(recoveredWitness.commit.mock.calls[0]?.[1]).toEqual(proofForRealStore(intent));
+      expect(reopened.store.readCommittedSnapshot().checkpoint).toEqual(intent.next);
+      expect(reopened.store.readPendingTransition()).toBeNull();
+    } finally {
+      if (first) {
+        first.store.close();
+        first.db.close();
+      }
+      if (reopened) {
+        reopened.store.close();
+        reopened.db.close();
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('recovers PREPARED after a signer timeout across a real SQLite reopen', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-coordinator-prepared-'));
+    const path = join(dir, 'integrity.sqlite');
+    const intent = { ...envelope, transitionId: 'sqlite-recovery-prepared-001' };
+    let first: ReturnType<typeof openBoundStore> | null = null;
+    let reopened: ReturnType<typeof openBoundStore> | null = null;
+
+    try {
+      first = openBoundStore(path);
+      const firstCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: first.store,
+        signer: signer(unknown('simulated signer timeout')),
+        witness: witness(confirmedWitness),
+      });
+      const interrupted = await firstCoordinator.execute(intent);
+      expect(interrupted.outcome).toBe('UNKNOWN');
+      expect(first.store.readUnresolvedTransition()?.state).toBe('PREPARED');
+      first.store.close();
+      first.db.close();
+      first = null;
+
+      reopened = openBoundStore(path);
+      const recoveredSigner: IntegritySignerV1 = {
+        authorize: vi.fn(async (value) => ({
+          outcome: 'CONFIRMED' as const,
+          value: proofForRealStore(value),
+        })),
+      };
+      const recoveredWitness: IntegrityWitnessV1 = {
+        commit: vi.fn(async (value) => ({
+          outcome: 'CONFIRMED' as const,
+          value: receiptForRealStore(value),
+        })),
+      };
+      const recoveryCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: reopened.store,
+        signer: recoveredSigner,
+        witness: recoveredWitness,
+      });
+
+      const recovered = await recoveryCoordinator.recover();
+      expect(recovered?.outcome).toBe('COMMITTED');
+      expect(recoveredSigner.authorize).toHaveBeenCalledWith(intent);
+      expect(recoveredWitness.commit).toHaveBeenCalledWith(intent, proofForRealStore(intent));
+      expect(reopened.store.readCommittedSnapshot().checkpoint).toEqual(intent.next);
+    } finally {
+      if (first) {
+        first.store.close();
+        first.db.close();
+      }
+      if (reopened) {
+        reopened.store.close();
+        reopened.db.close();
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
