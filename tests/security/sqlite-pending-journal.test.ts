@@ -613,18 +613,33 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     expect(journal.listPending()).toEqual([]);
   });
 
-  it('serializes concurrent identical stage retries across independent processes', async () => {
+  it('serializes concurrent stage and commit retries across independent processes', async () => {
     directory = mkdtempSync(join(tmpdir(), 'sqlite-pending-journal-'));
     const databasePath = join(directory, 'journal.sqlite');
-    const childScriptPath = join(directory, 'concurrent-stage.mjs');
-    const pending = {
+    const childScriptPath = join(directory, 'concurrent-journal.mjs');
+    const proof = {
       tenant: 'tenant-concurrent-stage',
       transitionId: 'tx-concurrent-identical-stage',
       previousSequence: 0,
       previousDigest: 'genesis',
       nextSequence: 1,
       nextDigest: 'digest-concurrent-stage',
-      proof: 'TEST_ONLY:concurrent-stage-proof',
+      signature: 'TEST_ONLY:concurrent-stage-proof',
+    };
+    const pending = { ...proof, proof: JSON.stringify(proof) };
+    const receipt = {
+      transitionId: proof.transitionId,
+      status: 'committed' as const,
+      payload: JSON.stringify([
+        'sqlite-witness-reference-model-v1',
+        proof.tenant,
+        proof.transitionId,
+        proof.previousSequence,
+        proof.previousDigest,
+        proof.nextSequence,
+        proof.nextDigest,
+      ]),
+      checkpoint: { sequence: proof.nextSequence, digest: proof.nextDigest },
     };
 
     journal = new SQLitePendingJournal(databasePath);
@@ -636,38 +651,46 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     ).href;
     writeFileSync(childScriptPath, [
       "import { writeSync } from 'node:fs';",
-      `const { SQLitePendingJournal } = await import(${JSON.stringify(helperUrl)});`,
+      'const { SQLitePendingJournal } = await import(' + JSON.stringify(helperUrl) + ');',
       'const journal = new SQLitePendingJournal(process.argv[2]);',
       'const record = JSON.parse(process.argv[3]);',
       "const hold = process.argv[4] === 'hold';",
+      'const action = process.argv[5];',
+      'const receipt = JSON.parse(process.argv[6]);',
       'const database = journal.database;',
-      'database.function(\'hold_before_insert\', () => {',
-      "  if (hold) {",
-      "    writeSync(1, 'INSERT_LOCKED\\n');",
+      'database.function(\\'hold_before_write\\', () => {',
+      '  if (hold) {',
+      "    writeSync(1, 'WRITE_LOCKED\\\\n');",
       '    const wait = new Int32Array(new SharedArrayBuffer(4));',
       '    Atomics.wait(wait, 0, 0, 1500);',
       '  }',
       '});',
-      "if (hold) database.exec('CREATE TRIGGER hold_stage_insert BEFORE INSERT ON pending_transitions BEGIN SELECT hold_before_insert(); END;');",
-      "writeSync(1, 'READY\\n');",
+      "if (hold && action === 'stage') database.exec('CREATE TRIGGER hold_stage_insert BEFORE INSERT ON pending_transitions BEGIN SELECT hold_before_write(); END;');",
+      "if (hold && action === 'commit') database.exec(\"CREATE TRIGGER hold_stage_commit BEFORE UPDATE ON pending_transitions WHEN OLD.status = 'PENDING' BEGIN SELECT hold_before_write(); END;\");",
+      "writeSync(1, 'READY\\\\n');",
       "process.stdin.setEncoding('utf8');",
       "process.stdin.once('data', () => {",
       '  try {',
-      '    journal.stage(record);',
-      "    writeSync(1, 'STAGE_OK\\n');",
+      "    if (action === 'stage') journal.stage(record);",
+      "    else if (action === 'commit') journal.recordWitnessCommit(record.transitionId, receipt);",
+      "    else throw new Error('Unknown journal action');",
+      "    writeSync(1, 'OP_OK\\\\n');",
       '    journal.close();',
       '    process.exit(0);',
       '  } catch (error) {',
-      "    writeSync(1, 'STAGE_ERROR:' + (error?.message ?? String(error)) + '\\n');",
+      "    writeSync(1, 'OP_ERROR:' + (error?.message ?? String(error)) + '\\\\n');",
       '    process.exit(1);',
       '  }',
       '});',
-    ].join('\n'), 'utf8');
+    ].join('\\n'), 'utf8');
 
-    const spawnWriter = (mode: string) => {
+    const spawnWriter = (mode: string, action: string) => {
       const child = spawn(
         process.execPath,
-        ['--import', 'tsx', childScriptPath, databasePath, JSON.stringify(pending), mode],
+        [
+          '--import', 'tsx', childScriptPath, databasePath,
+          JSON.stringify(pending), mode, action, JSON.stringify(receipt),
+        ],
         { cwd: process.cwd(), stdio: ['pipe', 'pipe', 'pipe'] },
       );
       let stdout = '';
@@ -709,45 +732,51 @@ describe('SQLite PENDING journal durability and replay safety', () => {
         check();
       });
     };
+    const runConcurrentPair = async (action: string): Promise<void> => {
+      const first = spawnWriter('hold', action);
+      const second = spawnWriter('normal', action);
+      try {
+        await Promise.all([waitForMarker(first, 'READY\n'), waitForMarker(second, 'READY\n')]);
+        first.child.stdin.write('GO\n');
+        await waitForMarker(first, 'WRITE_LOCKED\n');
+        second.child.stdin.write('GO\n');
 
-    const first = spawnWriter('hold');
-    const second = spawnWriter('normal');
-    try {
-      await Promise.all([waitForMarker(first, 'READY\n'), waitForMarker(second, 'READY\n')]);
-      first.child.stdin.write('GO\n');
-      await waitForMarker(first, 'INSERT_LOCKED\n');
-      second.child.stdin.write('GO\n');
-
-      const [firstExit, secondExit] = await Promise.all([
-        once(first.child, 'close'),
-        once(second.child, 'close'),
-      ]);
-      expect(firstExit[0], 'first stdout=' + first.stdout + ' stderr=' + first.stderr).toBe(0);
-      expect(secondExit[0], 'second stdout=' + second.stdout + ' stderr=' + second.stderr).toBe(0);
-      expect(first.stdout).toContain('STAGE_OK\n');
-      expect(second.stdout).toContain('STAGE_OK\n');
-    } finally {
-      for (const writer of [first, second]) {
-        if (writer.child.exitCode === null && writer.child.signalCode === null) {
-          const closed = once(writer.child, 'close');
-          writer.child.kill('SIGKILL');
-          await closed;
+        const [firstExit, secondExit] = await Promise.all([
+          once(first.child, 'close'),
+          once(second.child, 'close'),
+        ]);
+        expect(firstExit[0], 'first stdout=' + first.stdout + ' stderr=' + first.stderr).toBe(0);
+        expect(secondExit[0], 'second stdout=' + second.stdout + ' stderr=' + second.stderr).toBe(0);
+        expect(first.stdout).toContain('OP_OK\n');
+        expect(second.stdout).toContain('OP_OK\n');
+      } finally {
+        for (const writer of [first, second]) {
+          if (writer.child.exitCode === null && writer.child.signalCode === null) {
+            const closed = once(writer.child, 'close');
+            writer.child.kill('SIGKILL');
+            await closed;
+          }
         }
       }
-    }
+    };
 
-    const cleanup = new Database(databasePath);
-    cleanup.exec('DROP TRIGGER IF EXISTS hold_stage_insert');
-    cleanup.close();
+    await runConcurrentPair('stage');
+    const stageCleanup = new Database(databasePath);
+    stageCleanup.exec('DROP TRIGGER IF EXISTS hold_stage_insert');
+    stageCleanup.close();
+
+    await runConcurrentPair('commit');
+    const commitCleanup = new Database(databasePath);
+    commitCleanup.exec('DROP TRIGGER IF EXISTS hold_stage_commit');
+    commitCleanup.close();
+
     journal = new SQLitePendingJournal(databasePath);
     expect(journal.get(pending.transitionId)).toEqual({
       ...pending,
-      status: 'PENDING',
+      status: 'COMMITTED',
+      witnessReceipt: JSON.stringify(receipt),
     });
-    expect(journal.listPending()).toEqual([{
-      ...pending,
-      status: 'PENDING',
-    }]);
-  }, 20_000);
+    expect(journal.listPending()).toEqual([]);
+  }, 25_000);
 
 });
