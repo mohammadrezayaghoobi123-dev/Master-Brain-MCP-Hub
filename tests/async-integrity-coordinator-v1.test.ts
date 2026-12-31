@@ -82,7 +82,10 @@ function makeStore(initial: IntegrityLocalTransitionRecordV1['state'] | null = n
       tenant,
       checkpoint: current?.state === 'COMMITTED' ? envelope.next : envelope.previous,
     })),
-    prepareTransition: vi.fn(() => {
+    prepareTransition: vi.fn((intent: IntegrityTransitionEnvelopeV1) => {
+      if (current && current.canonicalEnvelope !== JSON.stringify(intent)) {
+        throw new Error('transition ID reused with a different canonical envelope');
+      }
       if (!current) current = record('PREPARED');
       return current;
     }),
