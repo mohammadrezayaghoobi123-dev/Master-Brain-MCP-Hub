@@ -273,6 +273,106 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
         CREATE TRIGGER IF NOT EXISTS protect_integrity_local_events_delete
           BEFORE DELETE ON integrity_local_events
           BEGIN SELECT RAISE(ABORT, 'integrity local events are append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_events_insert
+          BEFORE INSERT ON integrity_local_events
+          WHEN NOT EXISTS (
+            SELECT 1 FROM integrity_local_transitions t
+            WHERE t.transition_id = NEW.transition_id
+              AND t.org_id = NEW.org_id
+              AND t.project_id = NEW.project_id
+              AND t.envelope_digest = NEW.envelope_digest
+              AND t.state = 'PENDING'
+              AND t.signer_proof_json IS NOT NULL
+          )
+          BEGIN SELECT RAISE(ABORT, 'integrity event requires a matching authorized pending transition'); END;
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_transitions_update
+          BEFORE UPDATE ON integrity_local_transitions
+          WHEN OLD.transition_id IS NOT NEW.transition_id
+            OR OLD.org_id IS NOT NEW.org_id
+            OR OLD.project_id IS NOT NEW.project_id
+            OR OLD.transition_type IS NOT NEW.transition_type
+            OR OLD.previous_sequence IS NOT NEW.previous_sequence
+            OR OLD.previous_digest IS NOT NEW.previous_digest
+            OR OLD.next_sequence IS NOT NEW.next_sequence
+            OR OLD.next_digest IS NOT NEW.next_digest
+            OR OLD.payload_digest IS NOT NEW.payload_digest
+            OR OLD.canonical_envelope IS NOT NEW.canonical_envelope
+            OR OLD.envelope_digest IS NOT NEW.envelope_digest
+            OR OLD.created_at IS NOT NEW.created_at
+            OR NOT (
+              (
+                OLD.state = 'PREPARED'
+                AND NEW.state = 'PENDING'
+                AND OLD.signer_proof_json IS NULL
+                AND NEW.signer_proof_json IS NOT NULL
+                AND OLD.witness_receipt_json IS NULL
+                AND NEW.witness_receipt_json IS NULL
+                AND OLD.rejection_json IS NULL
+                AND NEW.rejection_json IS NULL
+              )
+              OR (
+                OLD.state = 'PREPARED'
+                AND NEW.state = 'REJECTED'
+                AND OLD.signer_proof_json IS NULL
+                AND NEW.signer_proof_json IS NULL
+                AND OLD.witness_receipt_json IS NULL
+                AND NEW.witness_receipt_json IS NULL
+                AND OLD.rejection_json IS NULL
+                AND NEW.rejection_json IS NOT NULL
+              )
+              OR (
+                OLD.state = 'PENDING'
+                AND NEW.state = 'COMMITTED'
+                AND OLD.signer_proof_json IS NOT NULL
+                AND NEW.signer_proof_json IS OLD.signer_proof_json
+                AND OLD.witness_receipt_json IS NULL
+                AND NEW.witness_receipt_json IS NOT NULL
+                AND OLD.rejection_json IS NULL
+                AND NEW.rejection_json IS NULL
+              )
+              OR (
+                OLD.state = 'PENDING'
+                AND NEW.state = 'REJECTED'
+                AND OLD.signer_proof_json IS NOT NULL
+                AND NEW.signer_proof_json IS OLD.signer_proof_json
+                AND OLD.witness_receipt_json IS NULL
+                AND NEW.witness_receipt_json IS NULL
+                AND OLD.rejection_json IS NULL
+                AND NEW.rejection_json IS NOT NULL
+              )
+            )
+          BEGIN SELECT RAISE(ABORT, 'invalid integrity transition state change or immutable field mutation'); END;
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_transitions_delete
+          BEFORE DELETE ON integrity_local_transitions
+          BEGIN SELECT RAISE(ABORT, 'integrity transition journal is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_scope_update
+          BEFORE UPDATE ON integrity_local_scope
+          WHEN OLD.org_id IS NOT NEW.org_id
+            OR OLD.project_id IS NOT NEW.project_id
+            OR (
+              (OLD.committed_sequence IS NOT NEW.committed_sequence
+                OR OLD.committed_digest IS NOT NEW.committed_digest)
+              AND NOT EXISTS (
+                SELECT 1
+                FROM integrity_local_events e
+                JOIN integrity_local_transitions t ON t.transition_id = e.transition_id
+                WHERE e.org_id = OLD.org_id
+                  AND e.project_id = OLD.project_id
+                  AND e.envelope_digest = t.envelope_digest
+                  AND t.org_id = OLD.org_id
+                  AND t.project_id = OLD.project_id
+                  AND t.state = 'PENDING'
+                  AND t.signer_proof_json IS NOT NULL
+                  AND t.previous_sequence = OLD.committed_sequence
+                  AND t.previous_digest = OLD.committed_digest
+                  AND t.next_sequence = NEW.committed_sequence
+                  AND t.next_digest = NEW.committed_digest
+              )
+            )
+          BEGIN SELECT RAISE(ABORT, 'checkpoint advancement requires a matching pending event'); END;
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_scope_delete
+          BEFORE DELETE ON integrity_local_scope
+          BEGIN SELECT RAISE(ABORT, 'integrity local scope is append-only'); END;
       `);
 
       const bindingTable = this.db.prepare(
