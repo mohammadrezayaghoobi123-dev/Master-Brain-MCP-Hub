@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/hub-terminalization-integration-20261223
+      - fix/reconcile-unknown-age-guard-20261224
   workflow_dispatch:
 
 permissions:
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   terminalization-contract:
-    name: Real Hub client against immutable The-Brain schema v7 candidate
+    name: Real Hub reconciliation client against immutable The-Brain schema v7 candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -43,8 +44,8 @@ jobs:
         with:
           repository: mohammadrezayaghoobi123-dev/The-Brain
           # Code-bearing two-parent integration merge; exact code CI passed in run 51445605521.
-          # The later branch tip only adds documentation and is intentionally not used as a code pin.
-          ref: 80d29754c0e44e5f0a1703d7f280de2b15603015
+          # The exact Backend PR #16 head includes schema-object collision guards; its exact-head Backend CI passed in runs 51946053414 and 51946053417.
+          ref: c849dfd68b5c3d2c7a6399d330a79e6324bfcbea
           path: backend
           persist-credentials: false
 
