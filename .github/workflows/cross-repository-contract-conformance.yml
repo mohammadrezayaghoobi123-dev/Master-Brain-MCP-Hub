@@ -1,0 +1,131 @@
+name: Cross-repository Brain contract conformance
+
+on:
+  push:
+    branches:
+      - feat/cross-repository-conformance-latest-hub-20261231
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brain-contract-conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract-conformance:
+    name: Hub client against pinned The-Brain and Master_Brain services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: brain
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d brain"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BACKEND_API_TOKEN_A: ci-only-backend-scope-a-token-32chars-minimum
+      BACKEND_API_TOKEN_B: ci-only-backend-scope-b-token-32chars-minimum
+      MASTER_BRAIN_API_TOKEN: ci-only-master-brain-deployment-token-32chars
+      BACKEND_SQLITE_PATH: ${{ github.workspace }}/backend/data/brain.sqlite
+      MASTER_BRAIN_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/brain
+      BRAIN_CONFORMANCE_REQUIRED: "true"
+      BRAIN_CONFORMANCE_TARGETS: >-
+        [{"name":"the-brain-org-a","implementation":"the-brain","baseUrl":"http://127.0.0.1:7071","token":"ci-only-backend-scope-a-token-32chars-minimum","orgId":"ci-org-a","projectId":"ci-project-a","scopeModel":"org-project"},{"name":"the-brain-org-b","implementation":"the-brain","baseUrl":"http://127.0.0.1:7073","token":"ci-only-backend-scope-b-token-32chars-minimum","orgId":"ci-org-b","projectId":"ci-project-b","scopeModel":"org-project"},{"name":"master-brain-infra","implementation":"master-brain-infra","baseUrl":"http://127.0.0.1:7072","token":"ci-only-master-brain-deployment-token-32chars","orgId":"ci-org-master-brain","projectId":"ci-project-master-brain","scopeModel":"deployment"}]
+    steps:
+      - name: Checkout Hub revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned The-Brain PR #16 candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/The-Brain
+          ref: c849dfd68b5c3d2c7a6399d330a79e6324bfcbea
+          path: backend
+          persist-credentials: false
+
+      - name: Checkout pinned Master_Brain PR #78 candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mohammadrezayaghoobi123-dev/Master_Brain
+          ref: 9f161ef1344c2b8ac32922844881cef60f98d664
+          path: master-brain
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix backend --no-audit --no-fund
+          npm ci --prefix master-brain/infra --no-audit --no-fund
+
+      - name: Build and provision two isolated The-Brain service principals
+        env:
+          SQLITE_PATH: ${{ env.BACKEND_SQLITE_PATH }}
+        run: |
+          mkdir -p backend/data
+          npm run build --prefix backend
+          API_TOKEN="$BACKEND_API_TOKEN_A" BRAIN_API_ORG_ID=ci-org-a BRAIN_API_ORG_NAME="CI Org A" BRAIN_API_USER_ID=ci-service-a BRAIN_API_USER_EMAIL=service-a@example.invalid BRAIN_API_PROJECT_ID=ci-project-a BRAIN_API_PROJECT_NAME="CI Project A" npm run provision:service --prefix backend
+          API_TOKEN="$BACKEND_API_TOKEN_B" BRAIN_API_ORG_ID=ci-org-b BRAIN_API_ORG_NAME="CI Org B" BRAIN_API_USER_ID=ci-service-b BRAIN_API_USER_EMAIL=service-b@example.invalid BRAIN_API_PROJECT_ID=ci-project-b BRAIN_API_PROJECT_NAME="CI Project B" npm run provision:service --prefix backend
+
+      - name: Initialize isolated Master_Brain PostgreSQL schema
+        run: docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U postgres -d brain < master-brain/infra/init.sql
+
+      - name: Start pinned backend services
+        shell: bash
+        run: |
+          cd backend
+          nohup env API_TOKEN="$BACKEND_API_TOKEN_A" BRAIN_API_ORG_ID=ci-org-a BRAIN_API_USER_ID=ci-service-a BRAIN_API_PROJECT_ID=ci-project-a SQLITE_PATH="$BACKEND_SQLITE_PATH" BRAIN_PORT=7071 BRAIN_HOST=127.0.0.1 npm start > "$RUNNER_TEMP/the-brain-a.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/the-brain-a.pid"
+          nohup env API_TOKEN="$BACKEND_API_TOKEN_B" BRAIN_API_ORG_ID=ci-org-b BRAIN_API_USER_ID=ci-service-b BRAIN_API_PROJECT_ID=ci-project-b SQLITE_PATH="$BACKEND_SQLITE_PATH" BRAIN_PORT=7073 BRAIN_HOST=127.0.0.1 npm start > "$RUNNER_TEMP/the-brain-b.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/the-brain-b.pid"
+          cd ../master-brain/infra
+          nohup env NODE_ENV=production API_TOKEN="$MASTER_BRAIN_API_TOKEN" DATABASE_URL="$MASTER_BRAIN_DATABASE_URL" BRAIN_API_ORG_ID=ci-org-master-brain BRAIN_API_PROJECT_ID=ci-project-master-brain PORT=7072 node src/index.js > "$RUNNER_TEMP/master-brain.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/master-brain.pid"
+          for attempt in $(seq 1 40); do
+            if curl --silent --show-error --fail -H "Authorization: Bearer $BACKEND_API_TOKEN_A" http://127.0.0.1:7071/api/brain/identity > /dev/null &&
+               curl --silent --show-error --fail -H "Authorization: Bearer $BACKEND_API_TOKEN_B" http://127.0.0.1:7073/api/brain/identity > /dev/null &&
+               curl --silent --show-error --fail -H "Authorization: Bearer $MASTER_BRAIN_API_TOKEN" http://127.0.0.1:7072/api/brain/identity > /dev/null; then
+              echo "All pinned Brain services are authenticated and ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/the-brain-a.log" "$RUNNER_TEMP/the-brain-b.log" "$RUNNER_TEMP/master-brain.log"
+          exit 1
+
+      - name: Run shared HTTP contract conformance and Hub tenant-binding tests
+        run: npm exec -- vitest run tests/cross-repository-contract-conformance.integration.test.ts tests/auto-memory-tenant-binding.test.ts
+
+      - name: Run Hub typecheck
+        run: npm run typecheck
+
+      - name: Stop isolated services
+        if: always()
+        shell: bash
+        run: |
+          for name in the-brain-a the-brain-b master-brain; do
+            if [ -f "$RUNNER_TEMP/$name.pid" ]; then
+              kill -TERM "$(cat "$RUNNER_TEMP/$name.pid")" 2>/dev/null || true
+            fi
+          done
+          sleep 1
+          for log in "$RUNNER_TEMP/the-brain-a.log" "$RUNNER_TEMP/the-brain-b.log" "$RUNNER_TEMP/master-brain.log"; do
+            if [ -f "$log" ]; then tail -n 80 "$log"; fi
+          done
