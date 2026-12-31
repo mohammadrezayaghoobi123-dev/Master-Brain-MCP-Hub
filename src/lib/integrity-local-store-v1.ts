@@ -1,0 +1,599 @@
+import {
+  canonicalizeIntegrityPayloadV1,
+  integrityPayloadDigestV1,
+} from './integrity-canonical-v1.js';
+
+export interface TenantScopeV1 {
+  orgId: string;
+  projectId: string;
+}
+
+export interface CheckpointV1 {
+  sequence: number;
+  digest: string;
+}
+
+export type IntegrityTransitionTypeV1 =
+  | 'TENANT_ADMITTED'
+  | 'CLAIM_RESERVED'
+  | 'UNKNOWN_QUARANTINED'
+  | 'CLAIM_RELEASED'
+  | 'UNKNOWN_REVERTED'
+  | 'ENTRY_COMMITTED'
+  | 'UNKNOWN_RECONCILED_NOT_STORED'
+  | 'UNKNOWN_RECONCILED_STORED'
+  | 'EXPIRED_BATCH_PURGED'
+  | 'OPERATOR_STORED_RESOLUTION'
+  | 'SCHEMA_UPGRADED';
+
+export interface IntegrityTransitionEnvelopeV1 {
+  protocol: 'master-brain-integrity-v1';
+  tenant: TenantScopeV1;
+  transitionId: string;
+  transitionType: IntegrityTransitionTypeV1;
+  previous: CheckpointV1;
+  next: CheckpointV1;
+  payloadDigest: string;
+  evidenceDigest: string;
+}
+
+export interface SignerProofV1 {
+  protocol: 'master-brain-integrity-v1';
+  transitionId: string;
+  envelopeDigest: string;
+  payloadDigest: string;
+  signerKeyId: string;
+  algorithm: string;
+  signature: string;
+  issuedAt: string;
+}
+
+export interface WitnessReceiptV1 {
+  protocol: 'master-brain-integrity-v1';
+  tenant: TenantScopeV1;
+  transitionId: string;
+  envelopeDigest: string;
+  payloadDigest: string;
+  previous: CheckpointV1;
+  next: CheckpointV1;
+  outcome: 'COMMITTED';
+  witnessId: string;
+  committedAt: string;
+  authentication: string;
+}
+
+export interface DefinitiveRejectionV1 {
+  authority: 'SIGNER' | 'WITNESS';
+  transitionId: string;
+  envelopeDigest: string;
+  payloadDigest: string;
+  code: string;
+  definitive: true;
+}
+
+export type IntegrityLocalTransitionStateV1 =
+  | 'PREPARED'
+  | 'PENDING'
+  | 'COMMITTED'
+  | 'REJECTED';
+
+export interface IntegrityLocalTransitionRecordV1 {
+  state: IntegrityLocalTransitionStateV1;
+  envelope: IntegrityTransitionEnvelopeV1;
+  canonicalEnvelope: string;
+  envelopeDigest: string;
+  signerProof: SignerProofV1 | null;
+  witnessReceipt: WitnessReceiptV1 | null;
+  rejection: DefinitiveRejectionV1 | null;
+}
+
+export interface IntegrityLocalSnapshotV1 {
+  integrityMode: 'LOCAL_ONLY';
+  tenant: TenantScopeV1;
+  checkpoint: CheckpointV1;
+}
+
+interface SqliteRunResult {
+  changes: number;
+}
+
+interface SqliteStatement {
+  get(...params: unknown[]): unknown;
+  run(...params: unknown[]): SqliteRunResult;
+}
+
+export interface IntegritySqliteDatabaseV1 {
+  exec(sql: string): void;
+  prepare(sql: string): SqliteStatement;
+}
+
+export interface IntegrityLocalStoreV1 {
+  readCommittedSnapshot(): IntegrityLocalSnapshotV1;
+  prepareTransition(envelope: IntegrityTransitionEnvelopeV1): IntegrityLocalTransitionRecordV1;
+  stageAuthorizedTransition(
+    envelope: IntegrityTransitionEnvelopeV1,
+    proof: SignerProofV1
+  ): IntegrityLocalTransitionRecordV1;
+  promotePendingTransition(
+    transitionId: string,
+    receipt: WitnessReceiptV1
+  ): IntegrityLocalTransitionRecordV1;
+  recordDefinitiveRejection(
+    transitionId: string,
+    rejection: DefinitiveRejectionV1
+  ): IntegrityLocalTransitionRecordV1;
+  readUnresolvedTransition(): IntegrityLocalTransitionRecordV1 | null;
+  readPendingTransition(): IntegrityLocalTransitionRecordV1 | null;
+  close(): void;
+}
+
+interface ScopeRow {
+  org_id: string;
+  project_id: string;
+  committed_sequence: number;
+  committed_digest: string;
+}
+
+interface TransitionRow {
+  transition_id: string;
+  state: IntegrityLocalTransitionStateV1;
+  canonical_envelope: string;
+  envelope_digest: string;
+  signer_proof_json: string | null;
+  witness_receipt_json: string | null;
+  rejection_json: string | null;
+}
+
+function requireString(value: unknown, label: string): asserts value is string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new TypeError(`[IntegrityLocalStoreV1] ${label} must be a non-empty string`);
+  }
+}
+
+function validateTenant(tenant: TenantScopeV1): TenantScopeV1 {
+  requireString(tenant?.orgId, 'tenant.orgId');
+  requireString(tenant?.projectId, 'tenant.projectId');
+  return { orgId: tenant.orgId, projectId: tenant.projectId };
+}
+
+function validateCheckpoint(checkpoint: CheckpointV1, label: string): void {
+  if (!Number.isSafeInteger(checkpoint?.sequence) || checkpoint.sequence < 0) {
+    throw new TypeError(`[IntegrityLocalStoreV1] ${label}.sequence must be a non-negative safe integer`);
+  }
+  requireString(checkpoint?.digest, `${label}.digest`);
+}
+
+function sameCheckpoint(left: CheckpointV1, right: CheckpointV1): boolean {
+  return left.sequence === right.sequence && left.digest === right.digest;
+}
+
+function parseJson<T>(value: string | null): T | null {
+  return value === null ? null : JSON.parse(value) as T;
+}
+
+class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
+  private closed = false;
+  private readonly tenant: TenantScopeV1;
+  private readonly db: IntegritySqliteDatabaseV1;
+
+  constructor(
+    db: IntegritySqliteDatabaseV1,
+    tenant: TenantScopeV1,
+    initialCheckpoint: CheckpointV1
+  ) {
+    this.db = db;
+    this.tenant = validateTenant(tenant);
+    validateCheckpoint(initialCheckpoint, 'initialCheckpoint');
+    this.initialize(initialCheckpoint);
+  }
+
+  private assertOpen(): void {
+    if (this.closed) throw new Error('[IntegrityLocalStoreV1] store is closed');
+  }
+
+  private transaction<T>(work: () => T): T {
+    this.assertOpen();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // Preserve the original transaction failure.
+      }
+      throw error;
+    }
+  }
+
+  private initialize(initialCheckpoint: CheckpointV1): void {
+    this.transaction(() => {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS integrity_local_scope (
+          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          committed_sequence INTEGER NOT NULL CHECK(committed_sequence >= 0),
+          committed_digest TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS integrity_local_transitions (
+          transition_id TEXT PRIMARY KEY,
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          transition_type TEXT NOT NULL,
+          previous_sequence INTEGER NOT NULL,
+          previous_digest TEXT NOT NULL,
+          next_sequence INTEGER NOT NULL,
+          next_digest TEXT NOT NULL,
+          payload_digest TEXT NOT NULL,
+          canonical_envelope TEXT NOT NULL,
+          envelope_digest TEXT NOT NULL,
+          state TEXT NOT NULL CHECK(state IN ('PREPARED', 'PENDING', 'COMMITTED', 'REJECTED')),
+          signer_proof_json TEXT,
+          witness_receipt_json TEXT,
+          rejection_json TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_integrity_one_unresolved_per_tenant
+          ON integrity_local_transitions(org_id, project_id)
+          WHERE state IN ('PREPARED', 'PENDING');
+        CREATE TABLE IF NOT EXISTS integrity_local_events (
+          transition_id TEXT PRIMARY KEY,
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          envelope_digest TEXT NOT NULL,
+          receipt_json TEXT NOT NULL,
+          committed_at TEXT NOT NULL
+        );
+      `);
+
+      const existing = this.db.prepare(
+        'SELECT org_id, project_id, committed_sequence, committed_digest FROM integrity_local_scope WHERE singleton = 1'
+      ).get() as ScopeRow | undefined;
+      if (existing) {
+        if (existing.org_id !== this.tenant.orgId || existing.project_id !== this.tenant.projectId) {
+          throw new Error('[IntegrityLocalStoreV1] tenant identity mismatch; refusing to reuse local integrity state');
+        }
+        return;
+      }
+
+      this.db.prepare(
+        'INSERT INTO integrity_local_scope(singleton, org_id, project_id, committed_sequence, committed_digest, created_at, updated_at) VALUES(1, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        this.tenant.orgId,
+        this.tenant.projectId,
+        initialCheckpoint.sequence,
+        initialCheckpoint.digest,
+        Date.now(),
+        Date.now()
+      );
+    });
+  }
+
+  private validateEnvelope(envelope: IntegrityTransitionEnvelopeV1): {
+    canonicalEnvelope: string;
+    envelopeDigest: string;
+  } {
+    if (envelope?.protocol !== 'master-brain-integrity-v1') {
+      throw new TypeError('[IntegrityLocalStoreV1] unsupported transition protocol');
+    }
+    const scope = validateTenant(envelope.tenant);
+    if (scope.orgId !== this.tenant.orgId || scope.projectId !== this.tenant.projectId) {
+      throw new Error('[IntegrityLocalStoreV1] transition tenant does not match local scope');
+    }
+    requireString(envelope.transitionId, 'transitionId');
+    requireString(envelope.transitionType, 'transitionType');
+    validateCheckpoint(envelope.previous, 'previous');
+    validateCheckpoint(envelope.next, 'next');
+    requireString(envelope.payloadDigest, 'payloadDigest');
+    requireString(envelope.evidenceDigest, 'evidenceDigest');
+    if (envelope.next.sequence !== envelope.previous.sequence + 1) {
+      throw new Error('[IntegrityLocalStoreV1] next sequence must be exactly predecessor + 1');
+    }
+    const canonicalEnvelope = canonicalizeIntegrityPayloadV1(envelope);
+    return {
+      canonicalEnvelope,
+      envelopeDigest: integrityPayloadDigestV1(envelope),
+    };
+  }
+
+  private getScope(): ScopeRow {
+    const row = this.db.prepare(
+      'SELECT org_id, project_id, committed_sequence, committed_digest FROM integrity_local_scope WHERE singleton = 1'
+    ).get() as ScopeRow | undefined;
+    if (!row || row.org_id !== this.tenant.orgId || row.project_id !== this.tenant.projectId) {
+      throw new Error('[IntegrityLocalStoreV1] local tenant scope is missing or mismatched');
+    }
+    return row;
+  }
+
+  private getTransition(transitionId: string): TransitionRow | undefined {
+    return this.db.prepare(
+      'SELECT transition_id, state, canonical_envelope, envelope_digest, signer_proof_json, witness_receipt_json, rejection_json FROM integrity_local_transitions WHERE transition_id = ? AND org_id = ? AND project_id = ?'
+    ).get(transitionId, this.tenant.orgId, this.tenant.projectId) as TransitionRow | undefined;
+  }
+
+  private mapTransition(row: TransitionRow): IntegrityLocalTransitionRecordV1 {
+    return {
+      state: row.state,
+      envelope: JSON.parse(row.canonical_envelope) as IntegrityTransitionEnvelopeV1,
+      canonicalEnvelope: row.canonical_envelope,
+      envelopeDigest: row.envelope_digest,
+      signerProof: parseJson<SignerProofV1>(row.signer_proof_json),
+      witnessReceipt: parseJson<WitnessReceiptV1>(row.witness_receipt_json),
+      rejection: parseJson<DefinitiveRejectionV1>(row.rejection_json),
+    };
+  }
+
+  readCommittedSnapshot(): IntegrityLocalSnapshotV1 {
+    this.assertOpen();
+    const row = this.getScope();
+    return {
+      integrityMode: 'LOCAL_ONLY',
+      tenant: { ...this.tenant },
+      checkpoint: { sequence: row.committed_sequence, digest: row.committed_digest },
+    };
+  }
+
+  prepareTransition(envelope: IntegrityTransitionEnvelopeV1): IntegrityLocalTransitionRecordV1 {
+    this.assertOpen();
+    const { canonicalEnvelope, envelopeDigest } = this.validateEnvelope(envelope);
+    return this.transaction(() => {
+      const existing = this.getTransition(envelope.transitionId);
+      if (existing) {
+        if (existing.canonical_envelope !== canonicalEnvelope || existing.envelope_digest !== envelopeDigest) {
+          throw new Error('[IntegrityLocalStoreV1] transition ID reused with a different canonical envelope');
+        }
+        return this.mapTransition(existing);
+      }
+
+      const scope = this.getScope();
+      const current = { sequence: scope.committed_sequence, digest: scope.committed_digest };
+      if (!sameCheckpoint(current, envelope.previous)) {
+        throw new Error('[IntegrityLocalStoreV1] predecessor checkpoint does not match committed local checkpoint');
+      }
+
+      const unresolved = this.db.prepare(
+        "SELECT transition_id FROM integrity_local_transitions WHERE org_id = ? AND project_id = ? AND state IN ('PREPARED', 'PENDING') LIMIT 1"
+      ).get(this.tenant.orgId, this.tenant.projectId) as { transition_id: string } | undefined;
+      if (unresolved) {
+        throw new Error('[IntegrityLocalStoreV1] unresolved transition already exists for tenant checkpoint');
+      }
+
+      const now = Date.now();
+      this.db.prepare(
+        'INSERT INTO integrity_local_transitions(transition_id, org_id, project_id, transition_type, previous_sequence, previous_digest, next_sequence, next_digest, payload_digest, canonical_envelope, envelope_digest, state, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'PREPARED\', ?, ?)'
+      ).run(
+        envelope.transitionId,
+        this.tenant.orgId,
+        this.tenant.projectId,
+        envelope.transitionType,
+        envelope.previous.sequence,
+        envelope.previous.digest,
+        envelope.next.sequence,
+        envelope.next.digest,
+        envelope.payloadDigest,
+        canonicalEnvelope,
+        envelopeDigest,
+        now,
+        now
+      );
+      const inserted = this.getTransition(envelope.transitionId);
+      if (!inserted) throw new Error('[IntegrityLocalStoreV1] PREPARED intent insert was not observable');
+      return this.mapTransition(inserted);
+    });
+  }
+
+  stageAuthorizedTransition(
+    envelope: IntegrityTransitionEnvelopeV1,
+    proof: SignerProofV1
+  ): IntegrityLocalTransitionRecordV1 {
+    this.assertOpen();
+    const { canonicalEnvelope, envelopeDigest } = this.validateEnvelope(envelope);
+    if (
+      proof?.protocol !== 'master-brain-integrity-v1' ||
+      proof.transitionId !== envelope.transitionId ||
+      proof.envelopeDigest !== envelopeDigest ||
+      proof.payloadDigest !== envelope.payloadDigest
+    ) {
+      throw new Error('[IntegrityLocalStoreV1] signer proof is not bound to the exact envelope');
+    }
+    requireString(proof.signerKeyId, 'proof.signerKeyId');
+    requireString(proof.algorithm, 'proof.algorithm');
+    requireString(proof.signature, 'proof.signature');
+    requireString(proof.issuedAt, 'proof.issuedAt');
+    const proofJson = canonicalizeIntegrityPayloadV1(proof);
+
+    return this.transaction(() => {
+      const row = this.getTransition(envelope.transitionId);
+      if (!row || row.canonical_envelope !== canonicalEnvelope || row.envelope_digest !== envelopeDigest) {
+        throw new Error('[IntegrityLocalStoreV1] signer proof has no matching PREPARED intent');
+      }
+      if (row.state === 'PENDING') {
+        if (row.signer_proof_json !== proofJson) {
+          throw new Error('[IntegrityLocalStoreV1] PENDING transition cannot change signer proof');
+        }
+        return this.mapTransition(row);
+      }
+      if (row.state !== 'PREPARED') {
+        throw new Error('[IntegrityLocalStoreV1] only PREPARED transitions can be staged');
+      }
+      this.db.prepare(
+        "UPDATE integrity_local_transitions SET state = 'PENDING', signer_proof_json = ?, updated_at = ? WHERE transition_id = ? AND state = 'PREPARED'"
+      ).run(proofJson, Date.now(), envelope.transitionId);
+      const updated = this.getTransition(envelope.transitionId);
+      if (!updated || updated.state !== 'PENDING') {
+        throw new Error('[IntegrityLocalStoreV1] authorized PENDING stage was not observable');
+      }
+      return this.mapTransition(updated);
+    });
+  }
+
+  promotePendingTransition(
+    transitionId: string,
+    receipt: WitnessReceiptV1
+  ): IntegrityLocalTransitionRecordV1 {
+    this.assertOpen();
+    requireString(transitionId, 'transitionId');
+    requireString(receipt?.witnessId, 'receipt.witnessId');
+    requireString(receipt?.committedAt, 'receipt.committedAt');
+    requireString(receipt?.authentication, 'receipt.authentication');
+    const receiptJson = canonicalizeIntegrityPayloadV1(receipt);
+
+    return this.transaction(() => {
+      const row = this.getTransition(transitionId);
+      if (!row) throw new Error('[IntegrityLocalStoreV1] pending transition was not found');
+      const envelope = JSON.parse(row.canonical_envelope) as IntegrityTransitionEnvelopeV1;
+      const expected = {
+        protocol: 'master-brain-integrity-v1',
+        tenant: this.tenant,
+        transitionId,
+        envelopeDigest: row.envelope_digest,
+        payloadDigest: envelope.payloadDigest,
+        previous: envelope.previous,
+        next: envelope.next,
+        outcome: 'COMMITTED',
+      };
+      const actual = {
+        protocol: receipt.protocol,
+        tenant: receipt.tenant,
+        transitionId: receipt.transitionId,
+        envelopeDigest: receipt.envelopeDigest,
+        payloadDigest: receipt.payloadDigest,
+        previous: receipt.previous,
+        next: receipt.next,
+        outcome: receipt.outcome,
+      };
+      if (canonicalizeIntegrityPayloadV1(actual) !== canonicalizeIntegrityPayloadV1(expected)) {
+        throw new Error('[IntegrityLocalStoreV1] witness receipt does not match the exact pending envelope');
+      }
+
+      if (row.state === 'COMMITTED') {
+        if (row.witness_receipt_json !== receiptJson) {
+          throw new Error('[IntegrityLocalStoreV1] committed transition receipt cannot be replaced');
+        }
+        return this.mapTransition(row);
+      }
+      if (row.state !== 'PENDING' || !row.signer_proof_json) {
+        throw new Error('[IntegrityLocalStoreV1] only authorized PENDING transitions can be promoted');
+      }
+
+      const scope = this.getScope();
+      const current = { sequence: scope.committed_sequence, digest: scope.committed_digest };
+      if (!sameCheckpoint(current, envelope.previous)) {
+        throw new Error('[IntegrityLocalStoreV1] local checkpoint changed before pending promotion');
+      }
+
+      this.db.prepare(
+        'INSERT INTO integrity_local_events(transition_id, org_id, project_id, envelope_digest, receipt_json, committed_at) VALUES(?, ?, ?, ?, ?, ?)'
+      ).run(
+        transitionId,
+        this.tenant.orgId,
+        this.tenant.projectId,
+        row.envelope_digest,
+        receiptJson,
+        receipt.committedAt
+      );
+      this.db.prepare(
+        'UPDATE integrity_local_scope SET committed_sequence = ?, committed_digest = ?, updated_at = ? WHERE singleton = 1 AND org_id = ? AND project_id = ?'
+      ).run(
+        envelope.next.sequence,
+        envelope.next.digest,
+        Date.now(),
+        this.tenant.orgId,
+        this.tenant.projectId
+      );
+      this.db.prepare(
+        "UPDATE integrity_local_transitions SET state = 'COMMITTED', witness_receipt_json = ?, updated_at = ? WHERE transition_id = ? AND state = 'PENDING'"
+      ).run(receiptJson, Date.now(), transitionId);
+      const committed = this.getTransition(transitionId);
+      if (!committed || committed.state !== 'COMMITTED') {
+        throw new Error('[IntegrityLocalStoreV1] local COMMITTED promotion was not observable');
+      }
+      return this.mapTransition(committed);
+    });
+  }
+
+  recordDefinitiveRejection(
+    transitionId: string,
+    rejection: DefinitiveRejectionV1
+  ): IntegrityLocalTransitionRecordV1 {
+    this.assertOpen();
+    requireString(transitionId, 'transitionId');
+    requireString(rejection?.code, 'rejection.code');
+    if (
+      rejection.definitive !== true ||
+      rejection.transitionId !== transitionId ||
+      (rejection.authority !== 'SIGNER' && rejection.authority !== 'WITNESS')
+    ) {
+      throw new Error('[IntegrityLocalStoreV1] rejection is not a definitive transition-bound outcome');
+    }
+    const rejectionJson = canonicalizeIntegrityPayloadV1(rejection);
+
+    return this.transaction(() => {
+      const row = this.getTransition(transitionId);
+      if (!row) throw new Error('[IntegrityLocalStoreV1] rejected transition was not found');
+      if (
+        rejection.envelopeDigest !== row.envelope_digest ||
+        rejection.payloadDigest !== (JSON.parse(row.canonical_envelope) as IntegrityTransitionEnvelopeV1).payloadDigest
+      ) {
+        throw new Error('[IntegrityLocalStoreV1] rejection does not match the exact transition envelope');
+      }
+      if (row.state === 'REJECTED') {
+        if (row.rejection_json !== rejectionJson) {
+          throw new Error('[IntegrityLocalStoreV1] definitive rejection cannot be replaced');
+        }
+        return this.mapTransition(row);
+      }
+      if (row.state !== 'PREPARED' && row.state !== 'PENDING') {
+        throw new Error('[IntegrityLocalStoreV1] only unresolved transitions can be rejected');
+      }
+      this.db.prepare(
+        "UPDATE integrity_local_transitions SET state = 'REJECTED', rejection_json = ?, updated_at = ? WHERE transition_id = ? AND state IN ('PREPARED', 'PENDING')"
+      ).run(rejectionJson, Date.now(), transitionId);
+      const rejected = this.getTransition(transitionId);
+      if (!rejected || rejected.state !== 'REJECTED') {
+        throw new Error('[IntegrityLocalStoreV1] definitive rejection was not observable');
+      }
+      return this.mapTransition(rejected);
+    });
+  }
+
+  readUnresolvedTransition(): IntegrityLocalTransitionRecordV1 | null {
+    this.assertOpen();
+    const row = this.db.prepare(
+      "SELECT transition_id, state, canonical_envelope, envelope_digest, signer_proof_json, witness_receipt_json, rejection_json FROM integrity_local_transitions WHERE org_id = ? AND project_id = ? AND state IN ('PREPARED', 'PENDING') ORDER BY created_at ASC LIMIT 1"
+    ).get(this.tenant.orgId, this.tenant.projectId) as TransitionRow | undefined;
+    return row ? this.mapTransition(row) : null;
+  }
+
+  readPendingTransition(): IntegrityLocalTransitionRecordV1 | null {
+    this.assertOpen();
+    const row = this.db.prepare(
+      "SELECT transition_id, state, canonical_envelope, envelope_digest, signer_proof_json, witness_receipt_json, rejection_json FROM integrity_local_transitions WHERE org_id = ? AND project_id = ? AND state = 'PENDING' ORDER BY created_at ASC LIMIT 1"
+    ).get(this.tenant.orgId, this.tenant.projectId) as TransitionRow | undefined;
+    return row ? this.mapTransition(row) : null;
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+}
+
+/**
+ * Creates a tenant-scoped SQLite persistence adapter. The caller must obtain
+ * and validate the authenticated tenant identity before constructing it.
+ * The database handle is caller-owned; close() closes this adapter, not db.
+ */
+export function createSqliteIntegrityLocalStoreV1(
+  db: IntegritySqliteDatabaseV1,
+  tenant: TenantScopeV1,
+  initialCheckpoint: CheckpointV1
+): IntegrityLocalStoreV1 {
+  return new SqliteIntegrityLocalStoreV1(db, tenant, initialCheckpoint);
+}
