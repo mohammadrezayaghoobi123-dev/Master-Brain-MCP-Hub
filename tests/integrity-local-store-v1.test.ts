@@ -142,13 +142,36 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     }
   });
 
-  it('allows at most one unresolved transition for a tenant checkpoint', () => {
-    const { store } = createStore();
-    store.prepareTransition(envelope());
-    expect(() => store.prepareTransition(envelope({
-      transitionId: 'transition-0002',
-      next: { sequence: 1, digest: 'other-next' },
-    }))).toThrow(/unresolved transition/i);
+  it('enforces the unresolved-transition fence across independent SQLite connections', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-integrity-race-'));
+    const path = join(dir, 'integrity.sqlite');
+    try {
+      const firstDb = new Database(path);
+      firstDb.exec(`
+        CREATE TABLE dedup_scope (
+          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          bound_at INTEGER NOT NULL
+        );
+      `);
+      firstDb.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
+        tenant.orgId, tenant.projectId, Date.now()
+      );
+      const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
+      const secondDb = new Database(path);
+      databases.push(secondDb);
+      const second = createSqliteIntegrityLocalStoreV1(secondDb, tenant, genesis);
+      stores.push(first, second);
+
+      first.prepareTransition(envelope());
+      expect(() => second.prepareTransition(envelope({
+        transitionId: 'transition-0002',
+        next: { sequence: 1, digest: 'other-next' },
+      }))).toThrow(/unresolved transition/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('rejects stale predecessors and non-consecutive checkpoints', () => {
@@ -174,10 +197,15 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     expect(staged.state).toBe('PENDING');
     expect(staged.signerProof).toEqual(proofFor(intent));
     expect(store.readPendingTransition()).toEqual(staged);
+    expect(store.stageAuthorizedTransition(intent, proofFor(intent))).toEqual(staged);
+    expect(() => store.stageAuthorizedTransition(intent, {
+      ...proofFor(intent),
+      signature: 'different-signature',
+    })).toThrow(/cannot change signer proof/i);
   });
 
   it('promotes only an exact witness receipt and advances the checkpoint atomically', () => {
-    const { store } = createStore();
+    const { db, store } = createStore();
     const intent = envelope();
     store.prepareTransition(intent);
     store.stageAuthorizedTransition(intent, proofFor(intent));
@@ -187,6 +215,45 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     expect(store.readCommittedSnapshot().checkpoint).toEqual(intent.next);
     expect(store.readPendingTransition()).toBeNull();
     expect(store.promotePendingTransition(intent.transitionId, receiptFor(intent))).toEqual(committed);
+    expect(() => db.prepare(
+      'UPDATE integrity_local_events SET receipt_json = ? WHERE transition_id = ?'
+    ).run('{}', intent.transitionId)).toThrow(/append-only/i);
+    expect(() => db.prepare(
+      'DELETE FROM integrity_local_events WHERE transition_id = ?'
+    ).run(intent.transitionId)).toThrow(/append-only/i);
+  });
+
+  it('persists PENDING proof evidence across process-style reopen', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-integrity-pending-'));
+    const path = join(dir, 'integrity.sqlite');
+    try {
+      const firstDb = new Database(path);
+      firstDb.exec(`
+        CREATE TABLE dedup_scope (
+          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          bound_at INTEGER NOT NULL
+        );
+      `);
+      firstDb.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
+        tenant.orgId, tenant.projectId, Date.now()
+      );
+      const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
+      const intent = envelope();
+      first.prepareTransition(intent);
+      const pending = first.stageAuthorizedTransition(intent, proofFor(intent));
+      first.close();
+      firstDb.close();
+
+      const reopenedDb = new Database(path);
+      databases.push(reopenedDb);
+      const reopened = createSqliteIntegrityLocalStoreV1(reopenedDb, tenant, genesis);
+      stores.push(reopened);
+      expect(reopened.readPendingTransition()).toEqual(pending);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('retains PENDING and the prior checkpoint when a receipt does not match', () => {
