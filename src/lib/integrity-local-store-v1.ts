@@ -85,6 +85,11 @@ export interface DefinitiveRejectionV1 {
   definitive: true;
 }
 
+export type IntegrityTransitionLookupV1 =
+  | { state: 'ABSENT' }
+  | { state: 'COMMITTED'; receipt: WitnessReceiptV1 }
+  | { state: 'REJECTED'; rejection: DefinitiveRejectionV1 };
+
 export type IntegrityLocalTransitionStateV1 =
   | 'PREPARED'
   | 'PENDING'
