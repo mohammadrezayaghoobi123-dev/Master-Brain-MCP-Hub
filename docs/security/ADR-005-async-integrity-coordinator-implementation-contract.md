@@ -112,6 +112,7 @@ interface IntegrityTransitionEnvelopeV1 {
 interface SignerProofV1 {
   protocol: 'master-brain-integrity-v1';
   transitionId: string;
+  envelopeDigest: string;
   payloadDigest: string;
   signerKeyId: string;
   algorithm: string;
@@ -123,6 +124,7 @@ interface WitnessReceiptV1 {
   protocol: 'master-brain-integrity-v1';
   tenant: TenantScopeV1;
   transitionId: string;
+  envelopeDigest: string;
   payloadDigest: string;
   previous: CheckpointV1;
   next: CheckpointV1;
@@ -140,7 +142,7 @@ type TransitionLookupV1 =
 
 The canonical byte representation, digest domain, field ordering, string/number constraints, and versioning rules must be frozen in a shared fixture before provider-specific code is written. Hashing ordinary `JSON.stringify` output without a frozen canonicalization profile is not acceptable.
 
-The signer proof and witness receipt must bind the complete envelope, including protocol version, tenant scope, transition ID/type, predecessor, successor, payload digest, and evidence digest.
+The signer proof and witness receipt must bind the complete envelope through an `envelopeDigest`, including protocol version, tenant scope, transition ID/type, predecessor, successor, payload digest, and evidence digest. The proof and receipt must also expose the payload digest and transition ID for explicit equality checks.
 
 ### 4.2 Transition taxonomy
 
@@ -182,7 +184,7 @@ type AuthorityOutcome<T> =
       kind: 'UNKNOWN';
       transitionId: string;
       payloadDigest: string;
-      phase: 'SIGNER_AUTHORIZE' | 'WITNESS_ADVANCE' | 'WITNESS_LOOKUP';
+      phase: 'SIGNER_AUTHORIZE' | 'WITNESS_ADVANCE';
       recovery: 'QUERY_OR_RETRY_SAME_TRANSITION';
     }
   | {
@@ -206,6 +208,7 @@ Rules:
 - A write request that may have reached the signer or witness but has no definitive response is `UNKNOWN`, never `UNAVAILABLE` or `REJECTED`.
 - `UNAVAILABLE` is reserved for a request known not to have been dispatched, or for a failed read-only operation. If a write may have been dispatched, the result is `UNKNOWN`.
 - A local promotion failure after a confirmed witness advance is represented by `LocalPromotionUnknownV1`; the exact witness receipt must be replayed locally. It is not an authority rejection.
+- A failed read-only witness lookup does not resolve a prior UNKNOWN transition. The coordinator continues to report UNKNOWN, preserves the same pending evidence, and retries the lookup later.
 - A reused transition ID with a different payload digest is a definitive conflict and must not advance the checkpoint.
 - `CONFIRMED` is accepted only after exact tenant, transition ID, payload digest, predecessor, successor, signer proof, and witness receipt validation.
 
