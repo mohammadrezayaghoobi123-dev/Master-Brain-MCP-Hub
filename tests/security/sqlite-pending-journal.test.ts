@@ -662,7 +662,7 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       '    process.exit(1);',
       '  }',
       '});',
-    ].join('\\n'), 'utf8');
+    ].join('\n'), 'utf8');
 
     const spawnWriter = (mode: string) => {
       const child = spawn(
@@ -713,10 +713,10 @@ describe('SQLite PENDING journal durability and replay safety', () => {
     const first = spawnWriter('hold');
     const second = spawnWriter('normal');
     try {
-      await Promise.all([waitForMarker(first, 'READY\\n'), waitForMarker(second, 'READY\\n')]);
-      first.child.stdin.write('GO\\n');
-      await waitForMarker(first, 'INSERT_LOCKED\\n');
-      second.child.stdin.write('GO\\n');
+      await Promise.all([waitForMarker(first, 'READY\n'), waitForMarker(second, 'READY\n')]);
+      first.child.stdin.write('GO\n');
+      await waitForMarker(first, 'INSERT_LOCKED\n');
+      second.child.stdin.write('GO\n');
 
       const [firstExit, secondExit] = await Promise.all([
         once(first.child, 'close'),
@@ -724,8 +724,8 @@ describe('SQLite PENDING journal durability and replay safety', () => {
       ]);
       expect(firstExit[0], first.stderr).toBe(0);
       expect(secondExit[0], second.stderr).toBe(0);
-      expect(first.stdout).toContain('STAGE_OK\\n');
-      expect(second.stdout).toContain('STAGE_OK\\n');
+      expect(first.stdout).toContain('STAGE_OK\n');
+      expect(second.stdout).toContain('STAGE_OK\n');
     } finally {
       for (const writer of [first, second]) {
         if (writer.child.exitCode === null && writer.child.signalCode === null) {
