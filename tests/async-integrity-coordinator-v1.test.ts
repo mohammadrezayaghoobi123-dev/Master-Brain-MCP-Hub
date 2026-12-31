@@ -136,7 +136,14 @@ function signer(result: IntegrityAuthorityResultV1<SignerProofV1>): IntegritySig
   return { authorize: vi.fn(async () => result) };
 }
 function witness(result: IntegrityAuthorityResultV1<WitnessReceiptV1>): IntegrityWitnessV1 {
-  return { commit: vi.fn(async () => result) };
+  return {
+    getTransition: vi.fn(async () => ({
+      outcome: 'CONFIRMED' as const,
+      value: { state: 'ABSENT' as const },
+    })),
+    getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
+    commit: vi.fn(async () => result),
+  };
 }
 
 describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
@@ -368,6 +375,7 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
         })),
       };
       const witnessing: IntegrityWitnessV1 = {
+        getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async () => unknown('simulated lost witness response')),
       };
       const firstCoordinator = createAsyncIntegrityCoordinatorV1({
@@ -386,6 +394,7 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
 
       reopened = openBoundStore(path);
       const recoveredWitness: IntegrityWitnessV1 = {
+        getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value, persistedProof) => {
           expect(persistedProof).toEqual(proofForRealStore(value));
           return {
@@ -453,6 +462,7 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
         })),
       };
       const recoveredWitness: IntegrityWitnessV1 = {
+        getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: receiptForRealStore(value),
@@ -505,6 +515,7 @@ describe('AsyncIntegrityCoordinatorV1 local promotion crash recovery', () => {
         })),
       };
       const witnessing: IntegrityWitnessV1 = {
+        getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: receiptForRealStore(value),
@@ -528,6 +539,7 @@ describe('AsyncIntegrityCoordinatorV1 local promotion crash recovery', () => {
       reopened = openBoundStore(path);
       reopened.db.exec('DROP TRIGGER reject_coordinator_event');
       const recoveryWitness: IntegrityWitnessV1 = {
+        getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value, persistedProof) => {
           expect(persistedProof).toEqual(proofForRealStore(value));
           return {
@@ -629,6 +641,7 @@ describe('AsyncIntegrityCoordinatorV1 independent coordinator concurrency', () =
         }),
       };
       const sharedWitness: IntegrityWitnessV1 = {
+        getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: receiptForRealStore(value),
@@ -693,6 +706,7 @@ describe('AsyncIntegrityCoordinatorV1 competing transition admission', () => {
         })),
       };
       const sharedWitness: IntegrityWitnessV1 = {
+        getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async () => ({
           outcome: 'UNKNOWN' as const,
           reason: 'witness response is ambiguous',
@@ -784,6 +798,7 @@ describe('AsyncIntegrityCoordinatorV1 cross-connection identity collision', () =
         })),
       };
       const conflictingWitness = {
+        getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value: IntegrityTransitionEnvelopeV1) => ({
           outcome: 'CONFIRMED' as const,
           value: receiptForRealStore(value),
@@ -857,6 +872,77 @@ describe('AsyncIntegrityCoordinatorV1 unavailable dispatch disposition', () => {
     expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'WITNESS' });
     expect(current()?.state).toBe('PENDING');
     expect(store.recordDefinitiveRejection).not.toHaveBeenCalled();
+    expect(store.promotePendingTransition).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('AsyncIntegrityCoordinatorV1 witness transition lookup', () => {
+  it('promotes the exact receipt returned by read-only lookup without issuing another witness commit', async () => {
+    const { store } = makeStore('PENDING');
+    const commit = vi.fn(async () => unknown('commit must not be called after a confirmed lookup'));
+    const witnessing: IntegrityWitnessV1 = {
+      getTransition: vi.fn(async () => ({
+        outcome: 'CONFIRMED' as const,
+        value: { state: 'COMMITTED' as const, receipt },
+      })),
+      commit,
+    };
+    const coordinator = createAsyncIntegrityCoordinatorV1({
+      store,
+      signer: signer(confirmedSigner),
+      witness: witnessing,
+    });
+
+    const result = await coordinator.recover();
+
+    expect(result?.outcome).toBe('COMMITTED');
+    expect(witnessing.getTransition).toHaveBeenCalledWith(tenant, envelope.transitionId);
+    expect(commit).not.toHaveBeenCalled();
+    expect(store.promotePendingTransition).toHaveBeenCalledWith(envelope.transitionId, receipt);
+  });
+
+  it('keeps PENDING unresolved when the read-only witness lookup is unavailable', async () => {
+    const { store, current } = makeStore('PENDING');
+    const witnessing: IntegrityWitnessV1 = {
+      getTransition: vi.fn(async () => unavailable('lookup unavailable')),
+      commit: vi.fn(async () => confirmedWitness),
+    };
+    const coordinator = createAsyncIntegrityCoordinatorV1({
+      store,
+      signer: signer(confirmedSigner),
+      witness: witnessing,
+    });
+
+    const result = await coordinator.recover();
+
+    expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'WITNESS' });
+    expect(current()?.state).toBe('PENDING');
+    expect(witnessing.commit).not.toHaveBeenCalled();
+    expect(store.promotePendingTransition).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when lookup returns a receipt for another transition', async () => {
+    const { store, current } = makeStore('PENDING');
+    const wrongReceipt = { ...receipt, transitionId: 'different-transition' };
+    const witnessing: IntegrityWitnessV1 = {
+      getTransition: vi.fn(async () => ({
+        outcome: 'CONFIRMED' as const,
+        value: { state: 'COMMITTED' as const, receipt: wrongReceipt },
+      })),
+      commit: vi.fn(async () => confirmedWitness),
+    };
+    const coordinator = createAsyncIntegrityCoordinatorV1({
+      store,
+      signer: signer(confirmedSigner),
+      witness: witnessing,
+    });
+
+    const result = await coordinator.recover();
+
+    expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'WITNESS' });
+    expect(current()?.state).toBe('PENDING');
+    expect(witnessing.commit).not.toHaveBeenCalled();
     expect(store.promotePendingTransition).not.toHaveBeenCalled();
   });
 });
