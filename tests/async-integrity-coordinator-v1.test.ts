@@ -129,6 +129,7 @@ const unknown = (reason = 'response timed out'): IntegrityAuthorityResultV1<neve
 const unavailable = (reason = 'authority unavailable'): IntegrityAuthorityResultV1<never> => ({
   outcome: 'UNAVAILABLE',
   reason,
+  requestDisposition: 'NOT_DISPATCHED',
 });
 
 function signer(result: IntegrityAuthorityResultV1<SignerProofV1>): IntegritySignerV1 {
