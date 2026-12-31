@@ -12,7 +12,7 @@ The CI workflow checks out immutable revisions:
 
 - Hub: the revision under test.
 - The-Brain: c849dfd68b5c3d2c7a6399d330a79e6324bfcbea (PR #16 candidate).
-- Master_Brain: 9f161ef1344c2b8ac32922844881cef60f98d664 (PR #78 candidate).
+- Master_Brain: ef0f0c9f4841edf38bd7bb47496b617d9fcabdfc (PR #84 candidate; Stage 1 tenant database isolation).
 
 Changing a pin requires a separate reviewable change and successful exact-SHA CI for the replacement revision.
 
@@ -22,7 +22,7 @@ The same Hub BrainClient exercises both backend implementations for:
 
 - authenticated server-derived service identity;
 - caller-supplied tenant headers cannot override the configured identity;
-- idempotent create replay and conflicting payload rejection;
+- idempotent create replay and conflicting-payload rejection;
 - read-only operation resolution;
 - atomic negative terminalization and stable fence replay;
 - verified positive receipts;
@@ -33,7 +33,7 @@ The same Hub BrainClient exercises both backend implementations for:
 
 The-Brain uses organization/project-scoped persistence and a server-provisioned service principal. CI starts two service principals against one isolated SQLite database and verifies that the same operation ID remains isolated across their distinct organization/project scopes.
 
-Master_Brain's current infra API uses one configured service identity per deployment and its current BrainEntry tables are not record-level organization/project scoped. CI therefore verifies its deployment identity and shared HTTP operation semantics only. This is not evidence of multi-tenant isolation for Master_Brain.
+Master_Brain Stage 1 now stores organization/project scope on all five persistent tables and enforces it with PostgreSQL FORCE ROW LEVEL SECURITY and transaction-local scope context. The service still resolves exactly one configured organization/project identity per deployment. It is not a shared-process multi-tenant service, and the conformance suite must not claim otherwise. The dedicated Master_Brain runtime CI independently exercises fresh-schema and legacy-migration RLS behavior.
 
 The Hub's local SQLite dedup store is a client-side coordination boundary. Its tenant-binding tests verify that a persistent dedup database cannot silently switch to a different Backend organization/project identity.
 
