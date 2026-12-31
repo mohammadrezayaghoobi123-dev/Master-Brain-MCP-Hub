@@ -1,0 +1,315 @@
+# ADR-005: Async Integrity Coordinator v1 — Implementation Contract
+
+- Status: Proposed implementation contract; not approved for runtime rollout
+- Date: 2026-12-31
+- Scope: Auto-Memory persistent deduplication, SQLite integrity, and external signer/witness orchestration
+- Related: ADR-001, ADR-002, ADR-003, ADR-004
+
+## 1. Purpose
+
+Turn ADR-004's required asynchronous application boundary into a versioned, testable implementation contract before any Production caller is refactored.
+
+The current `DedupStore` remains a synchronous local SQLite abstraction. It is not an external integrity authority. The proposed `AsyncIntegrityCoordinatorV1` is an application-level orchestrator that combines:
+
+- authenticated Backend tenant identity;
+- a short-transaction local SQLite adapter;
+- a separately qualified policy signer;
+- a separately qualified monotonic witness; and
+- explicit recovery and observability.
+
+This ADR defines interfaces and state semantics only. It does not select or provision a provider, change runtime code, alter a database schema, create secrets, or authorize deployment.
+
+## 2. Non-negotiable invariants
+
+1. No signer or witness network call occurs while a SQLite transaction is open.
+2. No protected Brain write is dispatched until the required pre-dispatch local transition and external witness transition are both confirmed.
+3. Local business state is never promoted to COMMITTED before the exact authenticated witness receipt is verified.
+4. A timeout, reset, malformed response, process interruption, or lost acknowledgement after a request may have been dispatched is UNKNOWN, not REJECTED.
+5. Every retry uses the same tenant, transition ID, transition type, predecessor checkpoint, canonical payload bytes, and payload digest.
+6. Reusing a transition ID with a different payload is a terminal conflict; it is never treated as a new attempt.
+7. At most one unresolved transition is allowed per tenant checkpoint. No later protected transition may pass an unresolved predecessor.
+8. A witness/local checkpoint mismatch, missing pending evidence, invalid proof, unsupported protocol version, or unavailable authority fails closed.
+9. Backend operation receipts and terminalization fences remain the authority for whether a Brain write was stored. The integrity witness does not replace Backend persistence authority.
+10. Production never silently falls back to MemoryDedupStore when integrity enforcement is required.
+
+## 3. Trust boundaries and components
+
+### 3.1 Application boundary
+
+`AsyncIntegrityCoordinatorV1` is the only application-facing entry point for integrity-protected operations. Callers must not compose raw local store methods and remote authority calls independently.
+
+### 3.2 Local SQLite adapter
+
+`IntegrityLocalStoreV1` performs only short, synchronous local transactions. It owns durable tenant scope, the committed checkpoint, the pending transition envelope, protected rows, and local audit evidence.
+
+It must expose transactional primitives rather than call remote services. No adapter callback may perform network I/O.
+
+### 3.3 Policy signer
+
+The signer authorizes a specific transition envelope under independently enforced policy. The application must not possess unrestricted private signing material or a generic-sign capability.
+
+### 3.4 Monotonic witness
+
+The witness authenticates and durably compare-and-swaps a tenant checkpoint. It must be outside the SQLite host's rollback domain and separately administered from the application. A second Worker or Durable Object in the same unqualified account is not accepted as proof of independence.
+
+### 3.5 Backend
+
+The Backend remains authoritative for Brain operation outcomes. Positive receipts and negative terminalization fences must be validated and bound into the appropriate transition evidence. A read-only `found:false` response is never a terminalization proof.
+
+## 4. Versioned contracts
+
+### 4.1 Canonical transition envelope
+
+Every state-changing operation is represented by one immutable envelope:
+
+```ts
+interface IntegrityTransitionEnvelopeV1 {
+  protocol: 'master-brain-integrity-v1';
+  tenant: { orgId: string; projectId: string };
+  transitionId: string;
+  transitionType: IntegrityTransitionTypeV1;
+  previous: { sequence: number; digest: string };
+  next: { sequence: number; digest: string };
+  payloadDigest: string;
+  evidenceDigest: string;
+}
+```
+
+The canonical byte representation, digest domain, field ordering, string/number constraints, and versioning rules must be frozen in a shared fixture before provider-specific code is written. Hashing ordinary `JSON.stringify` output without a frozen canonicalization profile is not acceptable.
+
+The signer proof and witness receipt must bind the complete envelope, including protocol version, tenant scope, transition ID/type, predecessor, successor, payload digest, and evidence digest.
+
+### 4.2 Transition taxonomy
+
+The v1 transition type set is closed and versioned:
+
+- `TENANT_ADMITTED`: first admission of one authenticated org/project scope, including the schema manifest and legacy-state eligibility.
+- `CLAIM_RESERVED`: create a PENDING Auto-Memory reservation.
+- `UNKNOWN_QUARANTINED`: move the matching owner reservation to durable UNKNOWN before a Brain write may be dispatched.
+- `CLAIM_RELEASED`: release a matching PENDING reservation when no external write could have been dispatched.
+- `UNKNOWN_REVERTED`: revert a matching UNKNOWN reservation only with explicit proof that the request was not dispatched.
+- `ENTRY_COMMITTED`: promote a matching UNKNOWN reservation after a validated positive Backend receipt, or record an explicitly authorized manual committed entry.
+- `UNKNOWN_RECONCILED_NOT_STORED`: release UNKNOWN only with a validated Backend terminalization fence bound to the same operation ID.
+- `UNKNOWN_RECONCILED_STORED`: commit UNKNOWN only with a validated positive Backend operation receipt and matching content hash.
+- `EXPIRED_BATCH_PURGED`: purge a deterministic, explicitly enumerated batch of eligible expired rows; UNKNOWN rows are never eligible.
+- `OPERATOR_STORED_RESOLUTION`: record a manual positive resolution with authenticated tenant, operator identity, and evidence.
+- `SCHEMA_UPGRADED`: change the authenticated schema/trigger manifest through a separately reviewed migration.
+
+Protected reads (`has`, `status`, metrics, lists, reconciliation eligibility, and status reporting) are not state transitions, but they must be backed by a current verified checkpoint before they influence a protected write or operator decision.
+
+### 4.3 Typed authority outcomes
+
+All authority operations return a discriminated outcome. Callers must not reduce these cases to a boolean or generic exception.
+
+```ts
+type AuthorityOutcome<T> =
+  | {
+      kind: 'CONFIRMED';
+      transitionId?: string;
+      payloadDigest?: string;
+      value: T;
+    }
+  | {
+      kind: 'REJECTED';
+      transitionId?: string;
+      code: string;
+      definitive: true;
+    }
+  | {
+      kind: 'UNKNOWN';
+      transitionId: string;
+      payloadDigest: string;
+      phase: 'SIGNER' | 'WITNESS_ADVANCE' | 'LOCAL_PROMOTION';
+      recovery: 'QUERY_SAME_TRANSITION';
+    }
+  | {
+      kind: 'UNAVAILABLE';
+      authority: 'SIGNER' | 'WITNESS';
+      requestDisposition: 'NOT_DISPATCHED' | 'READ_ONLY' | 'POSSIBLY_DISPATCHED';
+    };
+```
+
+Rules:
+
+- `REJECTED` is allowed only when the authority provides a definitive authenticated response proving that the witness did not advance.
+- A write request that may have reached the witness but has no definitive response is `UNKNOWN`, never `UNAVAILABLE` or `REJECTED`.
+- `UNAVAILABLE` on a read-only checkpoint request blocks the protected operation. For a write request, `POSSIBLY_DISPATCHED` maps to `UNKNOWN`.
+- A reused transition ID with a different payload digest is a definitive conflict and must not advance the checkpoint.
+- `CONFIRMED` is accepted only after exact tenant, transition ID, payload digest, predecessor, successor, signer proof, and witness receipt validation.
+
+### 4.4 Authority port
+
+The provider adapter must implement only these vendor-neutral operations:
+
+```ts
+interface IntegrityAuthorityV1 {
+  readCheckpoint(tenant: TenantScopeV1): Promise<AuthorityOutcome<CheckpointV1>>;
+  authorizeTransition(
+    envelope: IntegrityTransitionEnvelopeV1,
+    evidence: AuthorizationEvidenceV1,
+  ): Promise<AuthorityOutcome<SignerProofV1>>;
+  advanceCheckpoint(
+    envelope: IntegrityTransitionEnvelopeV1,
+    proof: SignerProofV1,
+  ): Promise<AuthorityOutcome<WitnessReceiptV1>>;
+  getTransition(
+    tenant: TenantScopeV1,
+    transitionId: string,
+  ): Promise<AuthorityOutcome<TransitionLookupV1>>;
+}
+```
+
+These names are interface requirements, not existing provider APIs. The adapter must validate response authentication and schema before returning `CONFIRMED`.
+
+## 5. Local persistence contract
+
+The local adapter must provide short transactional operations equivalent to:
+
+- `readCommittedSnapshot()`: returns tenant scope, schema manifest, committed sequence/digest, and protected state.
+- `prepareTransition(intent)`: durably records the exact transition ID and immutable canonical payload as non-business-visible intent.
+- `stageAuthorizedTransition(envelope, signerProof)`: atomically records the complete candidate, predecessor, signer proof, and PENDING status.
+- `promotePendingTransition(transitionId, witnessReceipt)`: atomically applies the candidate, appends the authenticated event/receipt, advances the local committed checkpoint, and marks the transition COMMITTED.
+- `recordDefinitiveRejection(transitionId, rejection)`: records an authenticated no-advance rejection without changing committed business state.
+- `readPendingTransition()`: returns the exact pending envelope and proof for recovery.
+- `close()`: closes local resources without discarding pending evidence.
+
+The PREPARED intent is not committed business state and must never be exposed as such. It exists so a process restart can recover the same transition ID and byte-identical payload if it stops before signer authorization or local PENDING staging. The intent must be immutable once created; a conflicting payload under the same ID fails closed.
+
+No local adapter operation may silently create a replacement transition when a pending or prepared transition already exists.
+
+## 6. Coordinator protocol
+
+### 6.1 Admission and verified reads
+
+1. Obtain authenticated Backend `identity()`.
+2. Validate org/project identity and schema version.
+3. Open/admit the tenant-bound local store using the existing fail-closed lifecycle.
+4. Read the authenticated witness checkpoint.
+5. Compare local committed checkpoint and schema manifest to the witness.
+6. If a PREPARED or PENDING transition exists, recover it before exposing protected state.
+7. Only then return a verified snapshot with checkpoint sequence, digest, and verification time.
+
+A cached status may be exposed only with an explicit non-authoritative marker, checkpoint, and freshness timestamp. Cached data must never authorize a protected mutation or Brain write.
+
+### 6.2 New transition
+
+1. Serialize the operation within the coordinator instance; enforce one unresolved transition per tenant in the local store.
+2. Read and authenticate the witness checkpoint; compare it with the local committed checkpoint.
+3. Build the candidate and immutable canonical envelope using the exact predecessor.
+4. Persist PREPARED intent locally in a short SQLite transaction.
+5. Request signer authorization outside SQLite.
+6. On definitive signer rejection, record the rejection and leave committed state unchanged. On ambiguous signer outcome, retain PREPARED and query/retry the same ID and payload.
+7. Persist the complete authorized candidate as PENDING in one local SQLite transaction.
+8. Request witness compare-and-swap outside SQLite.
+9. On exact authenticated witness confirmation, promote locally in one SQLite transaction and return CONFIRMED.
+10. On definitive no-advance rejection, record REJECTED and preserve the prior committed state.
+11. On ambiguous outcome or possible dispatch, retain PENDING and return UNKNOWN. Do not create a new transition ID.
+
+### 6.3 Recovery
+
+For the exact stored transition ID:
+
+- If the witness reports the exact transition committed and the receipt matches the envelope, promote the same local candidate.
+- If the witness reports no transition and the predecessor remains current, retry the same compare-and-swap with byte-identical payload and proof.
+- If the witness reports a conflicting transition, stale predecessor, sequence gap, or different payload digest, fail closed.
+- If the witness advanced but local pending evidence is missing or invalid, fail closed and require an explicit audited recovery procedure. Never roll the witness backward.
+- If the witness is unavailable, retain pending evidence and block protected operations.
+
+### 6.4 Retry and cancellation
+
+An `AbortSignal` may stop the caller from waiting, but it cannot convert a dispatched remote operation into a rejection. Cancellation after possible dispatch returns UNKNOWN and leaves durable recovery evidence.
+
+Retries must use the original transition ID and canonical payload bytes. A new ID is permitted only after the previous transition has a definitive no-advance result and a new candidate has been built from the latest verified predecessor.
+
+## 7. Required caller migration
+
+The refactor is complete only when every protected caller uses the coordinator:
+
+| Caller | Required change |
+|---|---|
+| `AutoMemoryMiddleware.processInteraction()` | Await claim, UNKNOWN quarantine, commit, release/revert, and protected status. Never dispatch `brain.save()` before confirmed pre-dispatch quarantine. |
+| Middleware maintenance timer | Replace synchronous purge/metrics with async coordinator maintenance. Start only after tenant admission. Serialize overlapping runs and use a deterministic batch transition. |
+| `getStatus()` and observability | Return verified checkpoint/freshness or explicitly non-authoritative cached values; never imply current integrity without a witness read. |
+| Operator CLI | Await authenticated identity, verified checkpoint, and witnessed operator resolution before reads or writes. |
+| Startup | Do not expose protected operations until tenant admission and checkpoint verification succeed. |
+| Shutdown/cancellation | Preserve PREPARED/PENDING evidence; never infer rejection from interrupted I/O. |
+| Reconciliation | Preserve Backend positive receipt and negative terminalization fence semantics; bind evidence to the same operation ID and content hash. |
+
+A partial migration that leaves a synchronous protected caller able to bypass the coordinator is not acceptable.
+
+## 8. Maintenance and concurrency
+
+- A maintenance invocation is single-flight within one process.
+- Cross-process serialization is enforced by SQLite's short local write transaction plus the witness compare-and-swap; an in-process mutex alone is insufficient.
+- Expiry purge is a deterministic batch with an explicit sorted member set and digest. UNKNOWN rows are excluded by invariant, not by caller convention alone.
+- Maintenance never runs before authenticated tenant admission or while a transition is unresolved.
+- A timer failure is observable and fail-closed; it must not fall back to the old synchronous purge path.
+- Shutdown stops new maintenance work and leaves unresolved evidence intact.
+
+## 9. Observability contract
+
+The status surface may report:
+
+- `integrityMode`: `LOCAL_ONLY`, `WITNESSED`, `DEGRADED`, or `UNVERIFIED`;
+- tenant scope verification state (never expose credentials);
+- committed checkpoint sequence and digest prefix;
+- pending transition ID and phase (never expose owner tokens or secrets);
+- last successful witness verification timestamp;
+- authority availability and last error category;
+- whether metrics are authoritative or cached.
+
+`WITNESSED` is allowed only after a current authenticated checkpoint comparison. A local SQLite success or green unit suite is not sufficient.
+
+## 10. Adversarial acceptance matrix
+
+Before enabling the witnessed path, tests must exercise the real local adapter and a hostile authority test service:
+
+1. No signer/witness call while a SQLite transaction is open.
+2. Brain save is never dispatched when tenant admission, checkpoint verification, or UNKNOWN quarantine is not confirmed.
+3. Same transition ID and byte-identical payload replay is idempotent.
+4. Same transition ID with a different payload digest is rejected.
+5. Signer rejection leaves committed state unchanged.
+6. Signer timeout after possible dispatch recovers with the same ID.
+7. Witness timeout before CAS is safely retried with the same ID.
+8. Witness timeout after CAS recovers the exact receipt and promotes locally.
+9. Local promotion failure after witness advance retains PENDING and recovers only from the exact receipt.
+10. Witness checkpoint mismatch blocks every protected read and write.
+11. Witness unavailable blocks claim, quarantine, commit, release, revert, purge, reconciliation, and operator resolution.
+12. Two processes racing from one predecessor produce at most one accepted witness transition.
+13. A losing process cannot overwrite or erase the winning transition evidence.
+14. Process termination before/after PREPARED, signer authorization, PENDING commit, witness CAS, and local promotion is recoverable or fail-closed.
+15. Cancellation after possible dispatch remains UNKNOWN.
+16. Maintenance does not overlap, bypass tenant admission, or purge UNKNOWN.
+17. CLI cannot read or mutate before authenticated tenant binding and checkpoint verification.
+18. Cached status is clearly marked non-authoritative and cannot authorize a write.
+19. Legacy/unscoped databases and unsupported schema versions fail closed without inferred tenant adoption.
+20. Production refuses MemoryDedupStore when witnessed integrity is required.
+21. Backend `found:false` without a terminalization fence cannot release UNKNOWN.
+22. Positive Backend receipt with a mismatched operation ID or content hash cannot commit UNKNOWN.
+23. Key rotation and revocation preserve historical proof verification and fail closed on unknown key versions.
+24. Witness backup/restore, failover, and administrator recovery cannot move the accepted checkpoint backward.
+
+The suite must include exact provider integration tests once a provider is qualified. Test doubles alone do not establish provider independence or monotonic durability.
+
+## 11. Migration and rollout gates
+
+1. Keep the existing synchronous local-only path explicitly labeled `LOCAL_ONLY`; never describe it as externally witnessed.
+2. Introduce the v1 types and deterministic contract fixtures without changing Production behavior.
+3. Implement and test the local PREPARED/PENDING/recovery adapter behind a separate isolated Draft PR.
+4. Implement a deterministic hostile authority test service and complete the adversarial matrix.
+5. Complete provider qualification under ADR-003, including independent administration, signer authorization, monotonicity, backup/restore, revocation, and cost/account constraints.
+6. Only then implement provider adapters and refactor all callers behind an explicit feature gate.
+7. Run exact-pair Backend tests, cross-repository conformance, all Node quality jobs, native SQLite tests, crash/replay tests, and hostile provider integration on one immutable exact SHA.
+8. Do not enable Production enforcement until a separate review confirms all acceptance gates and the user explicitly authorizes the deployment plan.
+
+## 12. Open decisions and current disposition
+
+- Canonicalization profile and shared cross-language test vectors: **PROPOSED / TO FREEZE**.
+- Stable transition-ID derivation for maintenance and schema migration: **PROPOSED / TO FREEZE**.
+- Local PREPARED/PENDING schema and migration: **NOT IMPLEMENTED**.
+- `AsyncIntegrityCoordinatorV1` and authority adapter: **NOT IMPLEMENTED**.
+- Full caller refactor: **NOT IMPLEMENTED**.
+- Independent signer and monotonic witness provider: **BLOCKED** under ADR-003.
+- Production integrity enforcement: **NOT IMPLEMENTED / NOT PROVEN**.
+
+This ADR is a versioned implementation proposal only. It changes no runtime code, public API, database schema, secret, CI workflow, cloud resource, Main branch, or Production system. It does not authorize billing, merge, or deployment.
