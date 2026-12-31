@@ -384,7 +384,7 @@ The suite must include exact provider integration tests once a provider is quali
 - Canonicalization profile and shared cross-language test vectors: **SPECIFIED AND EXACT-HEAD CI VERIFIED IN DRAFT PR #132; NOT MERGED / NOT APPROVED FOR PROVIDER USE**.
 - Stable transition-ID derivation for maintenance and schema migration: **PROPOSED / TO FREEZE**.
 - Initial SQLite PREPARED/PENDING transition-journal and checkpoint foundation: **IMPLEMENTED IN DRAFT PR #133; EXACT-HEAD CI SUCCESS; NOT MERGED**. Complete protected-state snapshot, schema manifest, legacy migration, and caller integration: **NOT COMPLETE**.
-- `AsyncIntegrityCoordinatorV1` and authority adapter: **NOT IMPLEMENTED**.
+- `AsyncIntegrityCoordinatorV1`: **PARTIALLY IMPLEMENTED IN DRAFT PR #134** (exact HEAD `2c23c935a96554a1a2d4ae367b4a01e2073046e4`; based on PR #133). The implementation covers durable PREPARED/PENDING orchestration, typed UNKNOWN/UNAVAILABLE/REJECTED outcomes, exact-envelope recovery, local promotion handling, and multi-connection SQLite tests. It does **not** yet satisfy this ADR's complete authority port: authenticated `readCheckpoint`, read-only `getTransition`, `AuthorizationEvidenceV1` binding, provider response authentication/cryptographic verification, and full admission/reconciliation/maintenance integration remain **NOT IMPLEMENTED**. This is a partial implementation, not contract completion.
 - Full caller refactor: **NOT IMPLEMENTED**.
 - Independent signer and monotonic witness provider: **BLOCKED** under ADR-003.
 - Production integrity enforcement: **NOT IMPLEMENTED / NOT PROVEN**.
