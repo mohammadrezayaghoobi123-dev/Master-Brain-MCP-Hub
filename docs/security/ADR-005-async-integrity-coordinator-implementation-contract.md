@@ -250,6 +250,8 @@ The local adapter must provide short transactional operations equivalent to:
 
 The PREPARED intent is not committed business state and must never be exposed as such. It exists so a process restart can recover the same transition ID and byte-identical payload if it stops before signer authorization or local PENDING staging. The intent must be immutable once created; a conflicting payload under the same ID fails closed.
 
+The initial journal/checkpoint foundation is implemented in Draft PR #133 (`security/integrity-local-store-v1-20261231`, exact-head CI run `53024092565` SUCCESS on `8ca6156e7bece1243b980919995103f22f24c76f`). It verifies the pre-existing authenticated `dedup_scope`, persists immutable PREPARED/PENDING evidence, enforces one unresolved transition, and atomically promotes a matching receipt. This foundation does not yet provide the complete protected business-state snapshot, schema manifest, legacy migration, or caller integration required by this contract; it remains unmerged and must not be treated as Production-ready.
+
 No local adapter operation may silently create a replacement transition when a pending or prepared transition already exists.
 
 ## 6. Coordinator protocol
@@ -381,7 +383,7 @@ The suite must include exact provider integration tests once a provider is quali
 
 - Canonicalization profile and shared cross-language test vectors: **SPECIFIED AND EXACT-HEAD CI VERIFIED IN DRAFT PR #132; NOT MERGED / NOT APPROVED FOR PROVIDER USE**.
 - Stable transition-ID derivation for maintenance and schema migration: **PROPOSED / TO FREEZE**.
-- Local PREPARED/PENDING schema and migration: **NOT IMPLEMENTED**.
+- Initial SQLite PREPARED/PENDING transition-journal and checkpoint foundation: **IMPLEMENTED IN DRAFT PR #133; EXACT-HEAD CI SUCCESS; NOT MERGED**. Complete protected-state snapshot, schema manifest, legacy migration, and caller integration: **NOT COMPLETE**.
 - `AsyncIntegrityCoordinatorV1` and authority adapter: **NOT IMPLEMENTED**.
 - Full caller refactor: **NOT IMPLEMENTED**.
 - Independent signer and monotonic witness provider: **BLOCKED** under ADR-003.
