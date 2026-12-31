@@ -37,6 +37,12 @@ if (required && targets.length !== requiredTargets.length) {
   throw new Error('Unexpected cross-repository conformance target count');
 }
 
+if (targets.length === 0) {
+  describe.skip('Cross-repository Brain contract conformance (external services not configured)', () => {
+    it('requires BRAIN_CONFORMANCE_TARGETS to run the external integration suite', () => {});
+  });
+}
+
 function operationId(): string {
   return `contract-conformance-${randomBytes(16).toString('hex')}`;
 }
