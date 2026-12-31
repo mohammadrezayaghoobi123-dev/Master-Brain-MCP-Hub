@@ -55,11 +55,11 @@ jobs:
           path: backend
           persist-credentials: false
 
-      - name: Checkout pinned Master_Brain PR #87 candidate
+      - name: Checkout pinned Master_Brain PR #92 candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/Master_Brain
-          ref: 7a513895f1127012ff80b530ac5180e64a086690
+          ref: 82f917153a353bd31d3b9478e565431d09fbeb10
           path: master-brain
           persist-credentials: false
 
