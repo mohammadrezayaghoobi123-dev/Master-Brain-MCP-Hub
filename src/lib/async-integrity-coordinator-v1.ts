@@ -224,7 +224,7 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
           outcome: checkpointResult.outcome === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'UNKNOWN',
           phase: 'WITNESS',
           transitionId,
-          reason: checkpointResult.reason,
+          reason: checkpointResult.outcome === 'REJECTED' ? 'read-only checkpoint lookup returned a rejection' : checkpointResult.reason,
         };
       }
       let localCheckpoint: CheckpointV1;
