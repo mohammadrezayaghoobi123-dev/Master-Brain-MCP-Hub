@@ -1,0 +1,52 @@
+{
+  "contractId": "master-brain-http-contract",
+  "contractVersion": "1.0.0",
+  "identity": {
+    "endpoint": "GET /api/brain/identity",
+    "identityVersion": 1,
+    "role": "service",
+    "authority": "server-configured",
+    "requiredFields": ["orgId", "projectId"]
+  },
+  "entry": {
+    "createEndpoint": "POST /api/brain/entries",
+    "idempotencyHeader": "Idempotency-Key",
+    "operationId": {
+      "minLength": 1,
+      "maxLength": 255,
+      "printableAsciiWithoutSpaces": true
+    }
+  },
+  "resolution": {
+    "endpoint": "POST /api/brain/operations/resolve",
+    "missingReceipt": { "found": false },
+    "readOnly": true,
+    "missingReceiptIsNotTerminalProof": true
+  },
+  "terminalization": {
+    "endpoint": "POST /api/brain/operations/terminalize",
+    "negativeReceiptRequires": ["operationId", "found=false", "terminalized=true", "fenceId", "terminalizedAt"],
+    "positiveReceiptRequires": ["operationId", "found=true", "entry", "status"],
+    "mustSerializeWithCreate": true,
+    "fenceReplayIsStable": true
+  },
+  "tombstone": {
+    "deleteEndpoint": "DELETE /api/brain/entries/{id}",
+    "resolveCode": "IDEMPOTENCY_RESULT_TOMBSTONED",
+    "mustNotReplayDeletedEntry": true
+  },
+  "implementations": {
+    "the-brain": {
+      "scopeModel": "org-project",
+      "isolation": "record-level organization and project scope derived from server-side service principal"
+    },
+    "master-brain-infra": {
+      "scopeModel": "deployment",
+      "isolation": "single configured service identity per deployment; current schema is not a multi-tenant record-level store"
+    },
+    "master-brain-mcp-hub": {
+      "scopeModel": "client-local-dedup",
+      "isolation": "persistent local dedup state is bound to the authenticated Backend orgId and projectId"
+    }
+  }
+}
