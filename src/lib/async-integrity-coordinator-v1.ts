@@ -72,15 +72,15 @@ function safeReason(error: unknown): string {
   return 'authority operation failed without a usable diagnostic';
 }
 
-function isSignerRejection(rejection: DefinitiveRejectionV1, transitionId: string): boolean {
-  return rejection?.authority === 'SIGNER'
-    && rejection.transitionId === transitionId
-    && rejection.definitive === true;
-}
-
-function isWitnessRejection(rejection: DefinitiveRejectionV1, transitionId: string): boolean {
-  return rejection?.authority === 'WITNESS'
-    && rejection.transitionId === transitionId
+function isBoundRejection(
+  rejection: DefinitiveRejectionV1,
+  authority: 'SIGNER' | 'WITNESS',
+  transition: IntegrityLocalTransitionRecordV1
+): boolean {
+  return rejection?.authority === authority
+    && rejection.transitionId === transition.envelope.transitionId
+    && rejection.envelopeDigest === transition.envelopeDigest
+    && rejection.payloadDigest === transition.envelope.payloadDigest
     && rejection.definitive === true;
 }
 
@@ -103,7 +103,7 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
     const existing = this.inFlight.get(transitionId);
     if (existing) return existing;
 
-    const pending = operation().finally(() => {
+    const pending = Promise.resolve().then(operation).finally(() => {
       if (this.inFlight.get(transitionId) === pending) this.inFlight.delete(transitionId);
     });
     this.inFlight.set(transitionId, pending);
@@ -111,9 +111,11 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
   }
 
   execute(envelope: IntegrityTransitionEnvelopeV1): Promise<AsyncIntegrityCoordinatorResultV1> {
-    return this.runOnce(envelope.transitionId, async () => {
+    return Promise.resolve().then(() => {
+      // Validate identity in the durable store before coalescing by transition ID.
+      // A concurrent request cannot hide same-ID/different-envelope reuse.
       const prepared = this.store.prepareTransition(envelope);
-      return this.advance(prepared);
+      return this.runOnce(envelope.transitionId, () => this.advance(prepared));
     });
   }
 
@@ -166,7 +168,7 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
         };
       }
       if (signerResult.outcome === 'REJECTED') {
-        if (!isSignerRejection(signerResult.rejection, transitionId)) {
+        if (!isBoundRejection(signerResult.rejection, 'SIGNER', transition)) {
           return {
             outcome: 'UNKNOWN',
             phase: 'SIGNER',
@@ -174,8 +176,12 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
             reason: 'signer rejection did not prove a definitive rejection for this transition',
           };
         }
-        transition = this.store.recordDefinitiveRejection(transitionId, signerResult.rejection);
-        return { outcome: 'REJECTED', transition, rejection: signerResult.rejection };
+        try {
+          transition = this.store.recordDefinitiveRejection(transitionId, signerResult.rejection);
+          return { outcome: 'REJECTED', transition, rejection: signerResult.rejection };
+        } catch (error) {
+          return { outcome: 'UNKNOWN', phase: 'SIGNER', transitionId, reason: safeReason(error) };
+        }
       }
 
       try {
@@ -221,7 +227,7 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
     }
 
     if (witnessResult.outcome === 'REJECTED') {
-      if (!isWitnessRejection(witnessResult.rejection, transitionId)) {
+      if (!isBoundRejection(witnessResult.rejection, 'WITNESS', transition)) {
         return {
           outcome: 'UNKNOWN',
           phase: 'WITNESS',
@@ -229,8 +235,12 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
           reason: 'witness rejection did not prove a definitive no-advance outcome for this transition',
         };
       }
-      transition = this.store.recordDefinitiveRejection(transitionId, witnessResult.rejection);
-      return { outcome: 'REJECTED', transition, rejection: witnessResult.rejection };
+      try {
+        transition = this.store.recordDefinitiveRejection(transitionId, witnessResult.rejection);
+        return { outcome: 'REJECTED', transition, rejection: witnessResult.rejection };
+      } catch (error) {
+        return { outcome: 'UNKNOWN', phase: 'WITNESS', transitionId, reason: safeReason(error) };
+      }
     }
 
     try {
