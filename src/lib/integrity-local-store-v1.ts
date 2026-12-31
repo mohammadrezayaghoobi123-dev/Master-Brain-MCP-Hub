@@ -267,6 +267,12 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
           receipt_json TEXT NOT NULL,
           committed_at TEXT NOT NULL
         );
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_events_update
+          BEFORE UPDATE ON integrity_local_events
+          BEGIN SELECT RAISE(ABORT, 'integrity local events are append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_events_delete
+          BEFORE DELETE ON integrity_local_events
+          BEGIN SELECT RAISE(ABORT, 'integrity local events are append-only'); END;
       `);
 
       const bindingTable = this.db.prepare(
