@@ -481,3 +481,81 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
     }
   });
 });
+
+
+describe('AsyncIntegrityCoordinatorV1 local promotion crash recovery', () => {
+  it('recovers after witness confirmation and atomic SQLite promotion rollback', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-coordinator-promotion-'));
+    const path = join(dir, 'integrity.sqlite');
+    const intent = { ...envelope, transitionId: 'sqlite-recovery-local-promotion-001' };
+    let first: ReturnType<typeof openBoundStore> | null = null;
+    let reopened: ReturnType<typeof openBoundStore> | null = null;
+
+    try {
+      first = openBoundStore(path);
+      first.db.exec(`
+        CREATE TRIGGER reject_coordinator_event BEFORE INSERT ON integrity_local_events
+        BEGIN SELECT RAISE(ABORT, 'injected local event failure'); END;
+      `);
+      const signing: IntegritySignerV1 = {
+        authorize: vi.fn(async (value) => ({
+          outcome: 'CONFIRMED' as const,
+          value: proofForRealStore(value),
+        })),
+      };
+      const witnessing: IntegrityWitnessV1 = {
+        commit: vi.fn(async (value) => ({
+          outcome: 'CONFIRMED' as const,
+          value: receiptForRealStore(value),
+        })),
+      };
+      const coordinator = createAsyncIntegrityCoordinatorV1({
+        store: first.store,
+        signer: signing,
+        witness: witnessing,
+      });
+
+      const ambiguous = await coordinator.execute(intent);
+      expect(ambiguous.outcome).toBe('LOCAL_PROMOTION_UNKNOWN');
+      expect(first.store.readPendingTransition()?.state).toBe('PENDING');
+      expect(first.store.readCommittedSnapshot().checkpoint).toEqual(intent.previous);
+      expect(first.db.prepare('SELECT transition_id FROM integrity_local_events').get()).toBeUndefined();
+      first.store.close();
+      first.db.close();
+      first = null;
+
+      reopened = openBoundStore(path);
+      reopened.db.exec('DROP TRIGGER reject_coordinator_event');
+      const recoveryWitness: IntegrityWitnessV1 = {
+        commit: vi.fn(async (value, persistedProof) => {
+          expect(persistedProof).toEqual(proofForRealStore(value));
+          return {
+            outcome: 'CONFIRMED' as const,
+            value: receiptForRealStore(value),
+          };
+        }),
+      };
+      const recoveryCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: reopened.store,
+        signer: signer(unknown('signer must not be called during PENDING recovery')),
+        witness: recoveryWitness,
+      });
+
+      const recovered = await recoveryCoordinator.recover();
+      expect(recovered?.outcome).toBe('COMMITTED');
+      expect(recoveryWitness.commit).toHaveBeenCalledOnce();
+      expect(reopened.store.readCommittedSnapshot().checkpoint).toEqual(intent.next);
+      expect(reopened.store.readPendingTransition()).toBeNull();
+    } finally {
+      if (first) {
+        first.store.close();
+        first.db.close();
+      }
+      if (reopened) {
+        reopened.store.close();
+        reopened.db.close();
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
