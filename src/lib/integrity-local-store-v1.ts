@@ -253,6 +253,7 @@ function parseJson<T>(value: string | null): T | null {
 
 class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
   private closed = false;
+  private poisoned = false;
   private readonly tenant: TenantScopeV1;
   private readonly db: IntegritySqliteDatabaseV1;
 
@@ -269,6 +270,9 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
 
   private assertOpen(): void {
     if (this.closed) throw new Error('[IntegrityLocalStoreV1] store is closed');
+    if (this.poisoned) {
+      throw new Error('[IntegrityLocalStoreV1] store is poisoned after rollback failure; discard and reopen the database connection');
+    }
   }
 
   private transaction<T>(work: () => T): T {
@@ -282,7 +286,8 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
       try {
         this.db.exec('ROLLBACK');
       } catch {
-        // Preserve the original transaction failure.
+        // The connection state is unknown; fail closed and preserve the original failure.
+        this.poisoned = true;
       }
       throw error;
     }
