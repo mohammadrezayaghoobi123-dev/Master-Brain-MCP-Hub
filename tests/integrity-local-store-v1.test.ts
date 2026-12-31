@@ -435,3 +435,47 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     }
   });
 });
+
+describe('SQLite IntegrityLocalStoreV1 rollback failure containment', () => {
+  it('refuses further database access when rollback fails after a transaction error', () => {
+    const db = new Database(':memory:');
+    databases.push(db);
+    db.exec(`
+      CREATE TABLE dedup_scope (
+        singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+        org_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        bound_at INTEGER NOT NULL
+      );
+    `);
+    db.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
+      tenant.orgId, tenant.projectId, Date.now()
+    );
+
+    let failRollback = false;
+    let prepareCalls = 0;
+    const guardedDb = {
+      exec(sql: string): void {
+        if (failRollback && sql.trim().toUpperCase() === 'ROLLBACK') {
+          throw new Error('injected rollback failure');
+        }
+        db.exec(sql);
+      },
+      prepare(sql: string): TestStatement {
+        prepareCalls += 1;
+        return db.prepare(sql);
+      },
+    };
+    const store = createSqliteIntegrityLocalStoreV1(guardedDb, tenant, genesis);
+    stores.push(store);
+    db.exec(`CREATE TRIGGER reject_integrity_transition BEFORE INSERT ON integrity_local_transitions
+      BEGIN SELECT RAISE(ABORT, 'injected transition failure'); END;`);
+    failRollback = true;
+
+    expect(() => store.prepareTransition(envelope())).toThrow(/injected transition failure/);
+    const callsAfterRollbackFailure = prepareCalls;
+
+    expect(() => store.readCommittedSnapshot()).toThrow(/poisoned.*rollback/i);
+    expect(prepareCalls).toBe(callsAfterRollbackFailure);
+  });
+});
