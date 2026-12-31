@@ -814,3 +814,48 @@ describe('AsyncIntegrityCoordinatorV1 cross-connection identity collision', () =
     }
   });
 });
+
+
+describe('AsyncIntegrityCoordinatorV1 unavailable dispatch disposition', () => {
+  it('maps signer unavailability after possible dispatch to UNKNOWN and preserves PREPARED', async () => {
+    const { store, current } = makeStore();
+    const ambiguousUnavailable = {
+      outcome: 'UNAVAILABLE',
+      reason: 'response lost after possible dispatch',
+      requestDisposition: 'MAY_HAVE_BEEN_DISPATCHED',
+    } as unknown as IntegrityAuthorityResultV1<SignerProofV1>;
+    const witnessing = witness(confirmedWitness);
+    const coordinator = createAsyncIntegrityCoordinatorV1({
+      store,
+      signer: { authorize: vi.fn(async () => ambiguousUnavailable) },
+      witness: witnessing,
+    });
+
+    const result = await coordinator.execute(envelope);
+
+    expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'SIGNER' });
+    expect(current()?.state).toBe('PREPARED');
+    expect(witnessing.commit).not.toHaveBeenCalled();
+  });
+
+  it('maps witness unavailability after possible dispatch to UNKNOWN and preserves PENDING', async () => {
+    const { store, current } = makeStore();
+    const ambiguousUnavailable = {
+      outcome: 'UNAVAILABLE',
+      reason: 'response lost after possible dispatch',
+      requestDisposition: 'MAY_HAVE_BEEN_DISPATCHED',
+    } as unknown as IntegrityAuthorityResultV1<WitnessReceiptV1>;
+    const coordinator = createAsyncIntegrityCoordinatorV1({
+      store,
+      signer: signer(confirmedSigner),
+      witness: { commit: vi.fn(async () => ambiguousUnavailable) },
+    });
+
+    const result = await coordinator.execute(envelope);
+
+    expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'WITNESS' });
+    expect(current()?.state).toBe('PENDING');
+    expect(store.recordDefinitiveRejection).not.toHaveBeenCalled();
+    expect(store.promotePendingTransition).not.toHaveBeenCalled();
+  });
+});
