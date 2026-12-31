@@ -10,7 +10,8 @@ import type {
 export type IntegrityAuthorityResultV1<T> =
   | { outcome: 'CONFIRMED'; value: T }
   | { outcome: 'REJECTED'; rejection: DefinitiveRejectionV1 }
-  | { outcome: 'UNKNOWN' | 'UNAVAILABLE'; reason: string };
+  | { outcome: 'UNKNOWN'; reason: string }
+  | { outcome: 'UNAVAILABLE'; reason: string };
 
 export interface IntegritySignerV1 {
   /**
