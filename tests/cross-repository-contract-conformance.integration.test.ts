@@ -52,8 +52,8 @@ function entry(content: string) {
   };
 }
 
-const clients = new Map(
-  targets.map((target) => [
+const clients = new Map<string, BrainClient>(
+  targets.map((target): [string, BrainClient] => [
     target.name,
     new BrainClient({ baseUrl: target.baseUrl, apiKey: target.token, timeoutMs: 10_000 }),
   ]),
@@ -94,6 +94,20 @@ for (const target of targets) {
       expect(replay).toEqual(first);
       await expect(brain.save({ ...payload, content: 'different payload under the same operation ID' }, id))
         .rejects.toMatchObject({ code: 'BRAIN_HTTP_ERROR', details: { status: 409 } });
+    });
+
+    it('rejects an Idempotency-Key outside the shared printable-ASCII length contract', async () => {
+      const payload = entry(`invalid-key-${randomBytes(8).toString('hex')}`);
+      const response = await fetch(`${target.baseUrl}${fixture.entry.createEndpoint.replace('POST ', '')}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${target.token}`,
+          'Content-Type': 'application/json',
+          [fixture.entry.idempotencyHeader]: 'x'.repeat(fixture.entry.operationId.maxLength + 1),
+        },
+        body: JSON.stringify(payload),
+      });
+      expect(response.status).toBe(400);
     });
 
     it('keeps resolve observational: found=false does not prevent a later create', async () => {
@@ -178,7 +192,8 @@ const tenantTargets = targets.filter((target) => target.implementation === 'the-
 if (tenantTargets.length >= 2) {
   describe('The-Brain organization/project isolation', () => {
     it('isolates identical operation IDs across distinct authenticated org/project scopes', async () => {
-      const [left, right] = tenantTargets;
+      const left = tenantTargets[0]!;
+      const right = tenantTargets[1]!;
       const leftBrain = clients.get(left.name)!;
       const rightBrain = clients.get(right.name)!;
       const [leftIdentity, rightIdentity] = await Promise.all([
