@@ -14,17 +14,46 @@ interface ConformanceTarget {
 }
 
 interface ContractFixture {
+  databaseIsolation: {
+    scopeModel: string;
+    scopeColumns: string[];
+    tables: string[];
+    rowLevelSecurity: string;
+    transactionContext: string;
+    sharedProcessMultiTenant: boolean;
+  };
   identity: { endpoint: string; identityVersion: number; role: string };
   entry: { createEndpoint: string; idempotencyHeader: string; operationId: { maxLength: number } };
   resolution: { endpoint: string; missingReceipt: { found: boolean }; readOnly: boolean; missingReceiptIsNotTerminalProof: boolean };
   terminalization: { endpoint: string; fenceReplayIsStable: boolean; mustSerializeWithCreate: boolean };
   tombstone: { resolveCode: string; mustNotReplayDeletedEntry: boolean };
-  implementations: Record<string, { scopeModel: string }>;
+  implementations: Record<string, { scopeModel: string; isolation: string }>;
 }
 
 const fixture = JSON.parse(
   readFileSync(new URL('./fixtures/brain-contract-conformance.v1.json', import.meta.url), 'utf8'),
 ) as ContractFixture;
+
+describe('Master_Brain Stage 1 database isolation descriptor', () => {
+  it('records all tenant tables and the single-deployment RLS boundary', () => {
+    expect(fixture.databaseIsolation).toEqual({
+      scopeModel: 'deployment',
+      scopeColumns: ['org_id', 'project_id'],
+      tables: [
+        'memory',
+        'memory_idempotency',
+        'brain_entries',
+        'brain_entry_idempotency',
+        'brain_operation_registry',
+      ],
+      rowLevelSecurity: 'FORCE ROW LEVEL SECURITY',
+      transactionContext: 'transaction-local',
+      sharedProcessMultiTenant: false,
+    });
+    expect(fixture.implementations['master-brain-infra'].scopeModel).toBe('deployment');
+    expect(fixture.implementations['master-brain-infra'].isolation).toMatch(/FORCE RLS/);
+  });
+});
 
 const targets = JSON.parse(process.env.BRAIN_CONFORMANCE_TARGETS ?? '[]') as ConformanceTarget[];
 const required = process.env.BRAIN_CONFORMANCE_REQUIRED === 'true';
