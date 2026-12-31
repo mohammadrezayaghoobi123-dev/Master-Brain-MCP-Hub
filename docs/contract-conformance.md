@@ -12,7 +12,7 @@ The CI workflow checks out immutable revisions:
 
 - Hub: the revision under test.
 - The-Brain: c849dfd68b5c3d2c7a6399d330a79e6324bfcbea (PR #16 candidate).
-- Master_Brain: 7a513895f1127012ff80b530ac5180e64a086690 (PR #87 candidate; Stage 1 tenant database isolation).
+- Master_Brain: 82f917153a353bd31d3b9478e565431d09fbeb10 (PR #92 candidate; Stage 1 tenant database isolation).
 
 Changing a pin requires a separate reviewable change and successful exact-SHA CI for the replacement revision.
 
