@@ -140,7 +140,7 @@ type TransitionLookupV1 =
   | { state: 'REJECTED'; code: string };
 ```
 
-The canonical byte representation, digest domain, field ordering, string/number constraints, and versioning rules must be frozen in a shared fixture before provider-specific code is written. Hashing ordinary `JSON.stringify` output without a frozen canonicalization profile is not acceptable.
+The proposed v1 canonicalization candidate is specified by Draft PR #132 (`security/integrity-canonical-v1-20261231`, exact-head CI run `53022492369` SUCCESS on `58be3cbe149bbb7508553dddc3c248441382c708`). The shared fixture is `tests/fixtures/integrity-canonical-v1.json`; the implementation is `src/lib/integrity-canonical-v1.ts`. The profile uses UTF-8 bytes without insignificant whitespace, UTF-16 code-unit key ordering, preserved array order, JSON string escaping with unpaired surrogates rejected, safe integers only (negative zero becomes zero), and SHA-256 lowercase hexadecimal. This is a constrained profile, not full RFC 8785/JCS. It remains a proposed candidate until PR #132 is reviewed and merged; provider-specific code must not rely on it before that decision. Hashing ordinary `JSON.stringify` output without an explicitly selected canonicalization profile is not acceptable.
 
 The signer proof and witness receipt must bind the complete envelope through an `envelopeDigest`, including protocol version, tenant scope, transition ID/type, predecessor, successor, payload digest, and evidence digest. The proof and receipt must also expose the payload digest and transition ID for explicit equality checks.
 
@@ -379,7 +379,7 @@ The suite must include exact provider integration tests once a provider is quali
 
 ## 12. Open decisions and current disposition
 
-- Canonicalization profile and shared cross-language test vectors: **PROPOSED / TO FREEZE**.
+- Canonicalization profile and shared cross-language test vectors: **SPECIFIED AND EXACT-HEAD CI VERIFIED IN DRAFT PR #132; NOT MERGED / NOT APPROVED FOR PROVIDER USE**.
 - Stable transition-ID derivation for maintenance and schema migration: **PROPOSED / TO FREEZE**.
 - Local PREPARED/PENDING schema and migration: **NOT IMPLEMENTED**.
 - `AsyncIntegrityCoordinatorV1` and authority adapter: **NOT IMPLEMENTED**.
