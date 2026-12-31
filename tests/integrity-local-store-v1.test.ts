@@ -312,6 +312,30 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     expect(store.readCommittedSnapshot().checkpoint).toEqual(genesis);
   });
 
+  it('requires rejection authority to match the PREPARED or PENDING phase', () => {
+    const { store } = createStore();
+    const intent = envelope();
+    store.prepareTransition(intent);
+    const signerRejection = {
+      authority: 'SIGNER' as const,
+      transitionId: intent.transitionId,
+      envelopeDigest: integrityPayloadDigestV1(intent),
+      payloadDigest: intent.payloadDigest,
+      code: 'POLICY_DENIED',
+      definitive: true as const,
+    };
+    expect(() => store.recordDefinitiveRejection(intent.transitionId, {
+      ...signerRejection,
+      authority: 'WITNESS',
+    })).toThrow(/PREPARED.*signer rejection/i);
+
+    store.stageAuthorizedTransition(intent, proofFor(intent));
+    expect(() => store.recordDefinitiveRejection(intent.transitionId, signerRejection))
+      .toThrow(/PENDING.*witness/i);
+    const witnessRejection = { ...signerRejection, authority: 'WITNESS' as const };
+    expect(store.recordDefinitiveRejection(intent.transitionId, witnessRejection).state).toBe('REJECTED');
+  });
+
   it('refuses integrity initialization before authenticated DedupStore tenant binding', () => {
     const db = new Database(':memory:');
     databases.push(db);
