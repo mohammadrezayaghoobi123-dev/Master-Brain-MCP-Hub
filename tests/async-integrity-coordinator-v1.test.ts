@@ -559,3 +559,46 @@ describe('AsyncIntegrityCoordinatorV1 local promotion crash recovery', () => {
     }
   });
 });
+
+
+describe('AsyncIntegrityCoordinatorV1 confirmed response binding', () => {
+  it('keeps PREPARED and does not contact witness when a confirmed signer proof is bound to another envelope', async () => {
+    const { store, current } = makeStore();
+    const malformed: IntegrityAuthorityResultV1<SignerProofV1> = {
+      outcome: 'CONFIRMED',
+      value: { ...proof, envelopeDigest: 'd'.repeat(64) },
+    };
+    const witnessing = witness(confirmedWitness);
+    const coordinator = createAsyncIntegrityCoordinatorV1({
+      store,
+      signer: signer(malformed),
+      witness: witnessing,
+    });
+
+    const result = await coordinator.execute(envelope);
+
+    expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'SIGNER' });
+    expect(current()?.state).toBe('PREPARED');
+    expect(store.stageAuthorizedTransition).not.toHaveBeenCalled();
+    expect(witnessing.commit).not.toHaveBeenCalled();
+  });
+
+  it('keeps PENDING and does not promote when a confirmed witness receipt has a mismatched checkpoint', async () => {
+    const { store, current } = makeStore();
+    const malformed: IntegrityAuthorityResultV1<WitnessReceiptV1> = {
+      outcome: 'CONFIRMED',
+      value: { ...receipt, next: { sequence: 2, digest: 'unexpected' } },
+    };
+    const coordinator = createAsyncIntegrityCoordinatorV1({
+      store,
+      signer: signer(confirmedSigner),
+      witness: witness(malformed),
+    });
+
+    const result = await coordinator.execute(envelope);
+
+    expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'WITNESS' });
+    expect(current()?.state).toBe('PENDING');
+    expect(store.promotePendingTransition).not.toHaveBeenCalled();
+  });
+});
