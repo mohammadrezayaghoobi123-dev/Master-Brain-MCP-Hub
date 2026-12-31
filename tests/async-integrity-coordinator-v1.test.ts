@@ -602,3 +602,72 @@ describe('AsyncIntegrityCoordinatorV1 confirmed response binding', () => {
     expect(store.promotePendingTransition).not.toHaveBeenCalled();
   });
 });
+
+
+describe('AsyncIntegrityCoordinatorV1 independent coordinator concurrency', () => {
+  it('serializes duplicate same-envelope work across two SQLite connections and preserves one committed event', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'master-brain-coordinator-multi-instance-'));
+    const path = join(dir, 'integrity.sqlite');
+    const intent = { ...envelope, transitionId: 'sqlite-multi-instance-same-id-001' };
+    let first: ReturnType<typeof openBoundStore> | null = null;
+    let second: ReturnType<typeof openBoundStore> | null = null;
+
+    try {
+      first = openBoundStore(path);
+      second = openBoundStore(path);
+
+      let signerCalls = 0;
+      let releaseSigner!: () => void;
+      const signerGate = new Promise<void>((resolve) => { releaseSigner = resolve; });
+      const sharedSigner: IntegritySignerV1 = {
+        authorize: vi.fn(async (value) => {
+          signerCalls += 1;
+          if (signerCalls === 2) releaseSigner();
+          await signerGate;
+          return { outcome: 'CONFIRMED' as const, value: proofForRealStore(value) };
+        }),
+      };
+      const sharedWitness: IntegrityWitnessV1 = {
+        commit: vi.fn(async (value) => ({
+          outcome: 'CONFIRMED' as const,
+          value: receiptForRealStore(value),
+        })),
+      };
+      const firstCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: first.store,
+        signer: sharedSigner,
+        witness: sharedWitness,
+      });
+      const secondCoordinator = createAsyncIntegrityCoordinatorV1({
+        store: second.store,
+        signer: sharedSigner,
+        witness: sharedWitness,
+      });
+
+      const results = await Promise.all([
+        firstCoordinator.execute(intent),
+        secondCoordinator.execute(intent),
+      ]);
+
+      expect(results.map((result) => result.outcome)).toEqual(['COMMITTED', 'COMMITTED']);
+      expect(sharedSigner.authorize).toHaveBeenCalledTimes(2);
+      expect(sharedWitness.commit).toHaveBeenCalledTimes(2);
+      expect(first.store.readCommittedSnapshot().checkpoint).toEqual(intent.next);
+      expect(second.store.readCommittedSnapshot().checkpoint).toEqual(intent.next);
+      expect(first.db.prepare(
+        'SELECT COUNT(*) AS count FROM integrity_local_events WHERE transition_id = ?'
+      ).get(intent.transitionId)).toEqual({ count: 1 });
+      expect(first.store.readPendingTransition()).toBeNull();
+    } finally {
+      if (first) {
+        first.store.close();
+        first.db.close();
+      }
+      if (second) {
+        second.store.close();
+        second.db.close();
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
