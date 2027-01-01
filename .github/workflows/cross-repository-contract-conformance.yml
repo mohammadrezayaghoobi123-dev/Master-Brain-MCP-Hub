@@ -47,17 +47,17 @@ jobs:
           migrator_password="$(openssl rand -hex 24)"
 
           for value in "$backend_token_a" "$backend_token_b" "$master_brain_token" "$app_password" "$migrator_password"; do
-            printf '::add-mask::%s\\n' "$value"
+            printf '::add-mask::%s\n' "$value"
           done
 
           {
-            printf 'BACKEND_API_TOKEN_A=%s\\n' "$backend_token_a"
-            printf 'BACKEND_API_TOKEN_B=%s\\n' "$backend_token_b"
-            printf 'MASTER_BRAIN_API_TOKEN=%s\\n' "$master_brain_token"
-            printf 'BRAIN_DB_APP_PASSWORD=%s\\n' "$app_password"
-            printf 'BRAIN_DB_MIGRATOR_PASSWORD=%s\\n' "$migrator_password"
-            printf 'MASTER_BRAIN_DATABASE_URL=postgres://brain_app:%s@127.0.0.1:5432/brain\\n' "$app_password"
-            printf 'BRAIN_CONFORMANCE_TARGETS=[{"name":"the-brain-org-a","implementation":"the-brain","baseUrl":"http://127.0.0.1:7071","token":"%s","orgId":"ci-org-a","projectId":"ci-project-a","scopeModel":"org-project"},{"name":"the-brain-org-b","implementation":"the-brain","baseUrl":"http://127.0.0.1:7073","token":"%s","orgId":"ci-org-b","projectId":"ci-project-b","scopeModel":"org-project"},{"name":"master-brain-infra","implementation":"master-brain-infra","baseUrl":"http://127.0.0.1:7072","token":"%s","orgId":"ci-org-master-brain","projectId":"ci-project-master-brain","scopeModel":"deployment"}]\\n' "$backend_token_a" "$backend_token_b" "$master_brain_token"
+            printf 'BACKEND_API_TOKEN_A=%s\n' "$backend_token_a"
+            printf 'BACKEND_API_TOKEN_B=%s\n' "$backend_token_b"
+            printf 'MASTER_BRAIN_API_TOKEN=%s\n' "$master_brain_token"
+            printf 'BRAIN_DB_APP_PASSWORD=%s\n' "$app_password"
+            printf 'BRAIN_DB_MIGRATOR_PASSWORD=%s\n' "$migrator_password"
+            printf 'MASTER_BRAIN_DATABASE_URL=postgres://brain_app:%s@127.0.0.1:5432/brain\n' "$app_password"
+            printf 'BRAIN_CONFORMANCE_TARGETS=[{"name":"the-brain-org-a","implementation":"the-brain","baseUrl":"http://127.0.0.1:7071","token":"%s","orgId":"ci-org-a","projectId":"ci-project-a","scopeModel":"org-project"},{"name":"the-brain-org-b","implementation":"the-brain","baseUrl":"http://127.0.0.1:7073","token":"%s","orgId":"ci-org-b","projectId":"ci-project-b","scopeModel":"org-project"},{"name":"master-brain-infra","implementation":"master-brain-infra","baseUrl":"http://127.0.0.1:7072","token":"%s","orgId":"ci-org-master-brain","projectId":"ci-project-master-brain","scopeModel":"deployment"}]\n' "$backend_token_a" "$backend_token_b" "$master_brain_token"
           } >> "$GITHUB_ENV"
 
       - name: Checkout Hub revision
