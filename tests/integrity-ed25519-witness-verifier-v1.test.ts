@@ -81,6 +81,7 @@ function signed<T>(
     algorithm: 'Ed25519' as const,
     issuedAt,
     payloadDigest: integrityPayloadDigestV1(payload),
+    ...(responseType === 'TRANSITION_LOOKUP' ? { transitionId: envelope.transitionId } : {}),
     payload,
     ...overrides,
   };
@@ -111,7 +112,7 @@ describe('IntegrityEd25519WitnessVerifierV1', () => {
     const { pair, verifier } = setup();
     const response = signed(pair, 'TRANSITION_LOOKUP', { state: 'ABSENT' } satisfies IntegrityTransitionLookupV1);
     expect(verifier.verifyTransitionLookup(tenant, envelope.transitionId, response)).toBe(true);
-    expect(verifier.verifyTransitionLookup(tenant, 'other-transition', response)).toBe(true);
+    expect(verifier.verifyTransitionLookup(tenant, 'other-transition', response)).toBe(false);
   });
 
   it('authenticates committed and rejected lookup payloads only when their evidence is transition-bound', () => {
