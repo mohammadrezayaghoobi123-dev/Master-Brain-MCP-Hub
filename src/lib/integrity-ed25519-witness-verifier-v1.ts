@@ -185,7 +185,7 @@ function parseTrustedKey(candidate: IntegrityEd25519WitnessTrustedKeyV1): Parsed
 
 /** Canonical, domain-separated bytes that a witness signs for every response. */
 export function integrityWitnessSigningPayloadV1<T>(
-  response: IntegrityWitnessSignedResponseV1<T>
+  response: Omit<IntegrityWitnessSignedResponseV1<T>, 'signature'>
 ): string {
   return canonicalizeIntegrityPayloadV1({
     domain: WITNESS_RESPONSE_DOMAIN_V1,
