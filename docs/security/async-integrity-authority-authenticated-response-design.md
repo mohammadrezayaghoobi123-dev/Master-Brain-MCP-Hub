@@ -548,7 +548,7 @@ Until these decisions and external trust prerequisites are resolved, implementat
 - `src/lib/integrity-canonical-v1.ts`: constrained canonical JSON implementation currently present in the reviewed coordinator branch.
 - Node.js `node:crypto` Ed25519 signing and verification API; implementation must target the repository's declared Node engine (>=22.14.0).
 
-## 11. Frozen v1 response-security decisions — 2027-01-02
+## 11. Frozen authenticated-response decisions — 2027-01-02
 
 The following choices resolve the open protocol decisions for implementation. They are protocol policy, not evidence that any external keyset or authority is provisioned.
 
