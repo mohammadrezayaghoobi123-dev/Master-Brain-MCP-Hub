@@ -98,6 +98,10 @@ jobs:
             -v org_id=ci-org-master-brain \
             -v project_id=ci-project-master-brain \
             -f /tmp/master-brain-infra/scripts/bootstrap-schema.sql
+          docker exec -e PGPASSWORD=postgres "$container_id" psql -v ON_ERROR_STOP=1 -U postgres -d brain \
+            -v org_id=ci-org-master-brain \
+            -v project_id=ci-project-master-brain \
+            -f /tmp/master-brain-infra/test/verify-tenant-schema.sql
 
       - name: Start pinned backend services
         shell: bash
