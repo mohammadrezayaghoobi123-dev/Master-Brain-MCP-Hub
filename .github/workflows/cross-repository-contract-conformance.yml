@@ -155,10 +155,18 @@ jobs:
             nohup node src/index.js > "$RUNNER_TEMP/master-brain.log" 2>&1 < /dev/null &
             echo $! > "$RUNNER_TEMP/master-brain.pid"
           )
+          check_identity() {
+            local token="$1"
+            local endpoint="$2"
+            curl --silent --show-error --fail --config - > /dev/null <<EOF
+          header = "Authorization: Bearer $token"
+          url = "$endpoint"
+          EOF
+          }
           for attempt in $(seq 1 40); do
-            if curl --silent --show-error --fail -H "Authorization: Bearer $BACKEND_API_TOKEN_A" http://127.0.0.1:7071/api/brain/identity > /dev/null &&
-               curl --silent --show-error --fail -H "Authorization: Bearer $BACKEND_API_TOKEN_B" http://127.0.0.1:7073/api/brain/identity > /dev/null &&
-               curl --silent --show-error --fail -H "Authorization: Bearer $MASTER_BRAIN_API_TOKEN" http://127.0.0.1:7072/api/brain/identity > /dev/null; then
+            if check_identity "$BACKEND_API_TOKEN_A" "http://127.0.0.1:7071/api/brain/identity" &&
+               check_identity "$BACKEND_API_TOKEN_B" "http://127.0.0.1:7073/api/brain/identity" &&
+               check_identity "$MASTER_BRAIN_API_TOKEN" "http://127.0.0.1:7072/api/brain/identity"; then
               echo "All pinned Brain services are authenticated and ready."
               exit 0
             fi
