@@ -16,6 +16,8 @@ test('service credentials are inherited from shell environment, never passed as 
   assert.match(start, /export DATABASE_URL="\$MASTER_BRAIN_DATABASE_URL"/);
   assert.match(start, /nohup npm start/);
   assert.match(start, /nohup node src\/index\.js/);
+  assert.doesNotMatch(start, /curl[^\n]*-H\s+"Authorization: Bearer/);
+  assert.match(start, /curl --silent --show-error --fail --config -/);
 });
 
 test('CI executes the secret-argv regression test in a valid multiline run block', () => {
