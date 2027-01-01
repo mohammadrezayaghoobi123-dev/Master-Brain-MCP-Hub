@@ -376,6 +376,24 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
       };
     }
 
+    // Re-authenticate the durable proof on every recovery path before using it
+    // to authorize a witness lookup or commit. SQLite integrity is not a
+    // substitute for cryptographic signer authenticity.
+    let persistedProofAuthenticated = false;
+    try {
+      persistedProofAuthenticated = await this.signer.verifyProof(transition.envelope, transition.signerProof);
+    } catch {
+      persistedProofAuthenticated = false;
+    }
+    if (!persistedProofAuthenticated || !isBoundSignerProof(transition.signerProof, transition)) {
+      return {
+        outcome: 'UNKNOWN',
+        phase: 'SIGNER',
+        transitionId,
+        reason: 'persisted signer proof failed cryptographic authentication or exact-envelope binding during recovery',
+      };
+    }
+
     // Resolve an earlier possibly-dispatched witness request before attempting another CAS.
     // A failed read-only lookup never resolves the durable PENDING transition.
     let lookupResult: IntegrityAuthorityResultV1<IntegrityTransitionLookupV1>;
