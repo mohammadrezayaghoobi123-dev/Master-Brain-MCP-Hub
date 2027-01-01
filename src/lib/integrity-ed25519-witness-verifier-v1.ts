@@ -124,7 +124,9 @@ function validReceiptForEnvelope(
     'previous', 'next', 'outcome', 'witnessId', 'committedAt', 'authentication',
   ])) return false;
   return value.protocol === 'master-brain-integrity-v1'
-    && isRecord(value.tenant) && sameTenant(value.tenant as TenantScopeV1, envelope.tenant)
+    && isRecord(value.tenant)
+    && value.tenant.orgId === envelope.tenant.orgId
+    && value.tenant.projectId === envelope.tenant.projectId
     && value.transitionId === envelope.transitionId
     && value.envelopeDigest === integrityPayloadDigestV1(envelope)
     && value.payloadDigest === envelope.payloadDigest
