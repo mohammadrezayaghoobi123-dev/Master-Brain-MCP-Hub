@@ -77,7 +77,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mohammadrezayaghoobi123-dev/Master_Brain
-          ref: 75b196e65bcf0ebbd33f716575830481b976ea9e
+          ref: ac3af6db1d3b0fa5d09dce1def4855aec6f4d163
           path: master-brain
           persist-credentials: false
 
