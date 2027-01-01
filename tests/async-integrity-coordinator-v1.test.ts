@@ -501,17 +501,17 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
 
     try {
       first = openBoundStore(path);
-      const signing: IntegritySignerV1 = {
+      const signing: IntegritySignerV1 = verifiedSigner({
         authorize: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: proofForRealStore(value),
         })),
-      };
-      const witnessing: IntegrityWitnessV1 = {
+      });
+      const witnessing: IntegrityWitnessV1 = verifiedWitness({
         readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
         getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async () => unknown('simulated lost witness response')),
-      };
+      });
       const firstCoordinator = createAsyncIntegrityCoordinatorV1({
         store: first.store,
         signer: signing,
@@ -527,7 +527,7 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
       first = null;
 
       reopened = openBoundStore(path);
-      const recoveredWitness: IntegrityWitnessV1 = {
+      const recoveredWitness: IntegrityWitnessV1 = verifiedWitness({
         readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
         getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value, persistedProof) => {
@@ -537,10 +537,10 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
             value: receiptForRealStore(value),
           };
         }),
-      };
-      const recoveredSigner: IntegritySignerV1 = {
+      });
+      const recoveredSigner: IntegritySignerV1 = verifiedSigner({
         authorize: vi.fn(async () => confirmedSigner),
-      };
+      });
       const recoveryCoordinator = createAsyncIntegrityCoordinatorV1({
         store: reopened.store,
         signer: recoveredSigner,
@@ -590,20 +590,20 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
       first = null;
 
       reopened = openBoundStore(path);
-      const recoveredSigner: IntegritySignerV1 = {
+      const recoveredSigner: IntegritySignerV1 = verifiedSigner({
         authorize: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: proofForRealStore(value),
         })),
-      };
-      const recoveredWitness: IntegrityWitnessV1 = {
+      });
+      const recoveredWitness: IntegrityWitnessV1 = verifiedWitness({
         readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
         getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: receiptForRealStore(value),
         })),
-      };
+      });
       const recoveryCoordinator = createAsyncIntegrityCoordinatorV1({
         store: reopened.store,
         signer: recoveredSigner,
@@ -644,20 +644,20 @@ describe('AsyncIntegrityCoordinatorV1 local promotion crash recovery', () => {
         CREATE TRIGGER reject_coordinator_event BEFORE INSERT ON integrity_local_events
         BEGIN SELECT RAISE(ABORT, 'injected local event failure'); END;
       `);
-      const signing: IntegritySignerV1 = {
+      const signing: IntegritySignerV1 = verifiedSigner({
         authorize: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: proofForRealStore(value),
         })),
-      };
-      const witnessing: IntegrityWitnessV1 = {
+      });
+      const witnessing: IntegrityWitnessV1 = verifiedWitness({
         readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
         getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: receiptForRealStore(value),
         })),
-      };
+      });
       const coordinator = createAsyncIntegrityCoordinatorV1({
         store: first.store,
         signer: signing,
@@ -675,7 +675,7 @@ describe('AsyncIntegrityCoordinatorV1 local promotion crash recovery', () => {
 
       reopened = openBoundStore(path);
       reopened.db.exec('DROP TRIGGER reject_coordinator_event');
-      const recoveryWitness: IntegrityWitnessV1 = {
+      const recoveryWitness: IntegrityWitnessV1 = verifiedWitness({
         readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
         getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value, persistedProof) => {
@@ -685,7 +685,7 @@ describe('AsyncIntegrityCoordinatorV1 local promotion crash recovery', () => {
             value: receiptForRealStore(value),
           };
         }),
-      };
+      });
       const recoveryCoordinator = createAsyncIntegrityCoordinatorV1({
         store: reopened.store,
         signer: signer(unknown('signer must not be called during PENDING recovery')),
@@ -770,22 +770,22 @@ describe('AsyncIntegrityCoordinatorV1 independent coordinator concurrency', () =
       let signerCalls = 0;
       let releaseSigner!: () => void;
       const signerGate = new Promise<void>((resolve) => { releaseSigner = resolve; });
-      const sharedSigner: IntegritySignerV1 = {
+      const sharedSigner: IntegritySignerV1 = verifiedSigner({
         authorize: vi.fn(async (value) => {
           signerCalls += 1;
           if (signerCalls === 2) releaseSigner();
           await signerGate;
           return { outcome: 'CONFIRMED' as const, value: proofForRealStore(value) };
         }),
-      };
-      const sharedWitness: IntegrityWitnessV1 = {
+      });
+      const sharedWitness: IntegrityWitnessV1 = verifiedWitness({
         readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
         getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: receiptForRealStore(value),
         })),
-      };
+      });
       const firstCoordinator = createAsyncIntegrityCoordinatorV1({
         store: first.store,
         signer: sharedSigner,
@@ -838,20 +838,20 @@ describe('AsyncIntegrityCoordinatorV1 competing transition admission', () => {
     try {
       first = openBoundStore(path);
       second = openBoundStore(path);
-      const sharedSigner: IntegritySignerV1 = {
+      const sharedSigner: IntegritySignerV1 = verifiedSigner({
         authorize: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: proofForRealStore(value),
         })),
-      };
-      const sharedWitness: IntegrityWitnessV1 = {
+      });
+      const sharedWitness: IntegrityWitnessV1 = verifiedWitness({
         readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
         getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
         commit: vi.fn(async () => ({
           outcome: 'UNKNOWN' as const,
           reason: 'witness response is ambiguous',
         })),
-      };
+      });
       const firstCoordinator = createAsyncIntegrityCoordinatorV1({
         store: first.store,
         signer: sharedSigner,
@@ -914,9 +914,9 @@ describe('AsyncIntegrityCoordinatorV1 cross-connection identity collision', () =
     try {
       first = openBoundStore(path);
       second = openBoundStore(path);
-      const firstSigner: IntegritySignerV1 = {
+      const firstSigner: IntegritySignerV1 = verifiedSigner({
         authorize: vi.fn(async () => unknown('simulated signer timeout')),
-      };
+      });
       const firstWitness = witness(confirmedWitness);
       const firstCoordinator = createAsyncIntegrityCoordinatorV1({
         store: first.store,
@@ -931,12 +931,12 @@ describe('AsyncIntegrityCoordinatorV1 cross-connection identity collision', () =
       });
       expect(first.store.readUnresolvedTransition()?.envelope).toEqual(originalIntent);
 
-      const conflictingSigner: IntegritySignerV1 = {
+      const conflictingSigner: IntegritySignerV1 = verifiedSigner({
         authorize: vi.fn(async (value) => ({
           outcome: 'CONFIRMED' as const,
           value: proofForRealStore(value),
         })),
-      };
+      });
       const conflictingWitness: IntegrityWitnessV1 = verifiedWitness({
         readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
         getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
@@ -944,7 +944,8 @@ describe('AsyncIntegrityCoordinatorV1 cross-connection identity collision', () =
           outcome: 'CONFIRMED' as const,
           value: receiptForRealStore(value),
         })),
-      });      const secondCoordinator = createAsyncIntegrityCoordinatorV1({
+      });;
+      const secondCoordinator = createAsyncIntegrityCoordinatorV1({
         store: second.store,
         signer: conflictingSigner,
         witness: conflictingWitness,
@@ -983,7 +984,7 @@ describe('AsyncIntegrityCoordinatorV1 unavailable dispatch disposition', () => {
     const witnessing = witness(confirmedWitness);
     const coordinator = createAsyncIntegrityCoordinatorV1({
       store,
-      signer: verifiedSigner({ authorize: vi.fn(async () => ambiguousUnavailable) ),
+      signer: verifiedSigner({ authorize: vi.fn(async () => ambiguousUnavailable) }),
       witness: witnessing,
     });
 
@@ -1004,7 +1005,7 @@ describe('AsyncIntegrityCoordinatorV1 unavailable dispatch disposition', () => {
     const coordinator = createAsyncIntegrityCoordinatorV1({
       store,
       signer: signer(confirmedSigner),
-      witness: verifiedWitness({ readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })), getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })), commit: vi.fn(async () => ambiguousUnavailable) ),
+      witness: verifiedWitness({ readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })), getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })), commit: vi.fn(async () => ambiguousUnavailable) }),
     });
 
     const result = await coordinator.execute(envelope, authorizationEvidence);
@@ -1021,14 +1022,14 @@ describe('AsyncIntegrityCoordinatorV1 witness transition lookup', () => {
   it('promotes the exact receipt returned by read-only lookup without issuing another witness commit', async () => {
     const { store } = makeStore('PENDING');
     const commit = vi.fn(async () => unknown('commit must not be called after a confirmed lookup'));
-    const witnessing: IntegrityWitnessV1 = {
+    const witnessing: IntegrityWitnessV1 = verifiedWitness({
       readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
       getTransition: vi.fn(async () => ({
         outcome: 'CONFIRMED' as const,
         value: { state: 'COMMITTED' as const, receipt },
       })),
       commit,
-    };
+    });
     const coordinator = createAsyncIntegrityCoordinatorV1({
       store,
       signer: signer(confirmedSigner),
@@ -1045,11 +1046,11 @@ describe('AsyncIntegrityCoordinatorV1 witness transition lookup', () => {
 
   it('keeps PENDING unresolved when the read-only witness lookup is unavailable', async () => {
     const { store, current } = makeStore('PENDING');
-    const witnessing: IntegrityWitnessV1 = {
+    const witnessing: IntegrityWitnessV1 = verifiedWitness({
       readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
       getTransition: vi.fn(async () => unavailable('lookup unavailable')),
       commit: vi.fn(async () => confirmedWitness),
-    };
+    });
     const coordinator = createAsyncIntegrityCoordinatorV1({
       store,
       signer: signer(confirmedSigner),
@@ -1067,14 +1068,14 @@ describe('AsyncIntegrityCoordinatorV1 witness transition lookup', () => {
   it('fails closed when lookup returns a receipt for another transition', async () => {
     const { store, current } = makeStore('PENDING');
     const wrongReceipt = { ...receipt, transitionId: 'different-transition' };
-    const witnessing: IntegrityWitnessV1 = {
+    const witnessing: IntegrityWitnessV1 = verifiedWitness({
       readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
       getTransition: vi.fn(async () => ({
         outcome: 'CONFIRMED' as const,
         value: { state: 'COMMITTED' as const, receipt: wrongReceipt },
       })),
       commit: vi.fn(async () => confirmedWitness),
-    };
+    });
     const coordinator = createAsyncIntegrityCoordinatorV1({
       store,
       signer: signer(confirmedSigner),
@@ -1095,7 +1096,7 @@ describe('AsyncIntegrityCoordinatorV1 authenticated checkpoint preflight', () =>
   it('does not call the signer when the authenticated witness checkpoint differs from local state', async () => {
     const { store, current } = makeStore();
     const signing = signer(confirmedSigner);
-    const witnessing: IntegrityWitnessV1 = {
+    const witnessing: IntegrityWitnessV1 = verifiedWitness({
       readCheckpoint: vi.fn(async () => ({
         outcome: 'CONFIRMED' as const,
         value: { sequence: envelope.previous.sequence + 4, digest: 'f'.repeat(64) },
@@ -1105,7 +1106,7 @@ describe('AsyncIntegrityCoordinatorV1 authenticated checkpoint preflight', () =>
         value: { state: 'ABSENT' as const },
       })),
       commit: vi.fn(async () => confirmedWitness),
-    };
+    });
     const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
 
     const result = await coordinator.execute(envelope, authorizationEvidence);
@@ -1119,14 +1120,14 @@ describe('AsyncIntegrityCoordinatorV1 authenticated checkpoint preflight', () =>
   it('keeps PREPARED and does not dispatch signer authorization when checkpoint read is unavailable', async () => {
     const { store, current } = makeStore();
     const signing = signer(confirmedSigner);
-    const witnessing: IntegrityWitnessV1 = {
+    const witnessing: IntegrityWitnessV1 = verifiedWitness({
       readCheckpoint: vi.fn(async () => unavailable('checkpoint read unavailable')),
       getTransition: vi.fn(async () => ({
         outcome: 'CONFIRMED' as const,
         value: { state: 'ABSENT' as const },
       })),
       commit: vi.fn(async () => confirmedWitness),
-    };
+    });
     const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
 
     const result = await coordinator.execute(envelope, authorizationEvidence);
