@@ -366,6 +366,12 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
             OR OLD.canonical_envelope IS NOT NEW.canonical_envelope
             OR OLD.envelope_digest IS NOT NEW.envelope_digest
             OR OLD.created_at IS NOT NEW.created_at
+            OR NOT EXISTS (
+              SELECT 1 FROM integrity_local_authorization_evidence a
+              WHERE a.transition_id = OLD.transition_id
+                AND a.org_id = OLD.org_id
+                AND a.project_id = OLD.project_id
+            )
             OR NOT (
               (
                 OLD.state = 'PREPARED'
