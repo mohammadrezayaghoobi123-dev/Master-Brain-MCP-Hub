@@ -301,7 +301,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
     const result = await coordinator.recover();
 
     expect(result?.outcome).toBe('COMMITTED');
-    expect(signing.authorize).toHaveBeenCalledWith(envelope);
+    expect(signing.authorize).toHaveBeenCalledWith(envelope, authorizationEvidence);
     expect(witnessing.commit).toHaveBeenCalledWith(envelope, proof);
   });
 
@@ -499,7 +499,7 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
 
       const recovered = await recoveryCoordinator.recover();
       expect(recovered?.outcome).toBe('COMMITTED');
-      expect(recoveredSigner.authorize).toHaveBeenCalledWith(intent);
+      expect(recoveredSigner.authorize).toHaveBeenCalledWith(intent, authorizationEvidence);
       expect(recoveredWitness.commit).toHaveBeenCalledWith(intent, proofForRealStore(intent));
       expect(reopened.store.readCommittedSnapshot().checkpoint).toEqual(intent.next);
     } finally {
