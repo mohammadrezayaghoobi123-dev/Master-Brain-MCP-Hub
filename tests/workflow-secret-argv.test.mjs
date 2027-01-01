@@ -97,7 +97,7 @@ test('CI generates unique masked ephemeral service credentials before exporting 
 });
 
 test('PostgreSQL CI service image is pinned to an immutable OCI digest', () => {
-  const image = workflow.match(/^\\s+image:\\s*(\\S+)\\s*$/m)?.[1];
+  const image = workflow.match(/^\s+image:\s*(\S+)\s*$/m)?.[1];
   assert.ok(
     image && /^postgres:16\.16@sha256:[a-f0-9]{64}$/.test(image),
     'PostgreSQL service must use a digest-pinned official image rather than a mutable tag',
