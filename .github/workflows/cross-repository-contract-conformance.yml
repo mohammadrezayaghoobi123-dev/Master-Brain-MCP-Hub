@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ff010058ab6b546330e93f898eb437847e121109e34ffb4baa7a0dcc68f6b690
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
