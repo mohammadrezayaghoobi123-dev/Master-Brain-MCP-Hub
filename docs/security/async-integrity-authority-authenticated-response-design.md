@@ -547,3 +547,43 @@ Until these decisions and external trust prerequisites are resolved, implementat
 - PR #139: exact integration CI baseline.
 - `src/lib/integrity-canonical-v1.ts`: constrained canonical JSON implementation currently present in the reviewed coordinator branch.
 - Node.js `node:crypto` Ed25519 signing and verification API; implementation must target the repository's declared Node engine (>=22.14.0).
+
+## 11. Frozen v1 response-security decisions — 2027-01-02
+
+The following choices resolve the open protocol decisions for implementation. They are protocol policy, not evidence that any external keyset or authority is provisioned.
+
+### 11.1 Freshness and clock policy
+
+- Maximum signed-response lifetime: **300 seconds**.
+- Permitted future clock skew: **30 seconds**.
+- `issuedAt` and `expiresAt` must use canonical UTC RFC 3339 timestamps with millisecond precision.
+- `expiresAt` must be strictly later than `issuedAt`; the signed lifetime must not exceed 300 seconds.
+- Verification rejects `issuedAt` later than verifier time plus 30 seconds, and rejects a response once verifier time is later than `expiresAt` plus 30 seconds.
+- The verifier receives an injectable clock for deterministic tests. Missing or invalid clock policy fails closed; it is never inferred from host defaults.
+
+### 11.2 Trust-store source and key epochs
+
+- The verifier consumes an immutable, read-only trust snapshot injected by trusted deployment configuration at startup. The authority response cannot supply or rotate its own trust key.
+- Signer and Witness trust snapshots are separate namespaces and must have separate administrative ownership. Witness trust administration and monotonic state remain outside the Hub host and its SQLite rollback domain.
+- Each trusted key is identified by authority, tenant, `keyId`, and a positive monotonically increasing `keyEpoch`. The response must carry and sign the exact epoch.
+- Trust entries carry explicit validity and revocation state. Revoked, expired, unknown, duplicate, or epoch-mismatched keys are rejected.
+- No production trust source or production public key is currently established by this design. Until independently provisioned and verified, authority outcomes remain UNKNOWN; a configured test key is not operational trust evidence.
+
+### 11.3 Request nonce and retention
+
+- Each logical authority operation receives a cryptographically random 256-bit request nonce. The nonce is generated once and persisted with its full authority/operation/tenant/transition/envelope binding before dispatch.
+- Retries and recovery of the same logical operation reuse the exact persisted nonce. A different operation phase receives a new nonce, including read-only checkpoint and lookup operations.
+- The signed response envelope includes the nonce. Verification compares it to the persisted outstanding request before accepting the payload.
+- Nonce consumption and the accepted response digest are committed atomically with the corresponding local state transition. An exact duplicate response for the same operation may be treated idempotently; any changed binding or payload under the same nonce is replay and remains UNKNOWN.
+- PREPARED, PENDING, UNKNOWN, and otherwise unresolved operation bindings are never garbage-collected. Terminal nonce bindings and response digests are retained indefinitely in v2 until a separately reviewed bounded-retention protocol proves that deletion cannot reopen replay or recovery. No TTL pruning is part of this implementation.
+
+### 11.4 Wire compatibility
+
+- Authenticated response envelopes are introduced as **`master-brain-integrity-v2`**, a breaking wire-contract revision.
+- V2 authoritative responses never accept unsigned v1 payloads as a compatibility fallback. A missing envelope, v1 response, or mixed signed/unsigned response set maps to UNKNOWN.
+- V1 types remain available only for explicitly isolated legacy tests and migration tooling; they cannot authorize coordinator state advancement.
+- The coordinator must not enable v2 authority dispatch until request nonce persistence, verifier enforcement, and all covered response adapters are wired and tested together.
+
+### 11.5 Implementation gate
+
+The implementation is complete only when the coordinator persists and reuses request nonces across restart, all Signer and Witness response variants are enveloped and verified, replay/freshness/key-epoch negative tests pass, and invalid evidence leaves PREPARED/PENDING unchanged as UNKNOWN. Provider provisioning, live Witness independence, and Staging qualification remain separate gates.
