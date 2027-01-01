@@ -473,11 +473,11 @@ describe('SQLite IntegrityLocalStoreV1 rollback failure containment', () => {
       BEGIN SELECT RAISE(ABORT, 'injected transition failure'); END;`);
     failRollback = true;
 
-    expect(() => store.prepareTransition(envelope())).toThrow(/injected transition failure/);
+    expect(() => store.prepareTransition(envelope(), authorizationEvidence)).toThrow(/injected transition failure/);
     const callsAfterRollbackFailure = databaseCalls;
     const poisonedOperations: Array<() => unknown> = [
       () => store.readCommittedSnapshot(),
-      () => store.prepareTransition(envelope()),
+      () => store.prepareTransition(envelope(), authorizationEvidence),
       () => store.stageAuthorizedTransition(envelope(), proofFor(envelope())),
       () => store.promotePendingTransition('transition-0001', receiptFor(envelope())),
       () => store.recordDefinitiveRejection('transition-0001', {} as never),
