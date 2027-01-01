@@ -26,3 +26,67 @@ test('CI executes the secret-argv regression test in a valid multiline run block
     /run:\s*\|\s*\n\s*npm exec -- vitest run tests\/cross-repository-contract-conformance\.integration\.test\.ts tests\/auto-memory-tenant-binding\.test\.ts\s*\n\s*node --test tests\/workflow-secret-argv\.test\.mjs/,
   );
 });
+
+import { mkdtempSync, readFileSync as readText, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+test('CI generates unique masked ephemeral service credentials before exporting them to later steps', () => {
+  const setup = workflow.match(
+    /- name: Generate ephemeral CI credentials\\n\\s+shell: bash\\n\\s+run: \\|\\n((?: {10,}.*(?:\\n|$))+)/,
+  );
+  assert.ok(setup, 'workflow must generate credentials in a dedicated step before service setup');
+  const script = setup[1].split('\\n').map((line) => line.replace(/^ {10}/, '')).join('\\n');
+
+  const runSetup = () => {
+    const directory = mkdtempSync(join(tmpdir(), 'brain-ci-credentials-'));
+    const envFile = join(directory, 'github-env');
+    try {
+      const result = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, GITHUB_ENV: envFile },
+      });
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      const exported = readText(envFile, 'utf8');
+      const value = (name) => {
+        const match = exported.match(new RegExp('^' + name + '=([^\\r\\n]+)$', 'm'));
+        assert.ok(match, name + ' must be exported for later CI steps');
+        return match[1];
+      };
+      return { exported, output: result.stdout, value };
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  };
+
+  const first = runSetup();
+  const second = runSetup();
+  const names = [
+    'BACKEND_API_TOKEN_A',
+    'BACKEND_API_TOKEN_B',
+    'MASTER_BRAIN_API_TOKEN',
+    'BRAIN_DB_APP_PASSWORD',
+    'BRAIN_DB_MIGRATOR_PASSWORD',
+  ];
+  const firstValues = Object.fromEntries(names.map((name) => [name, first.value(name)]));
+  const secondValues = Object.fromEntries(names.map((name) => [name, second.value(name)]));
+
+  for (const name of names) {
+    assert.match(firstValues[name], /^[a-f0-9]{48,64}$/);
+    assert.notEqual(firstValues[name], secondValues[name], name + ' must be fresh for each run');
+    assert.ok(first.output.includes('::add-mask::' + firstValues[name]), name + ' must be masked before export');
+  }
+
+  assert.equal(
+    first.value('MASTER_BRAIN_DATABASE_URL'),
+    'postgres://brain_app:' + firstValues.BRAIN_DB_APP_PASSWORD + '@127.0.0.1:5432/brain',
+  );
+  const targets = JSON.parse(first.value('BRAIN_CONFORMANCE_TARGETS'));
+  assert.deepEqual(targets.map((target) => target.token), [
+    firstValues.BACKEND_API_TOKEN_A,
+    firstValues.BACKEND_API_TOKEN_B,
+    firstValues.MASTER_BRAIN_API_TOKEN,
+  ]);
+  assert.doesNotMatch(workflow, /ci-only-(?:backend-scope|master-brain-deployment)-token|brain_(?:app|migrator)_test_password/);
+});
