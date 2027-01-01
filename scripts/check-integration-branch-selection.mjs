@@ -8,6 +8,7 @@ const chainPrefixes = [
   'security/async-integrity-coordinator-v1-',
   'security/authorization-evidence-binding',
   'security/integrity-store-rollback-poisoning',
+  'security/ed25519-signer-proof-verifier-',
 ];
 
 assert.doesNotMatch(
@@ -33,6 +34,7 @@ for (const branch of [
   'security/authorization-evidence-binding-20270101',
   'security/authorization-evidence-binding-v2-20270101',
   'security/integrity-store-rollback-poisoning-v2-20270101',
+  'security/ed25519-signer-proof-verifier-v2-20270102',
 ]) assert.equal(selected(branch), true, `integrity chain branch was not selected: ${branch}`);
 for (const branch of ['ci/unrelated-feature', 'security/unrelated-project', 'feature/integrity-coordinator']) {
   assert.equal(selected(branch), false, `unrelated branch was selected: ${branch}`);
