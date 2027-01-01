@@ -88,7 +88,7 @@ describe('IntegrityEd25519ProofVerifierV1', () => {
     });
     const valid = signProof(pair.privateKey);
 
-    expect(verifyProof(envelope, { ...valid, signature: `${valid.signature.slice(0, -1)}A` })).toBe(false);
+    expect(verifyProof(envelope, { ...valid, signature: `${valid.signature[0] === 'A' ? 'B' : 'A'}${valid.signature.slice(1)}` })).toBe(false);
     expect(verifyProof(envelope, { ...valid, payloadDigest: 'c'.repeat(64) })).toBe(false);
   });
 
