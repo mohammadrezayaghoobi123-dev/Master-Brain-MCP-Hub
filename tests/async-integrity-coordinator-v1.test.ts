@@ -151,17 +151,20 @@ const unavailable = (reason = 'authority unavailable'): IntegrityAuthorityResult
 });
 
 function signer(result: IntegrityAuthorityResultV1<SignerProofV1>): IntegritySignerV1 {
-  return { authorize: vi.fn(async () => result) };
+  return {
+    authorize: vi.fn(async () => result),
+    verifyProof: vi.fn(async () => true),
+    verifyRejection: vi.fn(async () => true),
+  };
 }
 function witness(result: IntegrityAuthorityResultV1<WitnessReceiptV1>): IntegrityWitnessV1 {
   return {
     readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
-    getTransition: vi.fn(async () => ({
-      outcome: 'CONFIRMED' as const,
-      value: { state: 'ABSENT' as const },
-    })),
-    readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })),
+    verifyCheckpoint: vi.fn(async () => true),
     getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })),
+    verifyTransitionLookup: vi.fn(async () => true),
+    verifyReceipt: vi.fn(async () => true),
+    verifyRejection: vi.fn(async () => true),
     commit: vi.fn(async () => result),
   };
 }
@@ -182,6 +185,63 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
     expect(witnessing.commit).toHaveBeenCalledOnce();
     expect(store.promotePendingTransition).toHaveBeenCalledOnce();
     expect(result.outcome).toBe('COMMITTED');
+  });
+
+  it('fails closed when the signer cannot cryptographically authenticate its proof', async () => {
+    const { store, current } = makeStore();
+    const signing = signer(confirmedSigner);
+    signing.verifyProof = vi.fn(async () => false);
+    const witnessing = witness(confirmedWitness);
+    const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
+
+    const result = await coordinator.execute(envelope, authorizationEvidence);
+
+    expect(result.outcome).toBe('UNKNOWN');
+    expect(current()?.state).toBe('PREPARED');
+    expect(store.stageAuthorizedTransition).not.toHaveBeenCalled();
+    expect(witnessing.commit).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the witness cannot authenticate the predecessor checkpoint', async () => {
+    const { store, current } = makeStore();
+    const signing = signer(confirmedSigner);
+    const witnessing = witness(confirmedWitness);
+    witnessing.verifyCheckpoint = vi.fn(async () => false);
+    const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
+
+    const result = await coordinator.execute(envelope, authorizationEvidence);
+
+    expect(result.outcome).toBe('UNKNOWN');
+    expect(current()?.state).toBe('PREPARED');
+    expect(signing.authorize).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the witness cannot authenticate an ABSENT recovery lookup', async () => {
+    const { store, current } = makeStore('PENDING');
+    const signing = signer(confirmedSigner);
+    const witnessing = witness(confirmedWitness);
+    witnessing.verifyTransitionLookup = vi.fn(async () => false);
+    const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
+
+    const result = await coordinator.recover();
+
+    expect(result?.outcome).toBe('UNKNOWN');
+    expect(current()?.state).toBe('PENDING');
+    expect(witnessing.commit).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when a confirmed witness receipt fails cryptographic authentication', async () => {
+    const { store, current } = makeStore();
+    const signing = signer(confirmedSigner);
+    const witnessing = witness(confirmedWitness);
+    witnessing.verifyReceipt = vi.fn(async () => false);
+    const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
+
+    const result = await coordinator.execute(envelope, authorizationEvidence);
+
+    expect(result.outcome).toBe('UNKNOWN');
+    expect(current()?.state).toBe('PENDING');
+    expect(store.promotePendingTransition).not.toHaveBeenCalled();
   });
 
   it('keeps PREPARED on signer timeout and never calls the witness', async () => {
