@@ -120,14 +120,41 @@ jobs:
       - name: Start pinned backend services
         shell: bash
         run: |
-          cd backend
-          nohup env API_TOKEN="$BACKEND_API_TOKEN_A" BRAIN_API_ORG_ID=ci-org-a BRAIN_API_USER_ID=ci-service-a BRAIN_API_PROJECT_ID=ci-project-a SQLITE_PATH="$BACKEND_SQLITE_PATH" BRAIN_PORT=7071 BRAIN_HOST=127.0.0.1 npm start > "$RUNNER_TEMP/the-brain-a.log" 2>&1 < /dev/null &
-          echo $! > "$RUNNER_TEMP/the-brain-a.pid"
-          nohup env API_TOKEN="$BACKEND_API_TOKEN_B" BRAIN_API_ORG_ID=ci-org-b BRAIN_API_USER_ID=ci-service-b BRAIN_API_PROJECT_ID=ci-project-b SQLITE_PATH="$BACKEND_SQLITE_PATH" BRAIN_PORT=7073 BRAIN_HOST=127.0.0.1 npm start > "$RUNNER_TEMP/the-brain-b.log" 2>&1 < /dev/null &
-          echo $! > "$RUNNER_TEMP/the-brain-b.pid"
-          cd ../master-brain/infra
-          nohup env NODE_ENV=production API_TOKEN="$MASTER_BRAIN_API_TOKEN" DATABASE_URL="$MASTER_BRAIN_DATABASE_URL" BRAIN_API_ORG_ID=ci-org-master-brain BRAIN_API_PROJECT_ID=ci-project-master-brain PORT=7072 node src/index.js > "$RUNNER_TEMP/master-brain.log" 2>&1 < /dev/null &
-          echo $! > "$RUNNER_TEMP/master-brain.pid"
+          (
+            cd backend
+            export API_TOKEN="$BACKEND_API_TOKEN_A"
+            export BRAIN_API_ORG_ID=ci-org-a
+            export BRAIN_API_USER_ID=ci-service-a
+            export BRAIN_API_PROJECT_ID=ci-project-a
+            export SQLITE_PATH="$BACKEND_SQLITE_PATH"
+            export BRAIN_PORT=7071
+            export BRAIN_HOST=127.0.0.1
+            nohup npm start > "$RUNNER_TEMP/the-brain-a.log" 2>&1 < /dev/null &
+            echo $! > "$RUNNER_TEMP/the-brain-a.pid"
+          )
+          (
+            cd backend
+            export API_TOKEN="$BACKEND_API_TOKEN_B"
+            export BRAIN_API_ORG_ID=ci-org-b
+            export BRAIN_API_USER_ID=ci-service-b
+            export BRAIN_API_PROJECT_ID=ci-project-b
+            export SQLITE_PATH="$BACKEND_SQLITE_PATH"
+            export BRAIN_PORT=7073
+            export BRAIN_HOST=127.0.0.1
+            nohup npm start > "$RUNNER_TEMP/the-brain-b.log" 2>&1 < /dev/null &
+            echo $! > "$RUNNER_TEMP/the-brain-b.pid"
+          )
+          (
+            cd master-brain/infra
+            export NODE_ENV=production
+            export API_TOKEN="$MASTER_BRAIN_API_TOKEN"
+            export DATABASE_URL="$MASTER_BRAIN_DATABASE_URL"
+            export BRAIN_API_ORG_ID=ci-org-master-brain
+            export BRAIN_API_PROJECT_ID=ci-project-master-brain
+            export PORT=7072
+            nohup node src/index.js > "$RUNNER_TEMP/master-brain.log" 2>&1 < /dev/null &
+            echo $! > "$RUNNER_TEMP/master-brain.pid"
+          )
           for attempt in $(seq 1 40); do
             if curl --silent --show-error --fail -H "Authorization: Bearer $BACKEND_API_TOKEN_A" http://127.0.0.1:7071/api/brain/identity > /dev/null &&
                curl --silent --show-error --fail -H "Authorization: Bearer $BACKEND_API_TOKEN_B" http://127.0.0.1:7073/api/brain/identity > /dev/null &&
@@ -139,9 +166,10 @@ jobs:
           done
           cat "$RUNNER_TEMP/the-brain-a.log" "$RUNNER_TEMP/the-brain-b.log" "$RUNNER_TEMP/master-brain.log"
           exit 1
-
       - name: Run shared HTTP contract conformance and Hub tenant-binding tests
-        run: npm exec -- vitest run tests/cross-repository-contract-conformance.integration.test.ts tests/auto-memory-tenant-binding.test.ts
+        run: |
+          npm exec -- vitest run tests/cross-repository-contract-conformance.integration.test.ts tests/auto-memory-tenant-binding.test.ts
+          node --test tests/workflow-secret-argv.test.mjs
 
       - name: Run Hub typecheck
         run: npm run typecheck
