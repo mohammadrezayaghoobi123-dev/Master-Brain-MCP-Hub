@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign as signMessage } from 'node:crypto';
+import { generateKeyPairSync, sign as signMessage, type KeyObject } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { integrityPayloadDigestV1 } from '../src/lib/integrity-canonical-v1.js';
 import {
@@ -50,6 +50,7 @@ const rejection: DefinitiveRejectionV1 = {
   definitive: true,
 };
 const issuedAt = '2027-01-02T00:00:00.000Z';
+type Ed25519KeyPair = { publicKey: KeyObject; privateKey: KeyObject };
 
 function setup() {
   const pair = generateKeyPairSync('ed25519');
@@ -67,7 +68,7 @@ function setup() {
 }
 
 function signed<T>(
-  pair: ReturnType<typeof generateKeyPairSync<'ed25519'>>,
+  pair: Ed25519KeyPair,
   responseType: IntegrityWitnessSignedResponseV1<T>['responseType'],
   payload: T,
   overrides: Partial<IntegrityWitnessSignedResponseV1<T>> = {}
