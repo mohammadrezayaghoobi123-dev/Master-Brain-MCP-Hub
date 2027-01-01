@@ -453,16 +453,17 @@ describe('SQLite IntegrityLocalStoreV1 rollback failure containment', () => {
     );
 
     let failRollback = false;
-    let prepareCalls = 0;
+    let databaseCalls = 0;
     const guardedDb = {
       exec(sql: string): void {
+        databaseCalls += 1;
         if (failRollback && sql.trim().toUpperCase() === 'ROLLBACK') {
           throw new Error('injected rollback failure');
         }
         db.exec(sql);
       },
       prepare(sql: string): TestStatement {
-        prepareCalls += 1;
+        databaseCalls += 1;
         return db.prepare(sql);
       },
     };
@@ -473,9 +474,20 @@ describe('SQLite IntegrityLocalStoreV1 rollback failure containment', () => {
     failRollback = true;
 
     expect(() => store.prepareTransition(envelope())).toThrow(/injected transition failure/);
-    const callsAfterRollbackFailure = prepareCalls;
+    const callsAfterRollbackFailure = databaseCalls;
+    const poisonedOperations: Array<() => unknown> = [
+      () => store.readCommittedSnapshot(),
+      () => store.prepareTransition(envelope()),
+      () => store.stageAuthorizedTransition(envelope(), proofFor(envelope())),
+      () => store.promotePendingTransition('transition-0001', receiptFor(envelope())),
+      () => store.recordDefinitiveRejection('transition-0001', {} as never),
+      () => store.readUnresolvedTransition(),
+      () => store.readPendingTransition(),
+    ];
 
-    expect(() => store.readCommittedSnapshot()).toThrow(/poisoned.*rollback/i);
-    expect(prepareCalls).toBe(callsAfterRollbackFailure);
+    for (const operation of poisonedOperations) {
+      expect(operation).toThrow(/poisoned.*rollback/i);
+    }
+    expect(databaseCalls).toBe(callsAfterRollbackFailure);
   });
 });
