@@ -40,6 +40,21 @@ const INTEGRITY_TRANSITION_TYPES_V1 = new Set<IntegrityTransitionTypeV1>([
   'SCHEMA_UPGRADED',
 ]);
 
+export interface AuthorizationEvidenceClaimsV1 {
+  evidenceType: string;
+  backendOperationId: string;
+  claims: Record<string, unknown>;
+}
+export interface AuthorizationEvidenceV1 extends AuthorizationEvidenceClaimsV1 {
+  evidenceDigest: string;
+}
+export function integrityAuthorizationEvidenceDigestV1(evidence: AuthorizationEvidenceClaimsV1): string {
+  return integrityPayloadDigestV1({
+    evidenceType: evidence.evidenceType,
+    backendOperationId: evidence.backendOperationId,
+    claims: evidence.claims,
+  });
+}
 export interface IntegrityTransitionEnvelopeV1 {
   protocol: 'master-brain-integrity-v1';
   tenant: TenantScopeV1;
@@ -104,6 +119,7 @@ export interface IntegrityLocalTransitionRecordV1 {
   signerProof: SignerProofV1 | null;
   witnessReceipt: WitnessReceiptV1 | null;
   rejection: DefinitiveRejectionV1 | null;
+  authorizationEvidence: AuthorizationEvidenceV1;
 }
 
 export interface IntegrityLocalSnapshotV1 {
@@ -128,7 +144,7 @@ export interface IntegritySqliteDatabaseV1 {
 
 export interface IntegrityLocalStoreV1 {
   readCommittedSnapshot(): IntegrityLocalSnapshotV1;
-  prepareTransition(envelope: IntegrityTransitionEnvelopeV1): IntegrityLocalTransitionRecordV1;
+  prepareTransition(envelope: IntegrityTransitionEnvelopeV1, authorizationEvidence: AuthorizationEvidenceV1): IntegrityLocalTransitionRecordV1;
   /** Caller must cryptographically authenticate the signer proof before staging it. */
   stageAuthorizedTransition(
     envelope: IntegrityTransitionEnvelopeV1,
@@ -164,6 +180,8 @@ interface TransitionRow {
   signer_proof_json: string | null;
   witness_receipt_json: string | null;
   rejection_json: string | null;
+  authorization_evidence_json: string | null;
+  authorization_evidence_digest: string | null;
 }
 
 function requireString(value: unknown, label: string): asserts value is string {
@@ -187,6 +205,27 @@ function validateCheckpoint(checkpoint: CheckpointV1, label: string): void {
 
 function sameCheckpoint(left: CheckpointV1, right: CheckpointV1): boolean {
   return left.sequence === right.sequence && left.digest === right.digest;
+}
+function validateAuthorizationEvidence(evidence: AuthorizationEvidenceV1, envelope: IntegrityTransitionEnvelopeV1): { canonicalEvidence: string; evidenceDigest: string } {
+  requireString(evidence?.evidenceType, 'authorizationEvidence.evidenceType');
+  requireString(evidence?.backendOperationId, 'authorizationEvidence.backendOperationId');
+  if (!evidence.claims || typeof evidence.claims !== 'object' || Array.isArray(evidence.claims)) {
+    throw new TypeError('[IntegrityLocalStoreV1] authorizationEvidence.claims must be an object');
+  }
+  const claims: AuthorizationEvidenceClaimsV1 = {
+    evidenceType: evidence.evidenceType,
+    backendOperationId: evidence.backendOperationId,
+    claims: evidence.claims,
+  };
+  const evidenceDigest = integrityAuthorizationEvidenceDigestV1(claims);
+  if (evidence.evidenceDigest !== evidenceDigest || envelope.evidenceDigest !== evidenceDigest) {
+    throw new Error('[IntegrityLocalStoreV1] authorization evidence digest does not match evidence claims and envelope');
+  }
+  const canonicalEvidence = canonicalizeIntegrityPayloadV1({ ...claims, evidenceDigest });
+  if (canonicalizeIntegrityPayloadV1(evidence) !== canonicalEvidence) {
+    throw new Error('[IntegrityLocalStoreV1] authorization evidence contains unsupported fields');
+  }
+  return { canonicalEvidence, evidenceDigest };
 }
 
 function parseJson<T>(value: string | null): T | null {
@@ -264,6 +303,29 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
         CREATE UNIQUE INDEX IF NOT EXISTS idx_integrity_one_unresolved_per_tenant
           ON integrity_local_transitions(org_id, project_id)
           WHERE state IN ('PREPARED', 'PENDING');
+        CREATE TABLE IF NOT EXISTS integrity_local_authorization_evidence (
+          transition_id TEXT PRIMARY KEY,
+          org_id TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          evidence_digest TEXT NOT NULL,
+          evidence_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_authorization_evidence_insert
+          BEFORE INSERT ON integrity_local_authorization_evidence
+          WHEN NOT EXISTS (
+            SELECT 1 FROM integrity_local_transitions t
+            WHERE t.transition_id = NEW.transition_id AND t.org_id = NEW.org_id
+              AND t.project_id = NEW.project_id AND t.state = 'PREPARED'
+              AND NOT EXISTS (SELECT 1 FROM integrity_local_authorization_evidence a WHERE a.transition_id = NEW.transition_id)
+          )
+          BEGIN SELECT RAISE(ABORT, 'authorization evidence requires a new matching PREPARED transition'); END;
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_authorization_evidence_update
+          BEFORE UPDATE ON integrity_local_authorization_evidence
+          BEGIN SELECT RAISE(ABORT, 'authorization evidence is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS protect_integrity_local_authorization_evidence_delete
+          BEFORE DELETE ON integrity_local_authorization_evidence
+          BEGIN SELECT RAISE(ABORT, 'authorization evidence is append-only'); END;
         CREATE TABLE IF NOT EXISTS integrity_local_events (
           transition_id TEXT PRIMARY KEY,
           org_id TEXT NOT NULL,
@@ -458,19 +520,25 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
 
   private getTransition(transitionId: string): TransitionRow | undefined {
     return this.db.prepare(
-      'SELECT transition_id, state, canonical_envelope, envelope_digest, signer_proof_json, witness_receipt_json, rejection_json FROM integrity_local_transitions WHERE transition_id = ? AND org_id = ? AND project_id = ?'
+      'SELECT t.transition_id, t.state, t.canonical_envelope, t.envelope_digest, t.signer_proof_json, t.witness_receipt_json, t.rejection_json, a.evidence_json AS authorization_evidence_json, a.evidence_digest AS authorization_evidence_digest FROM integrity_local_transitions t LEFT JOIN integrity_local_authorization_evidence a ON a.transition_id = t.transition_id AND a.org_id = t.org_id AND a.project_id = t.project_id WHERE t.transition_id = ? AND t.org_id = ? AND t.project_id = ?'
     ).get(transitionId, this.tenant.orgId, this.tenant.projectId) as TransitionRow | undefined;
   }
 
   private mapTransition(row: TransitionRow): IntegrityLocalTransitionRecordV1 {
+    const envelope = JSON.parse(row.canonical_envelope) as IntegrityTransitionEnvelopeV1;
+    if (!row.authorization_evidence_json || !row.authorization_evidence_digest) {
+      throw new Error('[IntegrityLocalStoreV1] transition is missing persisted authorization evidence; refusing legacy recovery');
+    }
+    const authorizationEvidence = JSON.parse(row.authorization_evidence_json) as AuthorizationEvidenceV1;
+    const validated = validateAuthorizationEvidence(authorizationEvidence, envelope);
+    if (validated.canonicalEvidence !== row.authorization_evidence_json || validated.evidenceDigest !== row.authorization_evidence_digest) {
+      throw new Error('[IntegrityLocalStoreV1] persisted authorization evidence failed integrity validation');
+    }
     return {
-      state: row.state,
-      envelope: JSON.parse(row.canonical_envelope) as IntegrityTransitionEnvelopeV1,
-      canonicalEnvelope: row.canonical_envelope,
-      envelopeDigest: row.envelope_digest,
+      state: row.state, envelope, canonicalEnvelope: row.canonical_envelope, envelopeDigest: row.envelope_digest,
       signerProof: parseJson<SignerProofV1>(row.signer_proof_json),
       witnessReceipt: parseJson<WitnessReceiptV1>(row.witness_receipt_json),
-      rejection: parseJson<DefinitiveRejectionV1>(row.rejection_json),
+      rejection: parseJson<DefinitiveRejectionV1>(row.rejection_json), authorizationEvidence,
     };
   }
 
@@ -484,14 +552,18 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
     };
   }
 
-  prepareTransition(envelope: IntegrityTransitionEnvelopeV1): IntegrityLocalTransitionRecordV1 {
+  prepareTransition(envelope: IntegrityTransitionEnvelopeV1, authorizationEvidence: AuthorizationEvidenceV1): IntegrityLocalTransitionRecordV1 {
     this.assertOpen();
     const { canonicalEnvelope, envelopeDigest } = this.validateEnvelope(envelope);
+    const { canonicalEvidence, evidenceDigest } = validateAuthorizationEvidence(authorizationEvidence, envelope);
     return this.transaction(() => {
       const existing = this.getTransition(envelope.transitionId);
       if (existing) {
         if (existing.canonical_envelope !== canonicalEnvelope || existing.envelope_digest !== envelopeDigest) {
           throw new Error('[IntegrityLocalStoreV1] transition ID reused with a different canonical envelope');
+        }
+        if (existing.authorization_evidence_json !== canonicalEvidence || existing.authorization_evidence_digest !== evidenceDigest) {
+          throw new Error('[IntegrityLocalStoreV1] transition ID reused with different authorization evidence');
         }
         return this.mapTransition(existing);
       }
@@ -527,8 +599,11 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
         now,
         now
       );
+      this.db.prepare(
+        'INSERT INTO integrity_local_authorization_evidence(transition_id, org_id, project_id, evidence_digest, evidence_json, created_at) VALUES(?, ?, ?, ?, ?, ?)'
+      ).run(envelope.transitionId, this.tenant.orgId, this.tenant.projectId, evidenceDigest, canonicalEvidence, now);
       const inserted = this.getTransition(envelope.transitionId);
-      if (!inserted) throw new Error('[IntegrityLocalStoreV1] PREPARED intent insert was not observable');
+      if (!inserted) throw new Error('[IntegrityLocalStoreV1] PREPARED intent and authorization evidence were not observable');
       return this.mapTransition(inserted);
     });
   }
@@ -716,18 +791,24 @@ class SqliteIntegrityLocalStoreV1 implements IntegrityLocalStoreV1 {
 
   readUnresolvedTransition(): IntegrityLocalTransitionRecordV1 | null {
     this.assertOpen();
-    const row = this.db.prepare(
-      "SELECT transition_id, state, canonical_envelope, envelope_digest, signer_proof_json, witness_receipt_json, rejection_json FROM integrity_local_transitions WHERE org_id = ? AND project_id = ? AND state IN ('PREPARED', 'PENDING') ORDER BY created_at ASC LIMIT 1"
-    ).get(this.tenant.orgId, this.tenant.projectId) as TransitionRow | undefined;
-    return row ? this.mapTransition(row) : null;
+    const selected = this.db.prepare(
+      "SELECT transition_id FROM integrity_local_transitions WHERE org_id = ? AND project_id = ? AND state IN ('PREPARED', 'PENDING') ORDER BY created_at ASC LIMIT 1"
+    ).get(this.tenant.orgId, this.tenant.projectId) as { transition_id: string } | undefined;
+    if (!selected) return null;
+    const row = this.getTransition(selected.transition_id);
+    if (!row) throw new Error('[IntegrityLocalStoreV1] unresolved transition disappeared during read');
+    return this.mapTransition(row);
   }
 
   readPendingTransition(): IntegrityLocalTransitionRecordV1 | null {
     this.assertOpen();
-    const row = this.db.prepare(
-      "SELECT transition_id, state, canonical_envelope, envelope_digest, signer_proof_json, witness_receipt_json, rejection_json FROM integrity_local_transitions WHERE org_id = ? AND project_id = ? AND state = 'PENDING' ORDER BY created_at ASC LIMIT 1"
-    ).get(this.tenant.orgId, this.tenant.projectId) as TransitionRow | undefined;
-    return row ? this.mapTransition(row) : null;
+    const selected = this.db.prepare(
+      "SELECT transition_id FROM integrity_local_transitions WHERE org_id = ? AND project_id = ? AND state = 'PENDING' ORDER BY created_at ASC LIMIT 1"
+    ).get(this.tenant.orgId, this.tenant.projectId) as { transition_id: string } | undefined;
+    if (!selected) return null;
+    const row = this.getTransition(selected.transition_id);
+    if (!row) throw new Error('[IntegrityLocalStoreV1] pending transition disappeared during read');
+    return this.mapTransition(row);
   }
 
   close(): void {
