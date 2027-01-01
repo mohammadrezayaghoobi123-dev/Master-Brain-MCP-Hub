@@ -302,6 +302,45 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
     expect(store.recordDefinitiveRejection).not.toHaveBeenCalled();
   });
 
+  it('does not persist a signer rejection that fails cryptographic authentication', async () => {
+    const { store, current } = makeStore();
+    const rejected: IntegrityAuthorityResultV1<SignerProofV1> = {
+      outcome: 'REJECTED',
+      rejection: signerRejection,
+    };
+    const signing = signer(rejected);
+    signing.verifyRejection = vi.fn(async () => false);
+    const witnessing = witness(confirmedWitness);
+    const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
+
+    const result = await coordinator.execute(envelope, authorizationEvidence);
+
+    expect(result.outcome).toBe('UNKNOWN');
+    expect(current()?.state).toBe('PREPARED');
+    expect(store.recordDefinitiveRejection).not.toHaveBeenCalled();
+  });
+
+  it('does not persist a witness rejection that fails cryptographic authentication', async () => {
+    const { store, current } = makeStore();
+    const rejected: IntegrityAuthorityResultV1<WitnessReceiptV1> = {
+      outcome: 'REJECTED',
+      rejection: witnessRejection,
+    };
+    const witnessing = witness(rejected);
+    witnessing.verifyRejection = vi.fn(async () => false);
+    const coordinator = createAsyncIntegrityCoordinatorV1({
+      store,
+      signer: signer(confirmedSigner),
+      witness: witnessing,
+    });
+
+    const result = await coordinator.execute(envelope, authorizationEvidence);
+
+    expect(result.outcome).toBe('UNKNOWN');
+    expect(current()?.state).toBe('PENDING');
+    expect(store.recordDefinitiveRejection).not.toHaveBeenCalled();
+  });
+
   it('records only an explicit definitive witness no-advance rejection', async () => {
     const { store, current } = makeStore();
     const rejected: IntegrityAuthorityResultV1<WitnessReceiptV1> = {
