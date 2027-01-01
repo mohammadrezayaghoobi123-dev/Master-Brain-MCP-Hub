@@ -26,6 +26,8 @@ export interface IntegrityWitnessSignedResponseV1<T> {
   payloadDigest: string;
   payload: T;
   signature: string;
+  /** Required only for lookup responses, including authenticated ABSENT results. */
+  transitionId?: string;
 }
 
 export interface IntegrityEd25519WitnessTrustedKeyV1 {
@@ -195,6 +197,7 @@ export function integrityWitnessSigningPayloadV1<T>(
     algorithm: response.algorithm,
     issuedAt: response.issuedAt,
     payloadDigest: response.payloadDigest,
+    transitionId: response.transitionId ?? null,
   });
 }
 
@@ -222,13 +225,16 @@ export function createIntegrityEd25519WitnessResponseVerifierV1(
   const verifyCommon = <T>(
     expectedType: IntegrityWitnessResponseTypeV1,
     tenant: TenantScopeV1,
-    response: IntegrityWitnessSignedResponseV1<T>
+    response: IntegrityWitnessSignedResponseV1<T>,
+    expectedTransitionId?: string
   ): boolean => {
     try {
-      if (!hasExactKeys(response, [
+      const responseKeys = [
         'protocol', 'responseType', 'tenant', 'witnessId', 'keyId',
         'algorithm', 'issuedAt', 'payloadDigest', 'payload', 'signature',
-      ])) return false;
+        ...(response?.transitionId === undefined ? [] : ['transitionId']),
+      ];
+      if (!hasExactKeys(response, responseKeys)) return false;
       if (response.protocol !== 'master-brain-integrity-v1'
         || response.responseType !== expectedType
         || response.algorithm !== 'Ed25519'
@@ -237,6 +243,9 @@ export function createIntegrityEd25519WitnessResponseVerifierV1(
         || !isNonEmptyString(response.witnessId)
         || !isNonEmptyString(response.keyId)
         || !isNonEmptyString(response.payloadDigest)) return false;
+      if (expectedType === 'TRANSITION_LOOKUP') {
+        if (!isNonEmptyString(expectedTransitionId) || response.transitionId !== expectedTransitionId) return false;
+      } else if (response.transitionId !== undefined) return false;
 
       const issuedAtMs = parseCanonicalTimestamp(response.issuedAt);
       if (issuedAtMs === null || response.payloadDigest !== integrityPayloadDigestV1(response.payload)) return false;
@@ -270,25 +279,28 @@ export function createIntegrityEd25519WitnessResponseVerifierV1(
         && validReceiptForEnvelope(response.payload, envelope, response.witnessId);
     },
     verifyTransitionLookup(tenant, transitionId, response) {
-      if (!verifyCommon('TRANSITION_LOOKUP', tenant, response)) return false;
+      if (!verifyCommon('TRANSITION_LOOKUP', tenant, response, transitionId)) return false;
       const lookup = response.payload;
       if (!isRecord(lookup)) return false;
       if (lookup.state === 'ABSENT') return hasExactKeys(lookup, ['state']);
       if (lookup.state === 'COMMITTED') {
         if (!hasExactKeys(lookup, ['state', 'receipt']) || !isRecord(lookup.receipt)) return false;
-        return lookup.receipt.tenant?.orgId === tenant.orgId
-          && lookup.receipt.tenant?.projectId === tenant.projectId
-          && lookup.receipt.transitionId === transitionId
-          && lookup.receipt.witnessId === response.witnessId
-          && lookup.receipt.outcome === 'COMMITTED'
-          && isNonEmptyString(lookup.receipt.authentication);
+        const nestedReceipt = lookup.receipt;
+        if (!isRecord(nestedReceipt.tenant)) return false;
+        return nestedReceipt.tenant.orgId === tenant.orgId
+          && nestedReceipt.tenant.projectId === tenant.projectId
+          && nestedReceipt.transitionId === transitionId
+          && nestedReceipt.witnessId === response.witnessId
+          && nestedReceipt.outcome === 'COMMITTED'
+          && isNonEmptyString(nestedReceipt.authentication);
       }
       if (lookup.state === 'REJECTED') {
         if (!hasExactKeys(lookup, ['state', 'rejection']) || !isRecord(lookup.rejection)) return false;
-        return lookup.rejection.authority === 'WITNESS'
-          && lookup.rejection.transitionId === transitionId
-          && lookup.rejection.definitive === true
-          && isNonEmptyString(lookup.rejection.code);
+        const nestedRejection = lookup.rejection;
+        return nestedRejection.authority === 'WITNESS'
+          && nestedRejection.transitionId === transitionId
+          && nestedRejection.definitive === true
+          && isNonEmptyString(nestedRejection.code);
       }
       return false;
     },
