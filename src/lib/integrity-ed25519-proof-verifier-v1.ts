@@ -1,6 +1,7 @@
 import { createPublicKey, verify as verifySignature, type KeyObject } from 'node:crypto';
 import {
   canonicalizeIntegrityPayloadV1,
+  integrityPayloadDigestV1,
 } from './integrity-canonical-v1.js';
 import type {
   IntegrityTransitionEnvelopeV1,
@@ -128,7 +129,7 @@ export function createIntegrityEd25519ProofVerifierV1(
         proof.algorithm !== 'Ed25519' ||
         proof.transitionId !== envelope.transitionId ||
         proof.payloadDigest !== envelope.payloadDigest ||
-        typeof proof.envelopeDigest !== 'string' ||
+        proof.envelopeDigest !== integrityPayloadDigestV1(envelope) ||
         typeof proof.signerKeyId !== 'string' ||
         typeof proof.signature !== 'string'
       ) {
