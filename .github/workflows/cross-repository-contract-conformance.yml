@@ -33,15 +33,33 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      BACKEND_API_TOKEN_A: ci-only-backend-scope-a-token-32chars-minimum
-      BACKEND_API_TOKEN_B: ci-only-backend-scope-b-token-32chars-minimum
-      MASTER_BRAIN_API_TOKEN: ci-only-master-brain-deployment-token-32chars
       BACKEND_SQLITE_PATH: ${{ github.workspace }}/backend/data/brain.sqlite
-      MASTER_BRAIN_DATABASE_URL: postgres://brain_app:brain_app_test_password_0123456789@127.0.0.1:5432/brain
       BRAIN_CONFORMANCE_REQUIRED: "true"
-      BRAIN_CONFORMANCE_TARGETS: >-
-        [{"name":"the-brain-org-a","implementation":"the-brain","baseUrl":"http://127.0.0.1:7071","token":"ci-only-backend-scope-a-token-32chars-minimum","orgId":"ci-org-a","projectId":"ci-project-a","scopeModel":"org-project"},{"name":"the-brain-org-b","implementation":"the-brain","baseUrl":"http://127.0.0.1:7073","token":"ci-only-backend-scope-b-token-32chars-minimum","orgId":"ci-org-b","projectId":"ci-project-b","scopeModel":"org-project"},{"name":"master-brain-infra","implementation":"master-brain-infra","baseUrl":"http://127.0.0.1:7072","token":"ci-only-master-brain-deployment-token-32chars","orgId":"ci-org-master-brain","projectId":"ci-project-master-brain","scopeModel":"deployment"}]
     steps:
+      - name: Generate ephemeral CI credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend_token_a="$(openssl rand -hex 32)"
+          backend_token_b="$(openssl rand -hex 32)"
+          master_brain_token="$(openssl rand -hex 32)"
+          app_password="$(openssl rand -hex 24)"
+          migrator_password="$(openssl rand -hex 24)"
+
+          for value in "$backend_token_a" "$backend_token_b" "$master_brain_token" "$app_password" "$migrator_password"; do
+            printf '::add-mask::%s\\n' "$value"
+          done
+
+          {
+            printf 'BACKEND_API_TOKEN_A=%s\\n' "$backend_token_a"
+            printf 'BACKEND_API_TOKEN_B=%s\\n' "$backend_token_b"
+            printf 'MASTER_BRAIN_API_TOKEN=%s\\n' "$master_brain_token"
+            printf 'BRAIN_DB_APP_PASSWORD=%s\\n' "$app_password"
+            printf 'BRAIN_DB_MIGRATOR_PASSWORD=%s\\n' "$migrator_password"
+            printf 'MASTER_BRAIN_DATABASE_URL=postgres://brain_app:%s@127.0.0.1:5432/brain\\n' "$app_password"
+            printf 'BRAIN_CONFORMANCE_TARGETS=[{"name":"the-brain-org-a","implementation":"the-brain","baseUrl":"http://127.0.0.1:7071","token":"%s","orgId":"ci-org-a","projectId":"ci-project-a","scopeModel":"org-project"},{"name":"the-brain-org-b","implementation":"the-brain","baseUrl":"http://127.0.0.1:7073","token":"%s","orgId":"ci-org-b","projectId":"ci-project-b","scopeModel":"org-project"},{"name":"master-brain-infra","implementation":"master-brain-infra","baseUrl":"http://127.0.0.1:7072","token":"%s","orgId":"ci-org-master-brain","projectId":"ci-project-master-brain","scopeModel":"deployment"}]\\n' "$backend_token_a" "$backend_token_b" "$master_brain_token"
+          } >> "$GITHUB_ENV"
+
       - name: Checkout Hub revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,9 +103,6 @@ jobs:
           API_TOKEN="$BACKEND_API_TOKEN_B" BRAIN_API_ORG_ID=ci-org-b BRAIN_API_ORG_NAME="CI Org B" BRAIN_API_USER_ID=ci-service-b BRAIN_API_USER_EMAIL=service-b@example.invalid BRAIN_API_PROJECT_ID=ci-project-b BRAIN_API_PROJECT_NAME="CI Project B" npm run provision:service --prefix backend
 
       - name: Upgrade pinned Master_Brain legacy schema with protected credentials
-        env:
-          BRAIN_DB_APP_PASSWORD: brain_app_test_password_0123456789
-          BRAIN_DB_MIGRATOR_PASSWORD: brain_migrator_test_password_0123456789
         run: |
           umask 077
           cat > "$RUNNER_TEMP/master-brain.pgpass" <<EOF
