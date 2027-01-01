@@ -158,4 +158,33 @@ describe('SQLite IntegrityLocalStoreV1 authorization evidence binding', () => {
       'DELETE FROM integrity_local_authorization_evidence WHERE transition_id = ?'
     ).run(intent.transitionId)).toThrow(/append-only|immutable/i);
   });
+
+  it('accepts OWNER_PROOF evidence without a backend operation ID', () => {
+    const ownerClaims: AuthorizationEvidenceClaimsV1 = {
+      evidenceType: 'OWNER_PROOF',
+      claims: { ownerKeyId: 'owner-key-001', challengeId: 'challenge-001' },
+    };
+    const ownerEvidence: AuthorizationEvidenceV1 = {
+      ...ownerClaims,
+      evidenceDigest: integrityAuthorizationEvidenceDigestV1(ownerClaims),
+    };
+    const { store } = createStore();
+    const intent = envelope(ownerEvidence);
+    expect(store.prepareTransition(intent, ownerEvidence).authorizationEvidence).toEqual(ownerEvidence);
+  });
+
+  it('rejects unsupported evidence types even when their claims digest is internally consistent', () => {
+    const unsupportedClaims = {
+      evidenceType: 'UNRECOGNIZED_EVIDENCE',
+      backendOperationId: 'backend-operation-001',
+      claims: { operationId: 'backend-operation-001' },
+    } as unknown as AuthorizationEvidenceClaimsV1;
+    const unsupportedEvidence = {
+      ...unsupportedClaims,
+      evidenceDigest: integrityAuthorizationEvidenceDigestV1(unsupportedClaims),
+    };
+    const { store } = createStore();
+    expect(() => store.prepareTransition(envelope(unsupportedEvidence), unsupportedEvidence))
+      .toThrow(/unsupported authorization evidence type/i);
+  });
 });
