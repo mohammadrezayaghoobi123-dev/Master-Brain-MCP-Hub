@@ -9,7 +9,7 @@ const conformance = workflow.match(/- name: Run shared HTTP contract conformance
 assert.ok(conformance, 'conformance test step must exist');
 
 test('service credentials are inherited from shell environment, never passed as env argv', () => {
-  assert.doesNotMatch(start, /nohup\s+env\s+(?:API_TOKEN|DATABASE_URL)=/);
+  assert.doesNotMatch(start, /nohup\s+env\b[^\n]*(?:API_TOKEN|DATABASE_URL)=/);
   assert.match(start, /export API_TOKEN="\$BACKEND_API_TOKEN_A"/);
   assert.match(start, /export API_TOKEN="\$BACKEND_API_TOKEN_B"/);
   assert.match(start, /export API_TOKEN="\$MASTER_BRAIN_API_TOKEN"/);
