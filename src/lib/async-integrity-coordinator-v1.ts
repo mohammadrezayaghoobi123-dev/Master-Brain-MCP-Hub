@@ -1,5 +1,6 @@
 import { integrityPayloadDigestV1 } from './integrity-canonical-v1.js';
 import type {
+  AuthorizationEvidenceV1,
   CheckpointV1,
   DefinitiveRejectionV1,
   IntegrityLocalStoreV1,
@@ -21,7 +22,7 @@ export interface IntegritySignerV1 {
    * Must be idempotent for the same transition ID and canonical envelope.
    * Implementations must authenticate returned proofs before reporting CONFIRMED.
    */
-  authorize(envelope: IntegrityTransitionEnvelopeV1): Promise<IntegrityAuthorityResultV1<SignerProofV1>>;
+  authorize(envelope: IntegrityTransitionEnvelopeV1, authorizationEvidence: AuthorizationEvidenceV1): Promise<IntegrityAuthorityResultV1<SignerProofV1>>;
 }
 
 export interface IntegrityWitnessV1 {
@@ -75,7 +76,7 @@ export type AsyncIntegrityCoordinatorResultV1 =
     };
 
 export interface AsyncIntegrityCoordinatorV1 {
-  execute(envelope: IntegrityTransitionEnvelopeV1): Promise<AsyncIntegrityCoordinatorResultV1>;
+  execute(envelope: IntegrityTransitionEnvelopeV1, authorizationEvidence: AuthorizationEvidenceV1): Promise<AsyncIntegrityCoordinatorResultV1>;
   /** Resume exactly the persisted unresolved phase; returns null when there is no work. */
   recover(): Promise<AsyncIntegrityCoordinatorResultV1 | null>;
 }
@@ -171,11 +172,10 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
     return pending;
   }
 
-  execute(envelope: IntegrityTransitionEnvelopeV1): Promise<AsyncIntegrityCoordinatorResultV1> {
+  execute(envelope: IntegrityTransitionEnvelopeV1, authorizationEvidence: AuthorizationEvidenceV1): Promise<AsyncIntegrityCoordinatorResultV1> {
     return Promise.resolve().then(() => {
-      // Validate identity in the durable store before coalescing by transition ID.
-      // A concurrent request cannot hide same-ID/different-envelope reuse.
-      const prepared = this.store.prepareTransition(envelope);
+      // Validate identity and immutable authorization evidence before coalescing by transition ID.
+      const prepared = this.store.prepareTransition(envelope, authorizationEvidence);
       return this.runOnce(envelope.transitionId, () => this.advance(prepared));
     });
   }
@@ -251,7 +251,7 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
 
       let signerResult: IntegrityAuthorityResultV1<SignerProofV1>;
       try {
-        signerResult = await this.signer.authorize(transition.envelope);
+        signerResult = await this.signer.authorize(transition.envelope, transition.authorizationEvidence);
       } catch (error) {
         return {
           outcome: 'UNKNOWN',
