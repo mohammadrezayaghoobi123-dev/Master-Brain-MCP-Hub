@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { integrityPayloadDigestV1 } from '../src/lib/integrity-canonical-v1.js';
 import {
   createSqliteIntegrityLocalStoreV1,
+  integrityAuthorizationEvidenceDigestV1,
+  type AuthorizationEvidenceClaimsV1,
+  type AuthorizationEvidenceV1,
   type IntegrityTransitionEnvelopeV1,
   type SignerProofV1,
   type WitnessReceiptV1,
@@ -28,6 +31,15 @@ const tenant = { orgId: 'org-local-test', projectId: 'project-local-test' };
 const genesis = { sequence: 0, digest: 'genesis' };
 const databases: TestDatabase[] = [];
 const stores: Array<{ close(): void }> = [];
+const evidenceClaims: AuthorizationEvidenceClaimsV1 = {
+  evidenceType: 'BACKEND_POSITIVE_RECEIPT',
+  backendOperationId: 'local-store-test-operation',
+  claims: { operationId: 'local-store-test-operation', receiptId: 'local-store-test-receipt' },
+};
+const authorizationEvidence: AuthorizationEvidenceV1 = {
+  ...evidenceClaims,
+  evidenceDigest: integrityAuthorizationEvidenceDigestV1(evidenceClaims),
+};
 
 afterEach(() => {
   for (const store of stores.splice(0)) store.close();
@@ -62,7 +74,7 @@ function envelope(overrides: Partial<IntegrityTransitionEnvelopeV1> = {}): Integ
     previous: genesis,
     next: { sequence: 1, digest: 'next-checkpoint' },
     payloadDigest: 'a'.repeat(64),
-    evidenceDigest: 'b'.repeat(64),
+    evidenceDigest: authorizationEvidence.evidenceDigest,
     ...overrides,
   };
 }
@@ -124,7 +136,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
       );
       const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
       const intent = envelope();
-      const prepared = first.prepareTransition(intent);
+      const prepared = first.prepareTransition(intent, authorizationEvidence);
       expect(prepared.state).toBe('PREPARED');
       first.close();
       firstDb.close();
@@ -133,8 +145,8 @@ describe('SQLite IntegrityLocalStoreV1', () => {
       const reopened = createSqliteIntegrityLocalStoreV1(reopenedDb, tenant, genesis);
       try {
         expect(reopened.readUnresolvedTransition()).toEqual(prepared);
-        expect(reopened.prepareTransition(intent)).toEqual(prepared);
-        expect(() => reopened.prepareTransition(envelope({ payloadDigest: 'c'.repeat(64) })))
+        expect(reopened.prepareTransition(intent, authorizationEvidence)).toEqual(prepared);
+        expect(() => reopened.prepareTransition(envelope({ payloadDigest: 'c'.repeat(64) }), authorizationEvidence))
           .toThrow(/transition ID.*different|different.*transition ID/i);
       } finally {
         reopened.close();
@@ -169,11 +181,11 @@ describe('SQLite IntegrityLocalStoreV1', () => {
       secondDb = new Database(path);
       second = createSqliteIntegrityLocalStoreV1(secondDb, tenant, genesis);
 
-      first.prepareTransition(envelope());
+      first.prepareTransition(envelope(), authorizationEvidence);
       expect(() => second.prepareTransition(envelope({
         transitionId: 'transition-0002',
         next: { sequence: 1, digest: 'other-next' },
-      }))).toThrow(/unresolved transition/i);
+      }), authorizationEvidence)).toThrow(/unresolved transition/i);
     } finally {
       first?.close();
       second?.close();
@@ -188,16 +200,16 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     expect(() => store.prepareTransition(envelope({
       previous: { sequence: 9, digest: 'stale' },
       next: { sequence: 10, digest: 'future' },
-    }))).toThrow(/predecessor checkpoint/i);
+    }), authorizationEvidence)).toThrow(/predecessor checkpoint/i);
     expect(() => store.prepareTransition(envelope({
       next: { sequence: 2, digest: 'gap' },
-    }))).toThrow(/next sequence/i);
+    }), authorizationEvidence)).toThrow(/next sequence/i);
   });
 
   it('stages only a signer proof bound to the exact prepared envelope', () => {
     const { store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
     const mismatched = { ...proofFor(intent), envelopeDigest: 'f'.repeat(64) };
     expect(() => store.stageAuthorizedTransition(intent, mismatched)).toThrow(/proof.*envelope|envelope.*proof/i);
     expect(store.readUnresolvedTransition()?.state).toBe('PREPARED');
@@ -216,7 +228,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
   it('promotes only an exact witness receipt and advances the checkpoint atomically', () => {
     const { db, store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
     store.stageAuthorizedTransition(intent, proofFor(intent));
     const committed = store.promotePendingTransition(intent.transitionId, receiptFor(intent));
 
@@ -250,7 +262,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
       );
       const first = createSqliteIntegrityLocalStoreV1(firstDb, tenant, genesis);
       const intent = envelope();
-      first.prepareTransition(intent);
+      first.prepareTransition(intent, authorizationEvidence);
       const pending = first.stageAuthorizedTransition(intent, proofFor(intent));
       first.close();
       firstDb.close();
@@ -271,7 +283,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
   it('retains PENDING and the prior checkpoint when a receipt does not match', () => {
     const { store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
     store.stageAuthorizedTransition(intent, proofFor(intent));
     const badReceipt = { ...receiptFor(intent), payloadDigest: 'd'.repeat(64) };
 
@@ -283,7 +295,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
   it('rolls back event, checkpoint, and state promotion together on local failure', () => {
     const { db, store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
     store.stageAuthorizedTransition(intent, proofFor(intent));
     db.exec(`CREATE TRIGGER reject_integrity_event BEFORE INSERT ON integrity_local_events
       BEGIN SELECT RAISE(ABORT, 'injected event failure'); END;`);
@@ -297,7 +309,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
   it('records definitive rejection without moving the committed checkpoint', () => {
     const { store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
     const rejected = store.recordDefinitiveRejection(intent.transitionId, {
       authority: 'SIGNER',
       transitionId: intent.transitionId,
@@ -315,7 +327,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
   it('requires rejection authority to match the PREPARED or PENDING phase', () => {
     const { store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
     const signerRejection = {
       authority: 'SIGNER' as const,
       transitionId: intent.transitionId,
@@ -347,13 +359,13 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     const { store } = createStore();
     expect(() => store.prepareTransition(envelope({
       transitionType: 'UNSUPPORTED_TRANSITION' as IntegrityTransitionEnvelopeV1['transitionType'],
-    }))).toThrow(/unsupported transition type/i);
+    }), authorizationEvidence)).toThrow(/unsupported transition type/i);
   });
 
   it('prevents direct mutation of immutable transition envelope fields', () => {
     const { db, store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
 
     expect(() => db.prepare(
       'UPDATE integrity_local_transitions SET canonical_envelope = ? WHERE transition_id = ?'
@@ -363,7 +375,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
   it('prevents deletion of transition journal records', () => {
     const { db, store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
 
     expect(() => db.prepare(
       'DELETE FROM integrity_local_transitions WHERE transition_id = ?'
@@ -373,7 +385,7 @@ describe('SQLite IntegrityLocalStoreV1', () => {
   it('rejects illegal direct state transitions that bypass signer and witness phases', () => {
     const { db, store } = createStore();
     const intent = envelope();
-    store.prepareTransition(intent);
+    store.prepareTransition(intent, authorizationEvidence);
 
     expect(() => db.prepare(
       "UPDATE integrity_local_transitions SET state = 'COMMITTED' WHERE transition_id = ?"

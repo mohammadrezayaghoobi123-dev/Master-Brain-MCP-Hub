@@ -1,5 +1,6 @@
 import { integrityPayloadDigestV1 } from './integrity-canonical-v1.js';
 import type {
+  AuthorizationEvidenceV1,
   CheckpointV1,
   DefinitiveRejectionV1,
   IntegrityLocalStoreV1,
@@ -21,7 +22,11 @@ export interface IntegritySignerV1 {
    * Must be idempotent for the same transition ID and canonical envelope.
    * Implementations must authenticate returned proofs before reporting CONFIRMED.
    */
-  authorize(envelope: IntegrityTransitionEnvelopeV1): Promise<IntegrityAuthorityResultV1<SignerProofV1>>;
+  authorize(envelope: IntegrityTransitionEnvelopeV1, authorizationEvidence: AuthorizationEvidenceV1): Promise<IntegrityAuthorityResultV1<SignerProofV1>>;
+  /** Cryptographically verify the exact returned proof against the trusted signer keyset. */
+  verifyProof(envelope: IntegrityTransitionEnvelopeV1, proof: SignerProofV1): Promise<boolean>;
+  /** Cryptographically verify a definitive rejection and its no-advance semantics. */
+  verifyRejection(envelope: IntegrityTransitionEnvelopeV1, rejection: DefinitiveRejectionV1): Promise<boolean>;
 }
 
 export interface IntegrityWitnessV1 {
@@ -29,11 +34,32 @@ export interface IntegrityWitnessV1 {
   readCheckpoint(
     tenant: IntegrityTransitionEnvelopeV1['tenant']
   ): Promise<IntegrityAuthorityResultV1<CheckpointV1>>;
+  /** Authenticate the checkpoint response against the configured witness trust root. */
+  verifyCheckpoint(
+    tenant: IntegrityTransitionEnvelopeV1['tenant'],
+    checkpoint: CheckpointV1
+  ): Promise<boolean>;
   /** Read-only lookup. Implementations must authenticate the returned transition evidence. */
   getTransition(
     tenant: IntegrityTransitionEnvelopeV1['tenant'],
     transitionId: string
   ): Promise<IntegrityAuthorityResultV1<IntegrityTransitionLookupV1>>;
+  /** Authenticate both positive and authenticated-absence lookup responses. */
+  verifyTransitionLookup(
+    tenant: IntegrityTransitionEnvelopeV1['tenant'],
+    transitionId: string,
+    lookup: IntegrityTransitionLookupV1
+  ): Promise<boolean>;
+  /** Cryptographically verify a witness receipt against the configured witness trust root. */
+  verifyReceipt(
+    envelope: IntegrityTransitionEnvelopeV1,
+    receipt: WitnessReceiptV1
+  ): Promise<boolean>;
+  /** Cryptographically verify a definitive witness rejection and its no-advance semantics. */
+  verifyRejection(
+    envelope: IntegrityTransitionEnvelopeV1,
+    rejection: DefinitiveRejectionV1
+  ): Promise<boolean>;
   /**
    * Must be idempotent for the same transition ID, envelope, and signer proof.
    * Implementations must authenticate returned receipts/rejections before reporting them.
@@ -75,7 +101,7 @@ export type AsyncIntegrityCoordinatorResultV1 =
     };
 
 export interface AsyncIntegrityCoordinatorV1 {
-  execute(envelope: IntegrityTransitionEnvelopeV1): Promise<AsyncIntegrityCoordinatorResultV1>;
+  execute(envelope: IntegrityTransitionEnvelopeV1, authorizationEvidence: AuthorizationEvidenceV1): Promise<AsyncIntegrityCoordinatorResultV1>;
   /** Resume exactly the persisted unresolved phase; returns null when there is no work. */
   recover(): Promise<AsyncIntegrityCoordinatorResultV1 | null>;
 }
@@ -171,11 +197,10 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
     return pending;
   }
 
-  execute(envelope: IntegrityTransitionEnvelopeV1): Promise<AsyncIntegrityCoordinatorResultV1> {
+  execute(envelope: IntegrityTransitionEnvelopeV1, authorizationEvidence: AuthorizationEvidenceV1): Promise<AsyncIntegrityCoordinatorResultV1> {
     return Promise.resolve().then(() => {
-      // Validate identity in the durable store before coalescing by transition ID.
-      // A concurrent request cannot hide same-ID/different-envelope reuse.
-      const prepared = this.store.prepareTransition(envelope);
+      // Validate identity and immutable authorization evidence before coalescing by transition ID.
+      const prepared = this.store.prepareTransition(envelope, authorizationEvidence);
       return this.runOnce(envelope.transitionId, () => this.advance(prepared));
     });
   }
@@ -238,7 +263,14 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
           reason: safeReason(error),
         };
       }
-      if (!isValidCheckpoint(checkpointResult.value)
+      let checkpointAuthenticated = false;
+      try {
+        checkpointAuthenticated = await this.witness.verifyCheckpoint(transition.envelope.tenant, checkpointResult.value);
+      } catch {
+        checkpointAuthenticated = false;
+      }
+      if (!checkpointAuthenticated
+        || !isValidCheckpoint(checkpointResult.value)
         || !sameCheckpoint(checkpointResult.value, localCheckpoint)
         || !sameCheckpoint(checkpointResult.value, transition.envelope.previous)) {
         return {
@@ -251,7 +283,7 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
 
       let signerResult: IntegrityAuthorityResultV1<SignerProofV1>;
       try {
-        signerResult = await this.signer.authorize(transition.envelope);
+        signerResult = await this.signer.authorize(transition.envelope, transition.authorizationEvidence);
       } catch (error) {
         return {
           outcome: 'UNKNOWN',
@@ -286,7 +318,13 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
         };
       }
       if (signerResult.outcome === 'REJECTED') {
-        if (!isBoundRejection(signerResult.rejection, 'SIGNER', transition)) {
+        let rejectionAuthenticated = false;
+        try {
+          rejectionAuthenticated = await this.signer.verifyRejection(transition.envelope, signerResult.rejection);
+        } catch {
+          rejectionAuthenticated = false;
+        }
+        if (!rejectionAuthenticated || !isBoundRejection(signerResult.rejection, 'SIGNER', transition)) {
           return {
             outcome: 'UNKNOWN',
             phase: 'SIGNER',
@@ -302,7 +340,13 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
         }
       }
 
-      if (!isBoundSignerProof(signerResult.value, transition)) {
+      let proofAuthenticated = false;
+      try {
+        proofAuthenticated = await this.signer.verifyProof(transition.envelope, signerResult.value);
+      } catch {
+        proofAuthenticated = false;
+      }
+      if (!proofAuthenticated || !isBoundSignerProof(signerResult.value, transition)) {
         return {
           outcome: 'UNKNOWN',
           phase: 'SIGNER',
@@ -332,6 +376,24 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
       };
     }
 
+    // Re-authenticate the durable proof on every recovery path before using it
+    // to authorize a witness lookup or commit. SQLite integrity is not a
+    // substitute for cryptographic signer authenticity.
+    let persistedProofAuthenticated = false;
+    try {
+      persistedProofAuthenticated = await this.signer.verifyProof(transition.envelope, transition.signerProof);
+    } catch {
+      persistedProofAuthenticated = false;
+    }
+    if (!persistedProofAuthenticated || !isBoundSignerProof(transition.signerProof, transition)) {
+      return {
+        outcome: 'UNKNOWN',
+        phase: 'SIGNER',
+        transitionId,
+        reason: 'persisted signer proof failed cryptographic authentication or exact-envelope binding during recovery',
+      };
+    }
+
     // Resolve an earlier possibly-dispatched witness request before attempting another CAS.
     // A failed read-only lookup never resolves the durable PENDING transition.
     let lookupResult: IntegrityAuthorityResultV1<IntegrityTransitionLookupV1>;
@@ -355,7 +417,13 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
       };
     }
     if (lookupResult.outcome === 'REJECTED') {
-      if (!isBoundRejection(lookupResult.rejection, 'WITNESS', transition)) {
+      let rejectionAuthenticated = false;
+      try {
+        rejectionAuthenticated = await this.witness.verifyRejection(transition.envelope, lookupResult.rejection);
+      } catch {
+        rejectionAuthenticated = false;
+      }
+      if (!rejectionAuthenticated || !isBoundRejection(lookupResult.rejection, 'WITNESS', transition)) {
         return {
           outcome: 'UNKNOWN',
           phase: 'WITNESS',
@@ -371,8 +439,33 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
       }
     }
 
+    let lookupAuthenticated = false;
+    try {
+      lookupAuthenticated = await this.witness.verifyTransitionLookup(
+        transition.envelope.tenant,
+        transitionId,
+        lookupResult.value
+      );
+    } catch {
+      lookupAuthenticated = false;
+    }
+    if (!lookupAuthenticated) {
+      return {
+        outcome: 'UNKNOWN',
+        phase: 'WITNESS',
+        transitionId,
+        reason: 'witness transition lookup response failed cryptographic authentication',
+      };
+    }
+
     if (lookupResult.value.state === 'COMMITTED') {
-      if (!isBoundWitnessReceipt(lookupResult.value.receipt, transition)) {
+      let receiptAuthenticated = false;
+      try {
+        receiptAuthenticated = await this.witness.verifyReceipt(transition.envelope, lookupResult.value.receipt);
+      } catch {
+        receiptAuthenticated = false;
+      }
+      if (!receiptAuthenticated || !isBoundWitnessReceipt(lookupResult.value.receipt, transition)) {
         return {
           outcome: 'UNKNOWN',
           phase: 'WITNESS',
@@ -404,7 +497,13 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
     }
 
     if (lookupResult.value.state === 'REJECTED') {
-      if (!isBoundRejection(lookupResult.value.rejection, 'WITNESS', transition)) {
+      let rejectionAuthenticated = false;
+      try {
+        rejectionAuthenticated = await this.witness.verifyRejection(transition.envelope, lookupResult.value.rejection);
+      } catch {
+        rejectionAuthenticated = false;
+      }
+      if (!rejectionAuthenticated || !isBoundRejection(lookupResult.value.rejection, 'WITNESS', transition)) {
         return {
           outcome: 'UNKNOWN',
           phase: 'WITNESS',
@@ -431,7 +530,19 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
         reason: safeReason(error),
       };
     }
+    let checkpointAfterLookupAuthenticated = false;
+    if (checkpointAfterLookup.outcome === 'CONFIRMED') {
+      try {
+        checkpointAfterLookupAuthenticated = await this.witness.verifyCheckpoint(
+          transition.envelope.tenant,
+          checkpointAfterLookup.value
+        );
+      } catch {
+        checkpointAfterLookupAuthenticated = false;
+      }
+    }
     if (checkpointAfterLookup.outcome !== 'CONFIRMED'
+      || !checkpointAfterLookupAuthenticated
       || !isValidCheckpoint(checkpointAfterLookup.value)
       || !sameCheckpoint(checkpointAfterLookup.value, transition.envelope.previous)) {
       return {
@@ -480,7 +591,13 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
     }
 
     if (witnessResult.outcome === 'REJECTED') {
-      if (!isBoundRejection(witnessResult.rejection, 'WITNESS', transition)) {
+      let rejectionAuthenticated = false;
+      try {
+        rejectionAuthenticated = await this.witness.verifyRejection(transition.envelope, witnessResult.rejection);
+      } catch {
+        rejectionAuthenticated = false;
+      }
+      if (!rejectionAuthenticated || !isBoundRejection(witnessResult.rejection, 'WITNESS', transition)) {
         return {
           outcome: 'UNKNOWN',
           phase: 'WITNESS',
@@ -496,7 +613,13 @@ class AsyncIntegrityCoordinatorImplV1 implements AsyncIntegrityCoordinatorV1 {
       }
     }
 
-    if (!isBoundWitnessReceipt(witnessResult.value, transition)) {
+    let receiptAuthenticated = false;
+    try {
+      receiptAuthenticated = await this.witness.verifyReceipt(transition.envelope, witnessResult.value);
+    } catch {
+      receiptAuthenticated = false;
+    }
+    if (!receiptAuthenticated || !isBoundWitnessReceipt(witnessResult.value, transition)) {
       return {
         outcome: 'UNKNOWN',
         phase: 'WITNESS',
