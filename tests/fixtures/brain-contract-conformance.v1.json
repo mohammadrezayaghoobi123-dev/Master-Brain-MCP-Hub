@@ -1,0 +1,66 @@
+{
+  "contractId": "master-brain-http-contract",
+  "contractVersion": "1.1.0",
+  "identity": {
+    "endpoint": "GET /api/brain/identity",
+    "identityVersion": 1,
+    "role": "service",
+    "authority": "server-configured",
+    "requiredFields": ["orgId", "projectId"]
+  },
+  "entry": {
+    "createEndpoint": "POST /api/brain/entries",
+    "idempotencyHeader": "Idempotency-Key",
+    "operationId": {
+      "minLength": 1,
+      "maxLength": 255,
+      "printableAsciiWithoutSpaces": true
+    }
+  },
+  "resolution": {
+    "endpoint": "POST /api/brain/operations/resolve",
+    "missingReceipt": { "found": false },
+    "readOnly": true,
+    "missingReceiptIsNotTerminalProof": true
+  },
+  "terminalization": {
+    "endpoint": "POST /api/brain/operations/terminalize",
+    "negativeReceiptRequires": ["operationId", "found=false", "terminalized=true", "fenceId", "terminalizedAt"],
+    "positiveReceiptRequires": ["operationId", "found=true", "entry", "status"],
+    "mustSerializeWithCreate": true,
+    "fenceReplayIsStable": true
+  },
+  "tombstone": {
+    "deleteEndpoint": "DELETE /api/brain/entries/{id}",
+    "resolveCode": "IDEMPOTENCY_RESULT_TOMBSTONED",
+    "mustNotReplayDeletedEntry": true
+  },
+  "databaseIsolation": {
+    "scopeModel": "deployment",
+    "scopeColumns": ["org_id", "project_id"],
+    "tables": [
+      "memory",
+      "memory_idempotency",
+      "brain_entries",
+      "brain_entry_idempotency",
+      "brain_operation_registry"
+    ],
+    "rowLevelSecurity": "FORCE ROW LEVEL SECURITY",
+    "transactionContext": "transaction-local",
+    "sharedProcessMultiTenant": false
+  },
+  "implementations": {
+    "the-brain": {
+      "scopeModel": "org-project",
+      "isolation": "record-level organization and project scope derived from server-side service principal"
+    },
+    "master-brain-infra": {
+      "scopeModel": "deployment",
+      "isolation": "record-level org/project scope enforced by PostgreSQL FORCE RLS, with one configured service identity per deployment; not shared-process multi-tenancy"
+    },
+    "master-brain-mcp-hub": {
+      "scopeModel": "client-local-dedup",
+      "isolation": "persistent local dedup state is bound to the authenticated Backend orgId and projectId"
+    }
+  }
+}
