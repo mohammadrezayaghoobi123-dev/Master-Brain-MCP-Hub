@@ -233,7 +233,7 @@ function validateAuthorizationEvidence(evidence: AuthorizationEvidenceV1, envelo
   }
   const claims: AuthorizationEvidenceClaimsV1 = {
     evidenceType: evidence.evidenceType,
-    backendOperationId: evidence.backendOperationId,
+    ...(evidence.backendOperationId === undefined ? {} : { backendOperationId: evidence.backendOperationId }),
     claims: evidence.claims,
   };
   const evidenceDigest = integrityAuthorizationEvidenceDigestV1(claims);
