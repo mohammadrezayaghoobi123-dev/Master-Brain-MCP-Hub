@@ -35,7 +35,7 @@ The-Brain uses organization/project-scoped persistence and a server-provisioned 
 
 Master_Brain Stage 1 now stores organization/project scope on all five persistent tables and enforces it with PostgreSQL FORCE ROW LEVEL SECURITY and transaction-local scope context. The service still resolves exactly one configured organization/project identity per deployment. It is not a shared-process multi-tenant service, and the conformance suite must not claim otherwise. The dedicated Master_Brain runtime CI independently exercises fresh-schema and legacy-migration RLS behavior.
 
-The Hub's local SQLite dedup store is a client-side coordination boundary. Its tenant-binding tests verify that a persistent dedup database cannot silently switch to a different Backend organization/project identity.
+The cross-repository workflow prepares the pinned Master_Brain PostgreSQL roles and schema, runs the tenant schema/RLS verifier before starting the service, and then exercises the real HTTP contract as the least-privilege brain_app role. The Hub's local SQLite dedup store is a client-side coordination boundary. Its tenant-binding tests verify that a persistent dedup database cannot silently switch to a different Backend organization/project identity.
 
 ## Safety
 
