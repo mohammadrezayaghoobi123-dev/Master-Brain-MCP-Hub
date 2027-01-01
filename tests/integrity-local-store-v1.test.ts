@@ -423,3 +423,59 @@ describe('SQLite IntegrityLocalStoreV1', () => {
     }
   });
 });
+
+describe('SQLite IntegrityLocalStoreV1 rollback failure containment', () => {
+  it('refuses further database access when rollback fails after a transaction error', () => {
+    const db = new Database(':memory:');
+    databases.push(db);
+    db.exec(`
+      CREATE TABLE dedup_scope (
+        singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+        org_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        bound_at INTEGER NOT NULL
+      );
+    `);
+    db.prepare('INSERT INTO dedup_scope(singleton, org_id, project_id, bound_at) VALUES(1, ?, ?, ?)').run(
+      tenant.orgId, tenant.projectId, Date.now()
+    );
+
+    let failRollback = false;
+    let databaseCalls = 0;
+    const guardedDb = {
+      exec(sql: string): void {
+        databaseCalls += 1;
+        if (failRollback && sql.trim().toUpperCase() === 'ROLLBACK') {
+          throw new Error('injected rollback failure');
+        }
+        db.exec(sql);
+      },
+      prepare(sql: string): TestStatement {
+        databaseCalls += 1;
+        return db.prepare(sql);
+      },
+    };
+    const store = createSqliteIntegrityLocalStoreV1(guardedDb, tenant, genesis);
+    stores.push(store);
+    db.exec(`CREATE TRIGGER reject_integrity_transition BEFORE INSERT ON integrity_local_transitions
+      BEGIN SELECT RAISE(ABORT, 'injected transition failure'); END;`);
+    failRollback = true;
+
+    expect(() => store.prepareTransition(envelope())).toThrow(/injected transition failure/);
+    const callsAfterRollbackFailure = databaseCalls;
+    const poisonedOperations: Array<() => unknown> = [
+      () => store.readCommittedSnapshot(),
+      () => store.prepareTransition(envelope()),
+      () => store.stageAuthorizedTransition(envelope(), proofFor(envelope())),
+      () => store.promotePendingTransition('transition-0001', receiptFor(envelope())),
+      () => store.recordDefinitiveRejection('transition-0001', {} as never),
+      () => store.readUnresolvedTransition(),
+      () => store.readPendingTransition(),
+    ];
+
+    for (const operation of poisonedOperations) {
+      expect(operation).toThrow(/poisoned.*rollback/i);
+    }
+    expect(databaseCalls).toBe(callsAfterRollbackFailure);
+  });
+});
