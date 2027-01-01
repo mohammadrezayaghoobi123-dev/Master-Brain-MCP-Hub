@@ -79,7 +79,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function hasExactKeys(value: unknown, expected: readonly string[]): boolean {
+function hasExactKeys(value: unknown, expected: readonly string[]): value is Record<string, unknown> {
   if (!isRecord(value)) return false;
   const actual = Object.keys(value).sort();
   const wanted = [...expected].sort();
