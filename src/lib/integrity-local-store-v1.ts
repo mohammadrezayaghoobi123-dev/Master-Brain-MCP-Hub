@@ -40,9 +40,17 @@ const INTEGRITY_TRANSITION_TYPES_V1 = new Set<IntegrityTransitionTypeV1>([
   'SCHEMA_UPGRADED',
 ]);
 
+export type AuthorizationEvidenceTypeV1 =
+  | 'OWNER_PROOF'
+  | 'BACKEND_POSITIVE_RECEIPT'
+  | 'BACKEND_TERMINALIZATION_FENCE'
+  | 'OPERATOR_APPROVAL'
+  | 'MAINTENANCE_BATCH'
+  | 'SCHEMA_MIGRATION';
+
 export interface AuthorizationEvidenceClaimsV1 {
-  evidenceType: string;
-  backendOperationId: string;
+  evidenceType: AuthorizationEvidenceTypeV1;
+  backendOperationId?: string;
   claims: Record<string, unknown>;
 }
 export interface AuthorizationEvidenceV1 extends AuthorizationEvidenceClaimsV1 {
@@ -51,7 +59,7 @@ export interface AuthorizationEvidenceV1 extends AuthorizationEvidenceClaimsV1 {
 export function integrityAuthorizationEvidenceDigestV1(evidence: AuthorizationEvidenceClaimsV1): string {
   return integrityPayloadDigestV1({
     evidenceType: evidence.evidenceType,
-    backendOperationId: evidence.backendOperationId,
+    ...(evidence.backendOperationId === undefined ? {} : { backendOperationId: evidence.backendOperationId }),
     claims: evidence.claims,
   });
 }
@@ -207,8 +215,19 @@ function sameCheckpoint(left: CheckpointV1, right: CheckpointV1): boolean {
   return left.sequence === right.sequence && left.digest === right.digest;
 }
 function validateAuthorizationEvidence(evidence: AuthorizationEvidenceV1, envelope: IntegrityTransitionEnvelopeV1): { canonicalEvidence: string; evidenceDigest: string } {
-  requireString(evidence?.evidenceType, 'authorizationEvidence.evidenceType');
-  requireString(evidence?.backendOperationId, 'authorizationEvidence.backendOperationId');
+  if (!evidence || ![
+    'OWNER_PROOF',
+    'BACKEND_POSITIVE_RECEIPT',
+    'BACKEND_TERMINALIZATION_FENCE',
+    'OPERATOR_APPROVAL',
+    'MAINTENANCE_BATCH',
+    'SCHEMA_MIGRATION',
+  ].includes(evidence.evidenceType)) {
+    throw new TypeError('[IntegrityLocalStoreV1] unsupported authorization evidence type');
+  }
+  if (evidence.backendOperationId !== undefined) {
+    requireString(evidence.backendOperationId, 'authorizationEvidence.backendOperationId');
+  }
   if (!evidence.claims || typeof evidence.claims !== 'object' || Array.isArray(evidence.claims)) {
     throw new TypeError('[IntegrityLocalStoreV1] authorizationEvidence.claims must be an object');
   }
