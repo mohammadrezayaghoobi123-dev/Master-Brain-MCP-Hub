@@ -177,6 +177,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
 
     expect(store.prepareTransition).toHaveBeenCalledOnce();
     expect(signing.authorize).toHaveBeenCalledOnce();
+    expect(signing.authorize).toHaveBeenCalledWith(envelope, authorizationEvidence);
     expect(store.stageAuthorizedTransition).toHaveBeenCalledOnce();
     expect(witnessing.commit).toHaveBeenCalledOnce();
     expect(store.promotePendingTransition).toHaveBeenCalledOnce();
