@@ -36,10 +36,13 @@ function assertScoped(condition, label) {
       `${label}: missing exact integrity branch family ${prefix}`,
     );
   }
-  assert.doesNotMatch(
-    condition,
-    /startsWith\\(github\\.head_ref,\\s*['"](?:security|ci)\\/['"]\\)/,
-    `${label}: broad branch-family selector can attach unrelated branches to this integration gate`,
+  assert.ok(
+    !condition.includes("startsWith(github.head_ref, 'security/')"),
+    `${label}: broad security selector can attach unrelated branches to this integration gate`,
+  );
+  assert.ok(
+    !condition.includes("startsWith(github.head_ref, 'ci/')"),
+    `${label}: broad CI selector can attach unrelated branches to this integration gate`,
   );
 }
 
@@ -52,17 +55,17 @@ for (const job of [
   assertScoped(conditionOf(jobBlock(job), job), job);
 }
 
-const backendCommit = /^\\s*BACKEND_COMMIT:\\s*(.+)$/m.exec(workflow)?.[1];
-assert.ok(backendCommit, 'integration-backend-contract: BACKEND_COMMIT selector is missing');
-assertScoped(backendCommit, 'BACKEND_COMMIT');
+const backendCommitLine = workflow.split('\n').find((line) => line.trimStart().startsWith('BACKEND_COMMIT:'));
+assert.ok(backendCommitLine, 'integration-backend-contract: BACKEND_COMMIT selector is missing');
+assertScoped(backendCommitLine, 'BACKEND_COMMIT');
 assert.ok(
-  backendCommit.includes('6e86e3c0a7fa274c58fa5113e45d98eaef7688b4'),
+  backendCommitLine.includes('6e86e3c0a7fa274c58fa5113e45d98eaef7688b4'),
   'integrity coordinator branches must use the pinned Backend PR #73 candidate',
 );
 
 const backendJob = jobBlock('integration-backend-contract');
 const contractStep = backendJob.split('\n').find((line) => line.startsWith('        if:'));
 assert.ok(contractStep, 'Backend contract-version step is missing its branch condition');
-assertScoped(contractStep.trim().replace(/^if:\\s*/, ''), 'Backend contract-version step');
+assertScoped(contractStep.trim().slice(3), 'Backend contract-version step');
 
 console.log('Integrity coordinator CI gate selectors are narrowly scoped and consistent.');
