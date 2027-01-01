@@ -216,6 +216,21 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
     expect(signing.authorize).not.toHaveBeenCalled();
   });
 
+  it('re-authenticates a persisted signer proof before any witness recovery request', async () => {
+    const { store, current } = makeStore('PENDING');
+    const signing = signer(confirmedSigner);
+    signing.verifyProof = vi.fn(async () => false);
+    const witnessing = witness(confirmedWitness);
+    const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
+
+    const result = await coordinator.recover();
+
+    expect(result?.outcome).toBe('UNKNOWN');
+    expect(current()?.state).toBe('PENDING');
+    expect(witnessing.getTransition).not.toHaveBeenCalled();
+    expect(witnessing.commit).not.toHaveBeenCalled();
+  });
+
   it('fails closed when the witness cannot authenticate an ABSENT recovery lookup', async () => {
     const { store, current } = makeStore('PENDING');
     const signing = signer(confirmedSigner);
