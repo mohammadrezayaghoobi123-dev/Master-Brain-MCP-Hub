@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { integrityPayloadDigestV1 } from '../src/lib/integrity-canonical-v1.js';
-import { createSqliteIntegrityLocalStoreV1 } from '../src/lib/integrity-local-store-v1.js';
+import {
+  createSqliteIntegrityLocalStoreV1,
+  integrityAuthorizationEvidenceDigestV1,
+  type AuthorizationEvidenceClaimsV1,
+  type AuthorizationEvidenceV1,
+} from '../src/lib/integrity-local-store-v1.js';
 import {
   createAsyncIntegrityCoordinatorV1,
   type IntegrityAuthorityResultV1,
@@ -21,6 +26,15 @@ import type {
 } from '../src/lib/integrity-local-store-v1.js';
 
 const tenant = { orgId: 'org-coordinator-test', projectId: 'project-coordinator-test' };
+const evidenceClaims: AuthorizationEvidenceClaimsV1 = {
+  evidenceType: 'BACKEND_POSITIVE_RECEIPT',
+  backendOperationId: 'coordinator-test-operation',
+  claims: { operationId: 'coordinator-test-operation', receiptId: 'coordinator-test-receipt' },
+};
+const authorizationEvidence: AuthorizationEvidenceV1 = {
+  ...evidenceClaims,
+  evidenceDigest: integrityAuthorizationEvidenceDigestV1(evidenceClaims),
+};
 const envelope: IntegrityTransitionEnvelopeV1 = {
   protocol: 'master-brain-integrity-v1',
   tenant,
@@ -29,7 +43,7 @@ const envelope: IntegrityTransitionEnvelopeV1 = {
   previous: { sequence: 0, digest: 'genesis' },
   next: { sequence: 1, digest: 'next' },
   payloadDigest: 'a'.repeat(64),
-  evidenceDigest: 'b'.repeat(64),
+  evidenceDigest: authorizationEvidence.evidenceDigest,
 };
 const proof: SignerProofV1 = {
   protocol: 'master-brain-integrity-v1',
@@ -77,6 +91,7 @@ function record(state: IntegrityLocalTransitionRecordV1['state']): IntegrityLoca
     signerProof: state === 'PENDING' || state === 'COMMITTED' ? proof : null,
     witnessReceipt: state === 'COMMITTED' ? receipt : null,
     rejection: state === 'REJECTED' ? signerRejection : null,
+    authorizationEvidence,
   };
 }
 
@@ -88,11 +103,14 @@ function makeStore(initial: IntegrityLocalTransitionRecordV1['state'] | null = n
       tenant,
       checkpoint: current?.state === 'COMMITTED' ? envelope.next : envelope.previous,
     })),
-    prepareTransition: vi.fn((intent: IntegrityTransitionEnvelopeV1) => {
+    prepareTransition: vi.fn((intent: IntegrityTransitionEnvelopeV1, evidence: AuthorizationEvidenceV1) => {
       if (current && current.canonicalEnvelope !== JSON.stringify(intent)) {
         throw new Error('transition ID reused with a different canonical envelope');
       }
-      if (!current) current = record('PREPARED');
+      if (current && JSON.stringify(current.authorizationEvidence) !== JSON.stringify(evidence)) {
+        throw new Error('transition ID reused with different authorization evidence');
+      }
+      if (!current) current = { ...record('PREPARED'), authorizationEvidence: evidence };
       return current;
     }),
     stageAuthorizedTransition: vi.fn(() => {
@@ -155,7 +173,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
     const witnessing = witness(confirmedWitness);
     const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(store.prepareTransition).toHaveBeenCalledOnce();
     expect(signing.authorize).toHaveBeenCalledOnce();
@@ -171,7 +189,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
     const witnessing = witness(confirmedWitness);
     const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result.outcome).toBe('UNKNOWN');
     expect(current()?.state).toBe('PREPARED');
@@ -187,7 +205,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
       witness: witness(confirmedWitness),
     });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result.outcome).toBe('UNAVAILABLE');
     expect(current()?.state).toBe('PREPARED');
@@ -200,7 +218,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
     const witnessing = witness(unknown());
     const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result.outcome).toBe('UNKNOWN');
     expect(current()?.state).toBe('PENDING');
@@ -216,7 +234,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
       witness: witness(unavailable()),
     });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result.outcome).toBe('UNAVAILABLE');
     expect(current()?.state).toBe('PENDING');
@@ -235,7 +253,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
       witness: witness(rejected),
     });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result.outcome).toBe('REJECTED');
     expect(current()?.state).toBe('REJECTED');
@@ -253,7 +271,7 @@ describe('AsyncIntegrityCoordinatorV1 hostile authority boundary', () => {
       witness: witness(confirmedWitness),
     });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result.outcome).toBe('LOCAL_PROMOTION_UNKNOWN');
     expect(current()?.state).toBe('PENDING');
@@ -387,7 +405,7 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
         witness: witnessing,
       });
 
-      const interrupted = await firstCoordinator.execute(intent);
+      const interrupted = await firstCoordinator.execute(intent, authorizationEvidence);
       expect(interrupted.outcome).toBe('UNKNOWN');
       expect(first.store.readPendingTransition()?.state).toBe('PENDING');
       expect(first.store.readCommittedSnapshot().checkpoint).toEqual(intent.previous);
@@ -451,7 +469,7 @@ describe('AsyncIntegrityCoordinatorV1 with real SQLite persistence', () => {
         signer: signer(unknown('simulated signer timeout')),
         witness: witness(confirmedWitness),
       });
-      const interrupted = await firstCoordinator.execute(intent);
+      const interrupted = await firstCoordinator.execute(intent, authorizationEvidence);
       expect(interrupted.outcome).toBe('UNKNOWN');
       expect(first.store.readUnresolvedTransition()?.state).toBe('PREPARED');
       first.store.close();
@@ -533,7 +551,7 @@ describe('AsyncIntegrityCoordinatorV1 local promotion crash recovery', () => {
         witness: witnessing,
       });
 
-      const ambiguous = await coordinator.execute(intent);
+      const ambiguous = await coordinator.execute(intent, authorizationEvidence);
       expect(ambiguous.outcome).toBe('LOCAL_PROMOTION_UNKNOWN');
       expect(first.store.readPendingTransition()?.state).toBe('PENDING');
       expect(first.store.readCommittedSnapshot().checkpoint).toEqual(intent.previous);
@@ -595,7 +613,7 @@ describe('AsyncIntegrityCoordinatorV1 confirmed response binding', () => {
       witness: witnessing,
     });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'SIGNER' });
     expect(current()?.state).toBe('PREPARED');
@@ -615,7 +633,7 @@ describe('AsyncIntegrityCoordinatorV1 confirmed response binding', () => {
       witness: witness(malformed),
     });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'WITNESS' });
     expect(current()?.state).toBe('PENDING');
@@ -667,8 +685,8 @@ describe('AsyncIntegrityCoordinatorV1 independent coordinator concurrency', () =
       });
 
       const results = await Promise.all([
-        firstCoordinator.execute(intent),
-        secondCoordinator.execute(intent),
+        firstCoordinator.execute(intent, authorizationEvidence),
+        secondCoordinator.execute(intent, authorizationEvidence),
       ]);
 
       expect(results.map((result) => result.outcome)).toEqual(['COMMITTED', 'COMMITTED']);
@@ -732,13 +750,13 @@ describe('AsyncIntegrityCoordinatorV1 competing transition admission', () => {
         witness: sharedWitness,
       });
 
-      const firstResult = await firstCoordinator.execute(firstIntent);
+      const firstResult = await firstCoordinator.execute(firstIntent, authorizationEvidence);
       expect(firstResult).toMatchObject({
         outcome: 'UNKNOWN',
         phase: 'WITNESS',
         transitionId: firstIntent.transitionId,
       });
-      await expect(secondCoordinator.execute(secondIntent)).rejects.toThrow(
+      await expect(secondCoordinator.execute(secondIntent, authorizationEvidence)).rejects.toThrow(
         'unresolved transition already exists for tenant checkpoint'
       );
 
@@ -792,7 +810,7 @@ describe('AsyncIntegrityCoordinatorV1 cross-connection identity collision', () =
         signer: firstSigner,
         witness: firstWitness,
       });
-      const initial = await firstCoordinator.execute(originalIntent);
+      const initial = await firstCoordinator.execute(originalIntent, authorizationEvidence);
       expect(initial).toMatchObject({
         outcome: 'UNKNOWN',
         phase: 'SIGNER',
@@ -820,7 +838,7 @@ describe('AsyncIntegrityCoordinatorV1 cross-connection identity collision', () =
         witness: conflictingWitness,
       });
 
-      await expect(secondCoordinator.execute(conflictingIntent)).rejects.toThrow(
+      await expect(secondCoordinator.execute(conflictingIntent, authorizationEvidence)).rejects.toThrow(
         'transition ID reused with a different canonical envelope'
       );
       expect(conflictingSigner.authorize).not.toHaveBeenCalled();
@@ -857,7 +875,7 @@ describe('AsyncIntegrityCoordinatorV1 unavailable dispatch disposition', () => {
       witness: witnessing,
     });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'SIGNER' });
     expect(current()?.state).toBe('PREPARED');
@@ -877,7 +895,7 @@ describe('AsyncIntegrityCoordinatorV1 unavailable dispatch disposition', () => {
       witness: { readCheckpoint: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: envelope.previous })), getTransition: vi.fn(async () => ({ outcome: 'CONFIRMED' as const, value: { state: 'ABSENT' as const } })), commit: vi.fn(async () => ambiguousUnavailable) },
     });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'WITNESS' });
     expect(current()?.state).toBe('PENDING');
@@ -978,7 +996,7 @@ describe('AsyncIntegrityCoordinatorV1 authenticated checkpoint preflight', () =>
     };
     const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result).toMatchObject({ outcome: 'UNKNOWN', phase: 'WITNESS' });
     expect(current()?.state).toBe('PREPARED');
@@ -999,7 +1017,7 @@ describe('AsyncIntegrityCoordinatorV1 authenticated checkpoint preflight', () =>
     };
     const coordinator = createAsyncIntegrityCoordinatorV1({ store, signer: signing, witness: witnessing });
 
-    const result = await coordinator.execute(envelope);
+    const result = await coordinator.execute(envelope, authorizationEvidence);
 
     expect(result).toMatchObject({ outcome: 'UNAVAILABLE', phase: 'WITNESS' });
     expect(current()?.state).toBe('PREPARED');
